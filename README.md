@@ -8,6 +8,8 @@ listed in `~/.claude/progress-pages.json`) when it is created
 A starter kit: a new Shyden Labs repository starts with CI and repository
 settings already in place, and nothing it doesn't need on day one (shyden-labs/repo-template#149).
 
+**How a ticket reaches production:** [docs/release-process.md](docs/release-process.md), the one release process every project follows (shyden-labs/repo-template#231).
+
 ## What is here
 
 | File | What it does |
