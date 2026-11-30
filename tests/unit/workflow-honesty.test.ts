@@ -18,7 +18,7 @@ const read = (f: string) => readFileSync(`${WORKFLOWS}/${f}`, 'utf8');
 
 describe('every workflow', () => {
   it('is judged', () => {
-    expect(files).toEqual(['check-release-cut.yml', 'ci.yml', 'deploy-dev.yml', 'sonarcloud.yml']);
+    expect(files).toEqual(['check-release-cut.yml', 'ci.yml', 'deploy-dev.yml', 'smoke.yml', 'sonarcloud.yml']);
   });
 
   it.each(files)('%s swallows no failure and gates no step on the token', (file) => {
@@ -116,6 +116,8 @@ describe('every workflow grants permissions per job, least first', () => {
     ['ci.yml', 'coverage', ['contents: read']],
     ['ci.yml', 'sonarcloud', ['contents: read', 'pull-requests: read']],
     ['deploy-dev.yml', 'deploy-dev', ['contents: read']],
+    ['deploy-dev.yml', 'smoke-dev', ['contents: read']],
+    ['smoke.yml', 'smoke', ['contents: read']],
     ['sonarcloud.yml', 'coverage-report', ['contents: read']],
     ['sonarcloud.yml', 'sonarcloud', ['contents: read', 'pull-requests: read']],
   ])('%s job %s is granted %j', (file, job, grants) => {
@@ -131,6 +133,8 @@ describe('every workflow grants permissions per job, least first', () => {
       'ci.yml coverage',
       'ci.yml sonarcloud',
       'deploy-dev.yml deploy-dev',
+      'deploy-dev.yml smoke-dev',
+      'smoke.yml smoke',
       'sonarcloud.yml coverage-report',
       'sonarcloud.yml sonarcloud',
     ]);

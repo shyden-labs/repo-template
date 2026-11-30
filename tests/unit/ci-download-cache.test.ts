@@ -27,7 +27,7 @@ const jobsIn = (file: string) => jobsOf(withoutPinnedShas(readFileSync(`${WORKFL
 /** A job's steps, each as its own text. */
 const stepsOf = (job: string): string[] => job.split(/^(?= {6}- )/m).slice(1);
 
-const FILES = ['check-release-cut.yml', 'ci.yml', 'deploy-dev.yml', 'sonarcloud.yml'];
+const FILES = ['check-release-cut.yml', 'ci.yml', 'deploy-dev.yml', 'smoke.yml', 'sonarcloud.yml'];
 
 /** The jobs that hold no secret and no write permission, and so cache their downloads. */
 const CACHING_JOBS = [
@@ -41,6 +41,9 @@ const TRUSTED_JOBS = [
   ['check-release-cut.yml', 'judge-release-cut'],
   ['ci.yml', 'sonarcloud'],
   ['deploy-dev.yml', 'deploy-dev'],
+  // Calls smoke.yml in the deploy's environment (shyden-labs/repo-template#243).
+  ['deploy-dev.yml', 'smoke-dev'],
+  ['smoke.yml', 'smoke'],
   ['sonarcloud.yml', 'sonarcloud'],
 ] as const;
 

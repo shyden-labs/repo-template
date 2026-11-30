@@ -8,8 +8,8 @@
 # deploys nothing. Every branch may deploy to dev (shyden-labs/repo-template#185; global rule,
 # Shyden 2026-11-13), so a branch started here by hand deploys it. Fork pull
 # requests get no secrets, and no workflow naming an environment runs on
-# pull_request_target. A repository that hosts nothing deletes this file and
-# `tests/unit/deploy-dev.test.ts`, and says why in its README.
+# pull_request_target. A repository that hosts nothing deletes this file, smoke.yml and
+# their scripts and tests (README, Using it, step 7), and says why in its README.
 #
 # Third-party actions are pinned to full SHAs with a `# vX.Y.Z` comment, as in
 # ci.yml.
@@ -46,6 +46,9 @@ jobs:
     # (shyden-labs/repo-template#185), never as a repository secret. A pull request rehearses in
     # `dev-rehearsal`, which GitHub creates on first use and which holds nothing.
     environment: ${{ github.event_name == 'pull_request' && 'dev-rehearsal' || 'dev' }}
+    # The address the deploy step wrote, for the smoke after it (shyden-labs/repo-template#243).
+    outputs:
+      address: ${{ steps.deploy.outputs.address }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,6 +73,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy the changed areas to dev
+        id: deploy
         env:
           DEPLOY_REHEARSAL: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -77,5 +81,19 @@ jobs:
             echo "The template hosts nothing, so its rehearsal deploys nothing."
             exit 0
           fi
-          echo "::error title=deploy-dev is not filled in::Replace this step with the project's own dev deploy, acting only on the areas in changed-files.txt, and deploying nothing when DEPLOY_REHEARSAL is true (README, Using it, step 7)."
+          echo "::error title=deploy-dev is not filled in::Replace this step with the project's own dev deploy, acting only on the areas in changed-files.txt, and deploying nothing when DEPLOY_REHEARSAL is true, and writing address=<the https address it deployed> to \$GITHUB_OUTPUT (README, Using it, step 7)."
           exit 1
+
+  # The after-deploy smoke (shyden-labs/repo-template#243; Shyden 2026-11-30): a few fast checks
+  # that the environment just deployed is healthy, so a broken deploy fails this run by name.
+  # It needs the deploy, so it is skipped whenever the deploy is. A pull request's rehearsal
+  # checks the fixture site instead (smoke.yml).
+  smoke-dev:
+    needs: deploy-dev
+    permissions:
+      contents: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      environment: ${{ github.event_name == 'pull_request' && 'dev-rehearsal' || 'dev' }}
+      address: ${{ needs.deploy-dev.outputs.address }}
+      rehearsal: ${{ github.event_name == 'pull_request' }}
