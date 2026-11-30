@@ -27,7 +27,10 @@ a version tag.
    request. A session merges it without asking once every check has passed on
    the pull request's head commit, as one commit per ticket.
 3. **develop deploys to DEV.** Every push to `develop` deploys DEV, with no
-   approval.
+   approval. When the deploy finishes, the smoke checks DEV is healthy, and a
+   failed smoke fails the deploy (README, "After each deploy"). TEST and
+   production run the same smoke after their deploys once their workflows
+   exist (shyden-labs/repo-template#244).
 4. **Shyden says when to release.** A session cuts a release only when Shyden
    asks, or asks him once a milestone's tickets are all closed and `develop`
    is green. A release is a semantic version tag, `vX.Y.Z`, on a `develop`

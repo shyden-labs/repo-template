@@ -54,9 +54,10 @@ describe('deploy-dev', () => {
   // 2026-10-28), so the rehearsal is proved before a project copies it. One
   // job only: the pull request rehearsal is this same job (shyden-labs/repo-template#35 AC3), so the
   // condition covers it and its steps cannot drift from the deploy.
-  it('has one job, deploy-dev, skipped in the template itself except to rehearse a pull request', () => {
+  // smoke-dev follows it (shyden-labs/repo-template#243), so it is skipped whenever the deploy is.
+  it('has the deploy-dev job, skipped in the template itself except to rehearse a pull request, then the smoke', () => {
     const jobs = topLevel(workflow(), 'jobs').split('\n');
-    expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:']);
+    expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:', '  smoke-dev:']);
     expect(jobs.filter((line) => /^ {4}if:/.test(line))).toEqual([
       '    if: ${{ github.repository != shyden-labs/repo-template || github.event_name == pull_request }}',
     ]);
@@ -64,12 +65,12 @@ describe('deploy-dev', () => {
 
   // No other job key may skip it or pass it on failure (`continue-on-error`). Its permissions are
   // granted at job level (SonarCloud githubactions:S8264, PR shyden-labs/repo-template#194).
-  it('gives the job no key but its permissions, condition, runner, environment and steps', () => {
-    const keys = topLevel(workflow(), 'jobs')
+  it('gives the deploy job no key but its permissions, condition, runner, environment, address output and steps', () => {
+    const keys = topLevel(topLevel(workflow(), 'jobs'), 'deploy-dev', '  ')
       .split('\n')
       .filter((line) => /^ {4}\S/.test(line))
       .map((line) => line.trim().split(':')[0]);
-    expect(keys).toEqual(['permissions', 'if', 'runs-on', 'environment', 'steps']);
+    expect(keys).toEqual(['permissions', 'if', 'runs-on', 'environment', 'outputs', 'steps']);
   });
 
   // Only the template's rehearsal passes the placeholder: the template has
@@ -78,8 +79,9 @@ describe('deploy-dev', () => {
   it('still fails in a repository made from the template until it fills in its deploy', () => {
     const jobs = topLevel(workflow(), 'jobs').split('\n');
     const step = jobs.indexOf('      - name: Deploy the changed areas to dev');
-    expect(jobs.slice(step, step + 10)).toEqual([
+    expect(jobs.slice(step, step + 11)).toEqual([
       '      - name: Deploy the changed areas to dev',
+      '        id: deploy',
       '        env:',
       '          DEPLOY_REHEARSAL: ${{ github.event_name == pull_request }}',
       '        run: |',
@@ -87,7 +89,7 @@ describe('deploy-dev', () => {
       '            echo The template hosts nothing, so its rehearsal deploys nothing.',
       '            exit 0',
       '          fi',
-      '          echo ::error title=deploy-dev is not filled in::Replace this step with the projects own dev deploy, acting only on the areas in changed-files.txt, and deploying nothing when DEPLOY_REHEARSAL is true (README, Using it, step 7).',
+      '          echo ::error title=deploy-dev is not filled in::Replace this step with the projects own dev deploy, acting only on the areas in changed-files.txt, and deploying nothing when DEPLOY_REHEARSAL is true, and writing address=<the https address it deployed> to \\$GITHUB_OUTPUT (README, Using it, step 7).',
       '          exit 1',
     ]);
   });
