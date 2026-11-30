@@ -7,7 +7,7 @@ import { addressOf, isDevDoor, LIVE, main, mintPass, type PassDeps } from '../..
  * this step swaps the environment's Access service token for a 1-hour machine pass for that
  * host alone (docs/dev-pass.md). It imports nothing installed, so the long-lived service token
  * never shares a step with a dependency's code (the shyden-labs/repo-template#193 rule); the
- * pass reaches the later steps through $GITHUB_ENV, masked first. Every request is stood in.
+ * pass is masked, then handed to the checks step alone as this step's output. Every request is stood in.
  */
 
 const HOST = 'dev.example.com';
@@ -42,7 +42,7 @@ const ENV = {
   DEV_PASS_SIGNIN: SIGNIN,
   DEV_PASS_CLIENT_ID: 'client-id',
   DEV_PASS_CLIENT_SECRET: SECRET,
-  GITHUB_ENV: '/runner/env',
+  GITHUB_OUTPUT: '/runner/output',
 };
 
 describe('addressOf', () => {
@@ -114,12 +114,12 @@ describe('mintPass', () => {
 });
 
 describe('main', () => {
-  it('mints the pass, masks it, and hands it to later steps through $GITHUB_ENV alone', async () => {
+  it("mints the pass, masks it, and hands it on as this step's output alone, never into every later step's environment", async () => {
     const { d, lines, written } = deps();
     expect(await main([], ENV, d)).toBe(0);
     expect({ lines, written }).toEqual({
       lines: [`::add-mask::${PASS}`, `Minted a machine pass for ${HOST}.`],
-      written: [['/runner/env', `DEV_PASS=${PASS}\n`]],
+      written: [['/runner/output', `pass=${PASS}\n`]],
     });
     expect(lines.join('\n')).not.toContain(SECRET);
   });
@@ -138,7 +138,7 @@ describe('main', () => {
     const { d, calls, lines } = deps();
     expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, DEV_PASS_CLIENT_ID: 'client-id' }, d)).toBe(1);
     expect(lines).toEqual([
-      `::error title=Smoke check failed::${HOST} is a DEV door, so the smoke needs DEV_PASS_SIGNIN, DEV_PASS_CLIENT_SECRET, GITHUB_ENV to mint its machine pass (docs/dev-pass.md)`,
+      `::error title=Smoke check failed::${HOST} is a DEV door, so the smoke needs DEV_PASS_SIGNIN, DEV_PASS_CLIENT_SECRET, GITHUB_OUTPUT to mint its machine pass (docs/dev-pass.md)`,
     ]);
     expect(calls).toEqual([]);
   });
@@ -169,7 +169,7 @@ describe('the pass step', () => {
 });
 
 describe('LIVE', () => {
-  it('is the real network and $GITHUB_ENV file', () => {
+  it('is the real network and $GITHUB_OUTPUT file', () => {
     expect({ fetch: LIVE.fetch, appendFile: LIVE.appendFile }).toEqual({ fetch: globalThis.fetch, appendFile: appendFileSync });
   });
 

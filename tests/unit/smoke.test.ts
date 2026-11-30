@@ -148,7 +148,7 @@ describe('runChecks', () => {
     expect(await runChecks(PLAN, { address: ADDRESS }, d)).toEqual([]);
     expect({ opened, seen: browser.seen, closed: browser.closed }).toEqual({
       opened: [undefined],
-      seen: [{ url: HOME, check: READY, timeoutMs: 30_000 }],
+      seen: [{ url: HOME, check: READY, timeoutMs: 28_000 }],
       closed: 1,
     });
   });
@@ -237,13 +237,18 @@ describe('runChecks', () => {
     expect({ aborted: signal?.aborted, calls: calls.map((c) => c.url) }).toEqual({ aborted: true, calls: [HOME, SIGNIN_URL] });
   });
 
-  it('gives the browser only the time left before the ceiling', async () => {
+  // 2 s short of the ceiling, so a ready check that never comes names what the element read.
+  it('gives the browser the time left before the ceiling, less 2 s, and at least 1 s', async () => {
     const browser = fakeBrowser({ ok: true, got: 'Ready' });
     const { d } = deps(fakeFetch({}).fetchFn, browser);
     let clock = 1_000_000;
     d.now = () => (clock += 2_000);
     await runChecks({ ceilingSeconds: 30, checks: [READY] }, { address: ADDRESS }, d);
-    expect(browser.seen.map((s) => s.timeoutMs)).toEqual([28_000]);
+    expect(browser.seen.map((s) => s.timeoutMs)).toEqual([26_000]);
+    clock = 1_000_000;
+    d.now = () => (clock += 28_500);
+    await runChecks({ ceilingSeconds: 30, checks: [READY] }, { address: ADDRESS }, d);
+    expect(browser.seen.map((s) => s.timeoutMs)).toEqual([26_000, 1_000]);
   });
 
   it('sends the pass as X-Dev-Pass on every check to the host, and to nothing else', async () => {

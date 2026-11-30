@@ -70,9 +70,16 @@ describe('smoke.yml', () => {
   it('gives the service token to the pass step alone, which runs before anything is installed', () => {
     const holding = steps().filter((step) => step.includes('secrets.'));
     expect(holding.map((step) => step.trimEnd())).toEqual([stepNamed('Mint the DEV pass')]);
+    // The pass reaches the checks step alone, never the installs' environment.
+    expect(
+      steps()
+        .filter((step) => step.includes('steps.pass.outputs'))
+        .map((step) => step.trimEnd()),
+    ).toEqual([stepNamed('Check the deployed environment is healthy')]);
     expect(stepNamed('Mint the DEV pass')).toBe(
       [
         '      - name: Mint the DEV pass',
+        '        id: pass',
         '        timeout-minutes: 2',
         '        env:',
         '          SMOKE_ADDRESS: ${{ inputs.rehearsal && http://127.0.0.1:8080 || inputs.address }}',
@@ -98,7 +105,7 @@ describe('smoke.yml', () => {
     );
   });
 
-  it('runs the checks against the address deployed, or the rehearsal site, holding no secret', () => {
+  it('runs the checks against the address deployed, or the rehearsal site, holding the pass and no secret', () => {
     expect(stepNamed('Check the deployed environment is healthy')).toBe(
       [
         '      - name: Check the deployed environment is healthy',
@@ -106,6 +113,7 @@ describe('smoke.yml', () => {
         '        env:',
         '          SMOKE_ADDRESS: ${{ inputs.rehearsal && http://127.0.0.1:8080 || inputs.address }}',
         '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || smoke-checks.json }}',
+        '          DEV_PASS: ${{ steps.pass.outputs.pass }}',
         '        run: node scripts/smoke.ts',
       ].join('\n'),
     );

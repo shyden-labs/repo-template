@@ -155,6 +155,9 @@ async function readyCheck(check: ReadyCheck, url: URL, browser: Promise<Browser>
     : `${check.name}: the ${check.role} "${check.label}" on ${url.href} never read "${check.text}"; it read "${result.got}"`;
 }
 
+/** The browser gives up this long before the ceiling, so a ready check that never comes names what it read. */
+const BROWSER_MARGIN_MS = 2_000;
+
 /**
  * Runs every check at once and returns each failure. One ceiling covers them all: a check
  * still running when it passes fails, and its request is aborted. Nothing is retried.
@@ -178,7 +181,7 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
   const run = (check: Check): Promise<string | undefined> => {
     const url = new URL(check.path, target.address);
     return check.kind === 'ready'
-      ? readyCheck(check, url, browser as Promise<Browser>, deadline - deps.now())
+      ? readyCheck(check, url, browser as Promise<Browser>, Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS))
       : httpCheck(check, url, target.pass, controller.signal, deps);
   };
   try {

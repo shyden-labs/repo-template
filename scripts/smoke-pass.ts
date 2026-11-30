@@ -5,8 +5,8 @@
  *
  * On a DEV door (a `dev.` host) it swaps the environment's Access service token for a 1-hour
  * machine pass for that host alone, from the sign-in's `/machine` (docs/dev-pass.md,
- * "Adopting it", step 4). It masks the pass, then hands it to the later steps as `DEV_PASS`
- * through $GITHUB_ENV, never printing it. It imports nothing installed, so the long-lived
+ * "Adopting it", step 4). It masks the pass, then hands it on as this step's output, which
+ * smoke.yml gives the checks step alone as `DEV_PASS`; it never prints it. It imports nothing installed, so the long-lived
  * service token never shares a step with a dependency's code (the shyden-labs/repo-template#193
  * rule); scripts/smoke.ts then runs the checks holding only the pass.
  */
@@ -56,7 +56,7 @@ export async function mintPass(
   return pass;
 }
 
-/** The real network, output and $GITHUB_ENV file. */
+/** The real network, output and $GITHUB_OUTPUT file. */
 export const LIVE: PassDeps = {
   fetch: globalThis.fetch,
   log: (line) => {
@@ -65,7 +65,7 @@ export const LIVE: PassDeps = {
   appendFile: appendFileSync,
 };
 
-const SETTINGS = ['DEV_PASS_SIGNIN', 'DEV_PASS_CLIENT_ID', 'DEV_PASS_CLIENT_SECRET', 'GITHUB_ENV'] as const;
+const SETTINGS = ['DEV_PASS_SIGNIN', 'DEV_PASS_CLIENT_ID', 'DEV_PASS_CLIENT_SECRET', 'GITHUB_OUTPUT'] as const;
 
 export async function main(_args: string[], env: Record<string, string | undefined> = process.env, deps: PassDeps = LIVE): Promise<number> {
   const address = addressOf(env.SMOKE_ADDRESS);
@@ -84,7 +84,7 @@ export async function main(_args: string[], env: Record<string, string | undefin
     );
     return 1;
   }
-  const { DEV_PASS_SIGNIN, DEV_PASS_CLIENT_ID, DEV_PASS_CLIENT_SECRET, GITHUB_ENV } = env as Record<(typeof SETTINGS)[number], string>;
+  const { DEV_PASS_SIGNIN, DEV_PASS_CLIENT_ID, DEV_PASS_CLIENT_SECRET, GITHUB_OUTPUT } = env as Record<(typeof SETTINGS)[number], string>;
   let pass: string;
   try {
     pass = await mintPass(deps.fetch, DEV_PASS_SIGNIN, address.host, DEV_PASS_CLIENT_ID, DEV_PASS_CLIENT_SECRET);
@@ -94,7 +94,8 @@ export async function main(_args: string[], env: Record<string, string | undefin
   }
   // Masked before anything else, so the runner hides it in every later line of the log.
   deps.log(`::add-mask::${pass}`);
-  deps.appendFile(GITHUB_ENV, `DEV_PASS=${pass}\n`);
+  // A step output, which smoke.yml maps into the checks step alone, so no install step ever holds it.
+  deps.appendFile(GITHUB_OUTPUT, `pass=${pass}\n`);
   deps.log(`Minted a machine pass for ${address.host}.`);
   return 0;
 }

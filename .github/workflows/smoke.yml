@@ -49,8 +49,9 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
       # On a DEV door, swaps the service token for a 1-hour machine pass for that host alone,
-      # masked and handed on as DEV_PASS. Elsewhere it mints nothing.
+      # masked and handed to the checks step alone as its output. Elsewhere it mints nothing.
       - name: Mint the DEV pass
+        id: pass
         timeout-minutes: 2
         env:
           SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
@@ -79,4 +80,5 @@ jobs:
         env:
           SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
           SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+          DEV_PASS: ${{ steps.pass.outputs.pass }}
         run: node scripts/smoke.ts
