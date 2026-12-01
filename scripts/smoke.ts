@@ -2,21 +2,21 @@
  * The after-deploy smoke (issue shyden-labs/repo-template#243; Shyden 2026-11-30: "the smoke
  * test happens after the deploy is completed to ensure that it is healthy"):
  *
- *   SMOKE_ADDRESS=https://dev.example.com node scripts/smoke.ts
+ *   SMOKE_ADDRESS=https://dev.example.com SMOKE_DEV_DOOR=true node scripts/smoke.ts
  *
  * Runs the few fast checks the project declares in smoke-checks.json (or the file named
  * by SMOKE_CHECKS) against the address just deployed, all at once under one time ceiling,
  * with no retry, and fails naming each check that broke and what it got. Nothing before a
  * merge runs it: .github/workflows/smoke.yml runs it after each deploy.
  *
- * On a DEV door (a `dev.` host) it holds the machine pass scripts/smoke-pass.ts minted
+ * Behind a DEV door (SMOKE_DEV_DOOR=true) it holds the machine pass scripts/smoke-pass.ts minted
  * (`DEV_PASS`), and sends it to that host alone: `X-Dev-Pass` on each request, which follows
  * no redirect, and a host-only `__Host-devpass` cookie in the browser. It never prints it.
  */
 import { readFileSync } from 'node:fs';
 import { runIfEntry } from './cli.ts';
 import { openChromium } from './smoke-browser.ts';
-import { addressOf, failure, isDevDoor } from './smoke-pass.ts';
+import { addressOf, behindDevDoor, failure } from './smoke-pass.ts';
 
 /** A page answers 200 and holds its marker. */
 export interface PageCheck {
@@ -228,7 +228,7 @@ export async function main(_args: string[], env: Record<string, string | undefin
   const file = env.SMOKE_CHECKS ?? 'smoke-checks.json';
   const plan = parsePlan(deps.readFile(file), file);
   if (Array.isArray(plan)) return fail(plan);
-  if (isDevDoor(address)) {
+  if (behindDevDoor(env)) {
     if ((env.DEV_PASS ?? '') === '') {
       return fail([`${address.host} is a DEV door, but no DEV_PASS was minted: scripts/smoke-pass.ts runs first (docs/dev-pass.md)`]);
     }

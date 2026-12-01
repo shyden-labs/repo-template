@@ -272,7 +272,7 @@ describe('runChecks', () => {
 });
 
 describe('main', () => {
-  const DEV_ENV = { SMOKE_ADDRESS: `https://${HOST}`, DEV_PASS: PASS };
+  const DEV_ENV = { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_DEV_DOOR: 'true', DEV_PASS: PASS };
 
   it('passes a healthy DEV deploy with its pass, printing each check and returning 0', async () => {
     const { fetchFn } = fakeFetch(healthy);
@@ -322,19 +322,28 @@ describe('main', () => {
   it('fails a DEV door that has no pass, before any check', async () => {
     const { fetchFn, calls } = fakeFetch(healthy);
     const { d, lines } = deps(fetchFn);
-    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}` }, d)).toBe(1);
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_DEV_DOOR: 'true' }, d)).toBe(1);
     expect(lines).toEqual([
       `::error title=Smoke check failed::${HOST} is a DEV door, but no DEV_PASS was minted: scripts/smoke-pass.ts runs first (docs/dev-pass.md)`,
     ]);
     expect(calls).toEqual([]);
   });
 
-  it('sends no pass to a host that is not a DEV door, even if one is set', async () => {
-    const { fetchFn, calls } = fakeFetch({ 'https://test.example.com/': html('<title>Example</title>') });
+  it('sends no pass, even to a dev. host, when the deploy says there is no DEV door', async () => {
+    const { fetchFn, calls } = fakeFetch({ [`https://${HOST}/`]: html('<title>Example</title>') });
     const { d } = deps(fetchFn);
     d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [PAGE] });
-    expect(await main([], { ...DEV_ENV, SMOKE_ADDRESS: 'https://test.example.com' }, d)).toBe(0);
-    expect(calls.map((c) => [c.url, new Headers(c.init.headers).has('x-dev-pass')])).toEqual([['https://test.example.com/', false]]);
+    expect(await main([], { ...DEV_ENV, SMOKE_DEV_DOOR: 'false' }, d)).toBe(0);
+    expect(calls.map((c) => [c.url, new Headers(c.init.headers).has('x-dev-pass')])).toEqual([[`https://${HOST}/`, false]]);
+  });
+
+  it('sends the pass to a DEV door whose host has no dev. prefix', async () => {
+    const door = 'https://shydesk.shydesk-non-prod.workers.dev/';
+    const { fetchFn, calls } = fakeFetch({ [door]: html('<title>Example</title>') });
+    const { d } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [PAGE] });
+    expect(await main([], { ...DEV_ENV, SMOKE_ADDRESS: door }, d)).toBe(0);
+    expect(calls.map((c) => [c.url, new Headers(c.init.headers).get('x-dev-pass')])).toEqual([[door, PASS]]);
   });
 
   it('fails naming each error in the checks file', async () => {
