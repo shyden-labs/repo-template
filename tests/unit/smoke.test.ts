@@ -107,8 +107,10 @@ describe('parsePlan', () => {
     expect(parsePlan('[]', 'f.json')).toEqual(['f.json must hold an object with ceilingSeconds and checks']);
   });
 
-  it('refuses the shipped smoke-checks.json until the project declares its checks', () => {
-    expect(parsePlan(readFileSync('smoke-checks.json', 'utf8'), 'smoke-checks.json')).toEqual([
+  // An inline empty list, not the shipped file, so a project that has declared its checks keeps
+  // this test unchanged (shyden-labs/repo-template#248).
+  it('refuses a smoke-checks.json that declares no checks yet, as the template ships it', () => {
+    expect(parsePlan(JSON.stringify({ ceilingSeconds: 60, checks: [] }), 'smoke-checks.json')).toEqual([
       'smoke-checks.json declares no checks: list the few fast checks that prove this deploy healthy (README, "After each deploy")',
     ]);
   });

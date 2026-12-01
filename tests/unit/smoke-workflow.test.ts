@@ -100,7 +100,7 @@ describe('smoke.yml', () => {
       [
         '      - name: Install the browser',
         '        timeout-minutes: 5',
-        '        run: npx playwright install --with-deps --only-shell chromium',
+        '        run: node_modules/.bin/playwright install --with-deps --only-shell chromium',
       ].join('\n'),
     );
   });
