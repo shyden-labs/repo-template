@@ -97,3 +97,7 @@ jobs:
       environment: ${{ github.event_name == 'pull_request' && 'dev-rehearsal' || 'dev' }}
       address: ${{ needs.deploy-dev.outputs.address }}
       rehearsal: ${{ github.event_name == 'pull_request' }}
+    # By name, never inherit: the smoke gets these two and nothing else (shyden-labs/repo-template#252).
+    secrets:
+      DEV_PASS_CLIENT_ID: ${{ secrets.DEV_PASS_CLIENT_ID }}
+      DEV_PASS_CLIENT_SECRET: ${{ secrets.DEV_PASS_CLIENT_SECRET }}
