@@ -645,3 +645,37 @@ describe('security fixes open against develop', () => {
     expect(ciLines().find((line) => /^\s*- (name|uses|run):/.test(line))).toMatch(STEP);
   });
 });
+
+/**
+ * No workflow runs a tool through npx (shyden-labs/repo-template#248; SonarCloud
+ * githubactions:S8543/S6505): when the installed copy is missing, npx fetches whatever the
+ * registry serves at that moment, unpinned and unlocked. A workflow runs the project's own
+ * binary from node_modules/.bin instead.
+ */
+const npxLines = (text: string): string[] =>
+  withoutYamlQuotes(withoutYamlComments(text))
+    .split('\n')
+    .filter((line) => /(^|[\s;&|(])npx\s/.test(line))
+    .map((line) => line.trim());
+
+describe('no workflow fetches a tool through npx', () => {
+  it('runs no npx in any workflow, judged over every workflow read', () => {
+    const files = workflowFiles();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.flatMap((file) => npxLines(readFileSync(join(WORKFLOWS, file), 'utf8')).map((line) => `${file}: ${line}`))).toEqual([]);
+  });
+
+  it('names an npx run', () => {
+    expect(npxLines('      - name: Browser\n        run: npx playwright install chromium\n')).toEqual([
+      'run: npx playwright install chromium',
+    ]);
+  });
+
+  it('names an npx after another command on the line', () => {
+    expect(npxLines('        run: cd web && npx eslint .\n')).toEqual(['run: cd web && npx eslint .']);
+  });
+
+  it('reads no npx from a comment', () => {
+    expect(npxLines('      # npx playwright install was here\n        run: node_modules/.bin/playwright install\n')).toEqual([]);
+  });
+});
