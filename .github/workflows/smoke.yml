@@ -23,6 +23,14 @@ on:
       rehearsal:
         type: boolean
         default: false
+    # A called workflow reads a secret only when it declares it and its caller passes it; an
+    # undeclared one arrives as an empty string with no error (shyden-labs/repo-template#252).
+    # Optional: the rehearsal has no pass to mint.
+    secrets:
+      DEV_PASS_CLIENT_ID:
+        required: false
+      DEV_PASS_CLIENT_SECRET:
+        required: false
 
 permissions: {}
 

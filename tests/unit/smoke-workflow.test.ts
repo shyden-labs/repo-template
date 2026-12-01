@@ -21,7 +21,9 @@ const steps = () => stepsOf(smokeJob());
 const stepNamed = (name: string) => (steps().find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
 
 describe('smoke.yml', () => {
-  it('runs only when a deploy calls it, with the environment, the address it deployed, and whether it rehearses', () => {
+  // A called workflow reads a secret only when it declares it and its caller passes it; an undeclared one
+  // arrives as an empty string with no error (shyden-labs/repo-template#252). Optional: the rehearsal has none.
+  it('runs only when a deploy calls it, with the environment, the address it deployed, whether it rehearses, and the two pass secrets', () => {
     expect(yamlBlock(read('smoke.yml'), 'on')).toBe(
       [
         'on:',
@@ -36,6 +38,11 @@ describe('smoke.yml', () => {
         '      rehearsal:',
         '        type: boolean',
         '        default: false',
+        '    secrets:',
+        '      DEV_PASS_CLIENT_ID:',
+        '        required: false',
+        '      DEV_PASS_CLIENT_SECRET:',
+        '        required: false',
       ].join('\n'),
     );
   });
@@ -153,7 +160,7 @@ describe('the rehearsal site', () => {
 describe('deploy-dev.yml', () => {
   const jobs = () => jobsOf(read('deploy-dev.yml'));
 
-  it('runs the smoke as its last job, after the deploy, against the address the deploy wrote', () => {
+  it('runs the smoke as its last job, after the deploy, against the address the deploy wrote, passing the two pass secrets by name, never inherit', () => {
     expect(Object.keys(jobs())).toEqual(['deploy-dev', 'smoke-dev']);
     expect(jobs()['smoke-dev']?.trimEnd()).toBe(
       [
@@ -166,6 +173,9 @@ describe('deploy-dev.yml', () => {
         '      environment: ${{ github.event_name == pull_request && dev-rehearsal || dev }}',
         '      address: ${{ needs.deploy-dev.outputs.address }}',
         '      rehearsal: ${{ github.event_name == pull_request }}',
+        '    secrets:',
+        '      DEV_PASS_CLIENT_ID: ${{ secrets.DEV_PASS_CLIENT_ID }}',
+        '      DEV_PASS_CLIENT_SECRET: ${{ secrets.DEV_PASS_CLIENT_SECRET }}',
       ].join('\n'),
     );
   });
