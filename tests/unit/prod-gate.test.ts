@@ -131,7 +131,7 @@ function deps({ required = REQUIRED, runs = GREEN_RUNS, statuses = GREEN_STATUSE
   return { d, calls, lines };
 }
 
-const ENV = { GITHUB_REPOSITORY: 'shyden-labs/example' };
+const ENV = { GITHUB_REPOSITORY: 'shyden-labs/example', GITHUB_REF: 'refs/heads/main' };
 
 describe('main', () => {
   it("judges the tag's commit and passes when every check is green", () => {
@@ -139,7 +139,7 @@ describe('main', () => {
     expect(main(['v1.2.0'], ENV, d)).toBe(0);
     expect(calls).toEqual([
       ['read', 'release-checks.json'],
-      ['git', 'rev-parse', 'v1.2.0^{commit}'],
+      ['git', 'rev-parse', 'refs/tags/v1.2.0^{commit}'],
       ['check-runs', 'shyden-labs/example', SHA],
       ['statuses', 'shyden-labs/example', SHA],
     ]);
@@ -168,6 +168,29 @@ describe('main', () => {
     const { d, lines } = deps();
     expect(main(args, ENV, d)).toBe(1);
     expect(lines).toEqual(['::error title=Usage::GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>']);
+  });
+
+  it.each(['v1.2', 'main', '--force'])('refuses %j, which is not a release tag', (tag) => {
+    const { d, calls, lines } = deps();
+    expect(main([tag], ENV, d)).toBe(1);
+    expect(calls).toEqual([]);
+    expect(lines).toEqual([`::error title=Not a release tag::${tag} is not a release tag: a release is vMAJOR.MINOR.PATCH`]);
+  });
+
+  // The workflow on any other branch could be edited to skip this gate, so a real deploy runs
+  // only main's copy; a rehearsal deploys nothing and may run from anywhere.
+  it('refuses a real deploy started from any branch but main', () => {
+    const { d, calls, lines } = deps();
+    expect(main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/heads/feature' }, d)).toBe(1);
+    expect(calls).toEqual([]);
+    expect(lines).toEqual([
+      "::error title=Not main's deploy::a real production deploy runs only from main's copy of deploy-prod.yml, and this run is on refs/heads/feature",
+    ]);
+  });
+
+  it('lets a rehearsal run from any branch', () => {
+    const { d } = deps();
+    expect(main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/pull/9/merge', REHEARSAL: 'true' }, d)).toBe(0);
   });
 
   it('refuses to run without the repository', () => {

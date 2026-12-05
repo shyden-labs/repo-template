@@ -76,6 +76,7 @@ jobs:
       - name: Refuse unless every check on the tag is green
         env:
           GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: node scripts/prod-gate.ts "$TAG"
 

@@ -73,6 +73,7 @@ describe('deploy-prod.yml', () => {
         '      - name: Refuse unless every check on the tag is green',
         '        env:',
         '          GH_TOKEN: ${{ github.token }}',
+        `          REHEARSAL: ${REHEARSAL}`,
         '          TAG: ${{ steps.tag.outputs.tag }}',
         '        run: node scripts/prod-gate.ts "$TAG"',
       ),
@@ -186,7 +187,7 @@ describe('the docs', () => {
       "| `.github/workflows/deploy-prod.yml`, `scripts/prod-gate.ts`, `scripts/promote.ts`, `release-checks.json` | The production deploy, started by hand with a tag: it fails naming each missing or red check on the tag, waits for Shyden's approval in `production`, then fast-forwards `main` to the tag and marks its release latest; every pull request rehearses it. |",
     );
     expect(readme).toContain(
-      "In the `production` environment, make ShydenMcM the only required reviewer, and set the App's client id as the variable `APP_CLIENT_ID` and its private key as the secret `APP_PRIVATE_KEY`. List every check a release needs in `release-checks.json`, adding your end-to-end (`e2e-test`) and device (`devices`) checks.",
+      "In the `production` environment, make ShydenMcM the only required reviewer, let only `main` deploy to it, and set the App's client id as the variable `APP_CLIENT_ID` and its private key as the secret `APP_PRIVATE_KEY`. List every check a release needs in `release-checks.json`, adding your end-to-end (`e2e-test`) and device (`devices`) checks.",
     );
   });
 });

@@ -101,6 +101,14 @@ export function main(args: string[], env: Record<string, string | undefined> = p
     deps.log(`::error title=Usage::${USAGE}`);
     return 1;
   }
+  // The workflow on any other branch could be edited to skip this gate, so a real deploy runs
+  // only main's copy; a rehearsal deploys nothing and may run from anywhere.
+  if (env.REHEARSAL !== 'true' && env.GITHUB_REF !== 'refs/heads/main') {
+    deps.log(
+      `::error title=Not main's deploy::a real production deploy runs only from main's copy of deploy-prod.yml, and this run is on ${String(env.GITHUB_REF)}`,
+    );
+    return 1;
+  }
   const required = parseRequired(deps.readFile('release-checks.json'));
   if (typeof required === 'string') {
     deps.log(`::error title=Required checks unreadable::${required}`);

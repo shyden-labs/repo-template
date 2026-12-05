@@ -61,7 +61,7 @@ function deps({ tagSha = TAG_SHA, mainSha = MAIN_SHA, mainBehindTag = true, tagB
 
 const ENV = { GITHUB_REPOSITORY: 'shyden-labs/example' };
 const READS = [
-  ['git', 'rev-parse', 'v1.2.0^{commit}'],
+  ['git', 'rev-parse', 'refs/tags/v1.2.0^{commit}'],
   ['git', 'rev-parse', 'origin/main'],
   ['is-ancestor', MAIN_SHA, TAG_SHA],
   ['is-ancestor', TAG_SHA, MAIN_SHA],
@@ -127,6 +127,13 @@ describe('main', () => {
       `Rehearsal, so not run: ${MARK_LATEST.join(' ')}`,
       'v1.2.0 is marked the latest release',
     ]);
+  });
+
+  it.each(['v1.2', 'main', '--force', 'v1.2.0^'])('refuses %j, which is not a release tag, reading nothing', (tag) => {
+    const { d, ran, lines } = deps();
+    expect(main([tag, 'live-notes.md'], ENV, d)).toBe(1);
+    expect(ran).toEqual([]);
+    expect(lines).toEqual([`::error title=Not a release tag::${tag} is not a release tag: a release is vMAJOR.MINOR.PATCH`]);
   });
 
   it.each([[[]], [['v1.2.0']], [['v1.2.0', 'notes.md', 'extra']]])('refuses the arguments %j', (args) => {
