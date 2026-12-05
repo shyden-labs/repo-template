@@ -40,6 +40,9 @@ jobs:
     # The TEST credential lives in `test`, never as a repository secret. A pull request
     # rehearses in `test-rehearsal`, which GitHub creates on first use and which holds nothing.
     environment: ${{ github.event_name == 'pull_request' && 'test-rehearsal' || 'test' }}
+    # The release this run deploys, for the pre-release job.
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,10 +102,11 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
-  # The pre-release, for a pushed tag only, once TEST is deployed. Only this job may write.
+  # The pre-release, once TEST is deployed. Only this job may write. A skipped job is not a green
+  # check (shyden-labs/repo-template#120), so it always runs: a pull request rehearses it,
+  # printing what it would publish.
   pre-release:
     needs: deploy-test
-    if: ${{ github.event_name == 'push' }}
     permissions:
       contents: write
     runs-on: ubuntu-26.04
@@ -115,5 +119,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md
+          REHEARSAL: ${{ github.event_name == 'pull_request' }}
+          TAG: ${{ needs.deploy-test.outputs.tag }}
+        run: |
+          if [ "$REHEARSAL" = true ]; then
+            echo "Rehearsal, so not run: gh release create $TAG --verify-tag --prerelease --title $TAG --notes-file release-notes.md"
+            exit 0
+          fi
+          gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md

@@ -120,20 +120,29 @@ describe('deploy-test.yml', () => {
     );
   });
 
-  it('makes the pre-release only for a pushed tag, after the deploy, with write rights to contents alone', () => {
+  // A skipped job is not a green check (shyden-labs/repo-template#120), so the job always runs:
+  // a pull request rehearses it, printing what it would publish.
+  it('makes the pre-release after the deploy, with write rights to contents alone, publishing only for a pushed tag', () => {
     const job = jobs()['pre-release'] ?? '';
     expect(job).toContain('    needs: deploy-test');
-    expect(job).toContain('    if: ${{ github.event_name == push }}');
+    expect(job).not.toContain('    if:');
     expect(job).toContain(['    permissions:', '      contents: write'].join('\n'));
     expect(job).not.toContain('issues:');
+    expect(jobs()['deploy-test']).toContain(['    outputs:', '      tag: ${{ steps.tag.outputs.tag }}'].join('\n'));
     expect(stepNamed('pre-release', 'Make the pre-release')).toBe(
       lines(
         '      - name: Make the pre-release',
         '        env:',
         '          GH_TOKEN: ${{ github.token }}',
         '          GH_REPO: ${{ github.repository }}',
-        '          TAG: ${{ github.ref_name }}',
-        '        run: gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md',
+        "          REHEARSAL: ${{ github.event_name == 'pull_request' }}",
+        '          TAG: ${{ needs.deploy-test.outputs.tag }}',
+        '        run: |',
+        '          if [ "$REHEARSAL" = true ]; then',
+        '            echo "Rehearsal, so not run: gh release create $TAG --verify-tag --prerelease --title $TAG --notes-file release-notes.md"',
+        '            exit 0',
+        '          fi',
+        '          gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md',
       ),
     );
   });
