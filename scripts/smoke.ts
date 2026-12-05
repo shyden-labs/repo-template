@@ -35,7 +35,7 @@ export interface SigninCheck {
 }
 
 /** In a real browser, the element with this role and accessible name reaches its ready text. */
-export interface ReadyCheck {
+export interface RoleReadyCheck {
   kind: 'ready';
   name: string;
   path: string;
@@ -43,6 +43,20 @@ export interface ReadyCheck {
   label: string;
   text: string;
 }
+
+/**
+ * In a real browser, an element matching this CSS selector is attached: the form for another
+ * product's embedded piece, whose data-state stays the same in every language
+ * (shyden-labs/repo-template#246).
+ */
+export interface SelectorReadyCheck {
+  kind: 'ready';
+  name: string;
+  path: string;
+  selector: string;
+}
+
+export type ReadyCheck = RoleReadyCheck | SelectorReadyCheck;
 
 export type Check = PageCheck | SigninCheck | ReadyCheck;
 
@@ -70,6 +84,14 @@ const KIND_FIELDS: Readonly<Record<Check['kind'], readonly string[]>> = {
   ready: ['role', 'label', 'text'],
 };
 
+/** A ready check takes one form: a selector, or role, label and text (shyden-labs/repo-template#246). */
+function readyFormErrors(check: Record<string, unknown>, where: string): string[] | undefined {
+  const roleForm = KIND_FIELDS.ready.some((field) => field in check);
+  if (!('selector' in check)) return roleForm ? undefined : [`${where}: a ready check needs selector, or role, label and text`];
+  if (roleForm) return [`${where}: a ready check takes selector, or role, label and text, not both`];
+  return isText(check.selector) ? [] : [`${where}: selector must be a non-empty string`];
+}
+
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -82,6 +104,8 @@ function checkErrors(check: unknown, where: string, names: Set<string>): string[
   else if (names.has(check.name)) errors.push(`${where}: name "${check.name}" is used twice`);
   else names.add(check.name);
   if (typeof check.path !== 'string' || !/^\/(?!\/)/.test(check.path)) errors.push(`${where}: path must start with one /`);
+  const readyForm = check.kind === 'ready' ? readyFormErrors(check, where) : undefined;
+  if (readyForm !== undefined) return [...errors, ...readyForm];
   for (const field of KIND_FIELDS[check.kind as Check['kind']]) {
     if (!isText(check[field])) errors.push(`${where}: ${field} must be a non-empty string`);
   }
@@ -150,8 +174,9 @@ async function readyCheck(check: ReadyCheck, url: URL, browser: Promise<Browser>
   } catch (error) {
     return `${check.name}: ${url.href} did not load in the browser (${reason(error)})`;
   }
-  return result.ok
-    ? undefined
+  if (result.ok) return undefined;
+  return 'selector' in check
+    ? `${check.name}: nothing on ${url.href} matched ${check.selector}; ${result.got}`
     : `${check.name}: the ${check.role} "${check.label}" on ${url.href} never read "${check.text}"; it read "${result.got}"`;
 }
 
