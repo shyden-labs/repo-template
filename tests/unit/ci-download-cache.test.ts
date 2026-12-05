@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { withoutPinnedShas } from './source-text.ts';
 import { jobsOf } from './workflow-honesty.ts';
 
@@ -27,7 +27,10 @@ const jobsIn = (file: string) => jobsOf(withoutPinnedShas(readFileSync(`${WORKFL
 /** A job's steps, each as its own text. */
 const stepsOf = (job: string): string[] => job.split(/^(?= {6}- )/m).slice(1);
 
-const FILES = ['check-release-cut.yml', 'ci.yml', 'deploy-dev.yml', 'smoke.yml', 'sonarcloud.yml'];
+/** Every workflow, read from the folder, so a new one cannot escape the rule. */
+const FILES = readdirSync(WORKFLOWS)
+  .filter((file) => file.endsWith('.yml'))
+  .sort();
 
 /** The jobs that hold no secret and no write permission, and so cache their downloads. */
 const CACHING_JOBS = [
@@ -41,6 +44,8 @@ const TRUSTED_JOBS = [
   ['check-release-cut.yml', 'judge-release-cut'],
   ['ci.yml', 'sonarcloud'],
   ['deploy-dev.yml', 'deploy-dev'],
+  ['deploy-test.yml', 'deploy-test'],
+  ['deploy-test.yml', 'pre-release'],
   // Calls smoke.yml in the deploy's environment (shyden-labs/repo-template#243).
   ['deploy-dev.yml', 'smoke-dev'],
   ['smoke.yml', 'smoke'],

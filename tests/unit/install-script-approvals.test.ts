@@ -107,6 +107,7 @@ describe('no workflow approves an install script past allowScripts', () => {
       'workflows/check-release-cut.yml',
       'workflows/ci.yml',
       'workflows/deploy-dev.yml',
+      'workflows/deploy-test.yml',
       'workflows/smoke.yml',
       'workflows/sonarcloud.yml',
     ]);
