@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { withoutPinnedShas } from './source-text.ts';
 import { jobsOf } from './workflow-honesty.ts';
 
@@ -27,7 +27,10 @@ const jobsIn = (file: string) => jobsOf(withoutPinnedShas(readFileSync(`${WORKFL
 /** A job's steps, each as its own text. */
 const stepsOf = (job: string): string[] => job.split(/^(?= {6}- )/m).slice(1);
 
-const FILES = ['check-release-cut.yml', 'ci.yml', 'deploy-dev.yml', 'smoke.yml', 'sonarcloud.yml'];
+/** Every workflow, read from the folder, so a new one cannot escape the rule. */
+const FILES = readdirSync(WORKFLOWS)
+  .filter((file) => file.endsWith('.yml'))
+  .sort();
 
 /** The jobs that hold no secret and no write permission, and so cache their downloads. */
 const CACHING_JOBS = [
@@ -41,11 +44,21 @@ const TRUSTED_JOBS = [
   ['check-release-cut.yml', 'judge-release-cut'],
   ['ci.yml', 'sonarcloud'],
   ['deploy-dev.yml', 'deploy-dev'],
+  ['deploy-prod.yml', 'deploy-prod'],
+  ['deploy-test.yml', 'deploy-test'],
+  ['deploy-test.yml', 'pre-release'],
   // Calls smoke.yml in the deploy's environment (shyden-labs/repo-template#243).
   ['deploy-dev.yml', 'smoke-dev'],
   ['smoke.yml', 'smoke'],
   ['sonarcloud.yml', 'sonarcloud'],
 ] as const;
+
+/**
+ * Jobs that decide whether a release may go live (shyden-labs/repo-template#235). They hold no
+ * secret, yet a poisoned cache in one could wave a red tag through, so like a trusted job they
+ * restore nothing from the cache.
+ */
+const GATE_JOBS = [['deploy-prod.yml', 'gate']] as const;
 
 const NODE_CACHE = [
   '      - uses: actions/cache@<sha>',
@@ -64,11 +77,16 @@ const holdsPower = (job: string) => /secrets[.:]|environment:|^ {6}[\w-]+: write
 describe('every job', () => {
   it('is either a caching job or a trusted one', () => {
     const all = FILES.flatMap((file) => Object.keys(jobsIn(file)).map((id) => `${file} ${id}`));
-    expect(all.sort()).toEqual([...CACHING_JOBS, ...TRUSTED_JOBS].map(([file, id]) => `${file} ${id}`).sort());
+    expect(all.sort()).toEqual([...CACHING_JOBS, ...TRUSTED_JOBS, ...GATE_JOBS].map(([file, id]) => `${file} ${id}`).sort());
   });
 
   it.each(CACHING_JOBS)('%s %s holds no secret and no write permission', (file, id) => {
     expect(holdsPower(jobsIn(file)[id] ?? '')).toBe(false);
+  });
+
+  it.each(GATE_JOBS)('%s %s holds no secret and no write permission, and restores nothing from the cache', (file, id) => {
+    const job = jobsIn(file)[id] ?? '';
+    expect({ power: holdsPower(job), cache: restoresCache(job) }).toEqual({ power: false, cache: false });
   });
 
   it.each(TRUSTED_JOBS)('%s %s holds a secret or a write permission, and restores nothing from the cache', (file, id) => {

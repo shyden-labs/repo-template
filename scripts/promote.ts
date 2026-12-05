@@ -16,6 +16,7 @@
  * main takes a fast-forward from the App alone.
  */
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
+import { isReleaseTag } from './changelog.ts';
 import { runIfEntry } from './cli.ts';
 import { toolPath, type Tool } from './tools.ts';
 
@@ -50,7 +51,12 @@ export function main(args: string[], env: Record<string, string | undefined> = p
     deps.log(`::error title=Usage::${USAGE}`);
     return 1;
   }
-  const sha = deps.git(['rev-parse', `${tag}^{commit}`]).trim();
+  // Read as refs/tags/<tag> alone, so a branch, an option or a revision expression is never deployed.
+  if (!isReleaseTag(tag)) {
+    deps.log(`::error title=Not a release tag::${tag} is not a release tag: a release is vMAJOR.MINOR.PATCH`);
+    return 1;
+  }
+  const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
   const mainSha = deps.git(['rev-parse', 'origin/main']).trim();
   const decision = decide({
     tag: sha,

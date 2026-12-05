@@ -39,7 +39,7 @@ describe('no workflow writes to the repository', () => {
   it('judges every workflow but the deploy and release ones', () => {
     expect({ judged, allowed: workflows.filter((f) => MAY_WRITE.test(f)) }).toEqual({
       judged: ['check-release-cut.yml', 'ci.yml', 'smoke.yml', 'sonarcloud.yml'],
-      allowed: ['deploy-dev.yml', 'deploy-prod.yml'],
+      allowed: ['deploy-dev.yml', 'deploy-prod.yml', 'deploy-test.yml'],
     });
   });
 

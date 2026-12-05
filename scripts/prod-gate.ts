@@ -13,6 +13,7 @@
  */
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { isReleaseTag } from './changelog.ts';
 import { runIfEntry } from './cli.ts';
 import { toolPath } from './tools.ts';
 
@@ -101,6 +102,11 @@ export function main(args: string[], env: Record<string, string | undefined> = p
     deps.log(`::error title=Usage::${USAGE}`);
     return 1;
   }
+  // Read as refs/tags/<tag> alone, so a branch, an option or a revision expression is never deployed.
+  if (!isReleaseTag(tag)) {
+    deps.log(`::error title=Not a release tag::${tag} is not a release tag: a release is vMAJOR.MINOR.PATCH`);
+    return 1;
+  }
   // The workflow on any other branch could be edited to skip this gate, so a real deploy runs
   // only main's copy; a rehearsal deploys nothing and may run from anywhere.
   if (env.REHEARSAL !== 'true' && env.GITHUB_REF !== 'refs/heads/main') {
@@ -114,7 +120,7 @@ export function main(args: string[], env: Record<string, string | undefined> = p
     deps.log(`::error title=Required checks unreadable::${required}`);
     return 1;
   }
-  const sha = deps.git(['rev-parse', `${tag}^{commit}`]).trim();
+  const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
   const problems = judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
   for (const problem of problems) deps.log(`::error title=Not every check on the tag is green::${problem}`);
   if (problems.length > 0) return 1;
