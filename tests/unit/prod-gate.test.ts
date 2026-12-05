@@ -106,9 +106,12 @@ describe('parseRequired', () => {
   });
 });
 
-function deps({ required = REQUIRED, runs = GREEN_RUNS, statuses = GREEN_STATUSES, rev = `${SHA}\n` } = {}) {
+/** `later` holds the check runs each later read returns, in turn; the last one stays. */
+function deps({ required = REQUIRED, runs = GREEN_RUNS, later = [] as CheckRun[][], statuses = GREEN_STATUSES, rev = `${SHA}\n` } = {}) {
   const calls: string[][] = [];
   const lines: string[] = [];
+  const reads = [runs, ...later];
+  let clock = 0;
   const d: Deps = {
     git: (args) => {
       calls.push(['git', ...args]);
@@ -116,7 +119,7 @@ function deps({ required = REQUIRED, runs = GREEN_RUNS, statuses = GREEN_STATUSE
     },
     checkRuns: (repo, sha) => {
       calls.push(['check-runs', repo, sha]);
-      return runs;
+      return (reads.length > 1 ? reads.shift() : reads[0]) ?? [];
     },
     statuses: (repo, sha) => {
       calls.push(['statuses', repo, sha]);
@@ -127,6 +130,12 @@ function deps({ required = REQUIRED, runs = GREEN_RUNS, statuses = GREEN_STATUSE
       return JSON.stringify({ required });
     },
     log: (line) => lines.push(line),
+    now: () => clock,
+    sleep: (ms) => {
+      calls.push(['sleep', String(ms)]);
+      clock += ms;
+      return Promise.resolve();
+    },
   };
   return { d, calls, lines };
 }
@@ -134,9 +143,9 @@ function deps({ required = REQUIRED, runs = GREEN_RUNS, statuses = GREEN_STATUSE
 const ENV = { GITHUB_REPOSITORY: 'shyden-labs/example', GITHUB_REF: 'refs/heads/main' };
 
 describe('main', () => {
-  it("judges the tag's commit and passes when every check is green", () => {
+  it("judges the tag's commit and passes when every check is green", async () => {
     const { d, calls, lines } = deps();
-    expect(main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
     expect(calls).toEqual([
       ['read', 'release-checks.json'],
       ['git', 'rev-parse', 'refs/tags/v1.2.0^{commit}'],
@@ -146,9 +155,9 @@ describe('main', () => {
     expect(lines).toEqual([`Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`]);
   });
 
-  it('fails naming each missing or red check, before any approval is asked', () => {
+  it('fails naming each missing or red check, before any approval is asked', async () => {
     const { d, lines } = deps({ runs: [check(1, 'build-and-test', 'failure')], statuses: [] });
-    expect(main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
     expect(lines).toEqual([
       '::error title=Not every check on the tag is green::build-and-test is failure',
       '::error title=Not every check on the tag is green::e2e-test is missing',
@@ -156,46 +165,82 @@ describe('main', () => {
     ]);
   });
 
-  it('refuses a release-checks.json it cannot read', () => {
+  it('refuses a release-checks.json it cannot read', async () => {
     const { d, lines } = deps({ required: [] });
-    expect(main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
     expect(lines).toEqual([
       '::error title=Required checks unreadable::release-checks.json must hold {"required": [...]}, naming each check a release needs, none empty',
     ]);
   });
 
-  it.each([[[]], [['v1.2.0', 'extra']]])('refuses the arguments %j', (args) => {
+  it.each([[[]], [['v1.2.0', 'extra']]])('refuses the arguments %j', async (args) => {
     const { d, lines } = deps();
-    expect(main(args, ENV, d)).toBe(1);
+    expect(await main(args, ENV, d)).toBe(1);
     expect(lines).toEqual(['::error title=Usage::GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>']);
   });
 
-  it.each(['v1.2', 'main', '--force'])('refuses %j, which is not a release tag', (tag) => {
+  it.each(['v1.2', 'main', '--force'])('refuses %j, which is not a release tag', async (tag) => {
     const { d, calls, lines } = deps();
-    expect(main([tag], ENV, d)).toBe(1);
+    expect(await main([tag], ENV, d)).toBe(1);
     expect(calls).toEqual([]);
     expect(lines).toEqual([`::error title=Not a release tag::${tag} is not a release tag: a release is vMAJOR.MINOR.PATCH`]);
   });
 
   // The workflow on any other branch could be edited to skip this gate, so a real deploy runs
   // only main's copy; a rehearsal deploys nothing and may run from anywhere.
-  it('refuses a real deploy started from any branch but main', () => {
+  it('refuses a real deploy started from any branch but main', async () => {
     const { d, calls, lines } = deps();
-    expect(main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/heads/feature' }, d)).toBe(1);
+    expect(await main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/heads/feature' }, d)).toBe(1);
     expect(calls).toEqual([]);
     expect(lines).toEqual([
       "::error title=Not main's deploy::a real production deploy runs only from main's copy of deploy-prod.yml, and this run is on refs/heads/feature",
     ]);
   });
 
-  it('lets a rehearsal run from any branch', () => {
+  it('lets a rehearsal run from any branch', async () => {
     const { d } = deps();
-    expect(main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/pull/9/merge', REHEARSAL: 'true' }, d)).toBe(0);
+    expect(await main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/pull/9/merge', REHEARSAL: 'true' }, d)).toBe(0);
   });
 
-  it('refuses to run without the repository', () => {
+  it('waits for a check still running, then passes once it is green', async () => {
+    const { d, calls, lines } = deps({
+      runs: [check(1, 'build-and-test', null, 'in_progress'), GREEN_RUNS[1] as CheckRun],
+      later: [GREEN_RUNS],
+    });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(calls.filter((call) => call[0] === 'sleep')).toEqual([['sleep', '30000']]);
+    expect(lines).toEqual([
+      'Waiting for: build-and-test is in_progress (10 minutes left)',
+      `Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`,
+    ]);
+  });
+
+  it('waits for a required check not posted yet', async () => {
+    const { d, lines } = deps({ runs: [GREEN_RUNS[0] as CheckRun], later: [GREEN_RUNS] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(lines[0]).toBe('Waiting for: e2e-test is missing (10 minutes left)');
+  });
+
+  it('fails at once on a red check, waiting for nothing else', async () => {
+    const { d, calls, lines } = deps({ runs: [check(1, 'build-and-test', 'failure'), check(2, 'e2e-test', null, 'queued')] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(calls.filter((call) => call[0] === 'sleep')).toEqual([]);
+    expect(lines).toEqual([
+      '::error title=Not every check on the tag is green::build-and-test is failure',
+      '::error title=Not every check on the tag is green::e2e-test is queued',
+    ]);
+  });
+
+  it('fails naming what it still waited for after 10 minutes', async () => {
+    const { d, calls, lines } = deps({ runs: [GREEN_RUNS[0] as CheckRun] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(calls.filter((call) => call[0] === 'sleep')).toHaveLength(20);
+    expect(lines.at(-1)).toBe('::error title=Not every check on the tag is green::e2e-test is missing, still, after waiting 10 minutes');
+  });
+
+  it('refuses to run without the repository', async () => {
     const { d, lines } = deps();
-    expect(main(['v1.2.0'], {}, d)).toBe(1);
+    expect(await main(['v1.2.0'], {}, d)).toBe(1);
     expect(lines).toEqual(['::error title=Usage::GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>']);
   });
 });
@@ -242,5 +287,17 @@ describe('realDeps', () => {
     realDeps().log('hello');
     expect(print).toHaveBeenCalledWith('hello');
     print.mockRestore();
+  });
+});
+
+describe('realDeps, the clock', () => {
+  it('reads the time and sleeps on timers', async () => {
+    vi.useFakeTimers({ now: 1_000 });
+    const real = realDeps();
+    expect(real.now()).toBe(1_000);
+    const slept = real.sleep(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(slept).resolves.toBeUndefined();
+    vi.useRealTimers();
   });
 });

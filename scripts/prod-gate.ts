@@ -36,7 +36,14 @@ export interface Deps {
   statuses(repo: string, sha: string): CommitStatus[];
   readFile(file: string): string;
   log(line: string): void;
+  now(): number;
+  sleep(ms: number): Promise<void>;
 }
+
+/** A check still running, or not posted yet, may yet turn green: the gate waits this long for it. */
+const WAIT_MS = 10 * 60_000;
+const POLL_MS = 30_000;
+const STILL_COMING = /is (missing|queued|in_progress|requested|waiting|pending)$/;
 
 /** deploy-prod.yml's own jobs. */
 const OWN_JOBS = new Set(['gate', 'deploy-prod']);
@@ -95,7 +102,11 @@ export function parseRequired(text: string): string[] | string {
 
 const USAGE = 'GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>';
 
-export function main(args: string[], env: Record<string, string | undefined> = process.env, deps: Deps = realDeps()): number {
+export async function main(
+  args: string[],
+  env: Record<string, string | undefined> = process.env,
+  deps: Deps = realDeps(),
+): Promise<number> {
   const [tag] = args;
   const repo = env.GITHUB_REPOSITORY;
   if (args.length !== 1 || tag === undefined || repo === undefined) {
@@ -121,8 +132,18 @@ export function main(args: string[], env: Record<string, string | undefined> = p
     return 1;
   }
   const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
-  const problems = judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
-  for (const problem of problems) deps.log(`::error title=Not every check on the tag is green::${problem}`);
+  const deadline = deps.now() + WAIT_MS;
+  let problems = judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
+  // Wait while every problem is a check that may still turn green; a red one fails at once.
+  while (problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem)) && deps.now() < deadline) {
+    deps.log(`Waiting for: ${problems.join(', ')} (${Math.ceil((deadline - deps.now()) / 60_000)} minutes left)`);
+    await deps.sleep(POLL_MS);
+    problems = judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
+  }
+  const timedOut = problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem));
+  for (const problem of problems) {
+    deps.log(`::error title=Not every check on the tag is green::${problem}${timedOut ? ', still, after waiting 10 minutes' : ''}`);
+  }
   if (problems.length > 0) return 1;
   deps.log(`Every check on ${tag} (${sha.slice(0, 7)}) is green: ${required.join(', ')}`);
   return 0;
@@ -159,6 +180,11 @@ export function realDeps(): Deps {
     log: (line) => {
       console.log(line);
     },
+    now: () => Date.now(),
+    sleep: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }),
   };
 }
 
