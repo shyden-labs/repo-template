@@ -171,6 +171,47 @@ describe('deploy-prod.yml', () => {
   });
 });
 
+// shyden-labs/repo-template#244 AC2: the smoke after the PROD deploy runs inside the deploy job,
+// after the deploy and before main moves, so a failed smoke fails the run and main stays where
+// it was; a second job in production would ask for approval again.
+describe('the smoke after the production deploy', () => {
+  const REHEARSING = "(github.event_name == 'pull_request' || inputs.rehearsal)";
+
+  it('runs between the deploy and moving main', () => {
+    const names = stepsOf(jobs()['deploy-prod'] ?? '')
+      .map((step) => /name: (.*)\n/.exec(step)?.[1])
+      .filter((name) => name !== undefined);
+    expect(names.slice(names.indexOf('Deploy to production'))).toEqual(
+      lines(
+        'Deploy to production',
+        'Install',
+        'Install the browser',
+        'Serve the rehearsal site',
+        'Check production is healthy',
+        'Move main and mark the release latest',
+      ).split('\n'),
+    );
+    expect(stepNamed('deploy-prod', 'Deploy to production')).toContain('        id: deploy\n');
+  });
+
+  it('checks the address the deploy wrote, or the rehearsal site when rehearsing', () => {
+    expect(stepNamed('deploy-prod', 'Check production is healthy')).toBe(
+      lines(
+        '      - name: Check production is healthy',
+        '        timeout-minutes: 5',
+        '        env:',
+        `          SMOKE_ADDRESS: \${{ ${REHEARSING} && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}`,
+        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}`,
+        '        run: node scripts/smoke.ts',
+      ),
+    );
+    expect(stepNamed('deploy-prod', 'Serve the rehearsal site')).toContain(lines(`        if: \${{ ${REHEARSING} }}`));
+    expect(stepNamed('deploy-prod', 'Install the browser')).toContain(
+      'node_modules/.bin/playwright install --with-deps --only-shell chromium',
+    );
+  });
+});
+
 describe('release-checks.json', () => {
   it("names the template's own required checks; a project adds its end-to-end and device checks", () => {
     expect(JSON.parse(readFileSync('release-checks.json', 'utf8'))).toEqual({
@@ -189,5 +230,17 @@ describe('the docs', () => {
     expect(readme).toContain(
       "In the `production` environment, make ShydenMcM the only required reviewer, let only `main` deploy to it, and set the App's client id as the variable `APP_CLIENT_ID` and its private key as the secret `APP_PRIVATE_KEY`. List every check a release needs in `release-checks.json`, adding your end-to-end (`e2e-test`) and device (`devices`) checks.",
     );
+  });
+});
+
+// shyden-labs/repo-template#244: the README says where the smoke runs after TEST and PROD deploys.
+describe('the docs on the smoke', () => {
+  const readme = readFileSync('README.md', 'utf8').replaceAll(/\s+/g, ' ');
+
+  it('README says the TEST and PROD deploys run the smoke, and where', () => {
+    expect(readme).toContain(
+      '`deploy-test.yml` calls the same workflow as its job `smoke-test`, with no pass, and makes the pre-release only when it passes. `deploy-prod.yml` runs the same checks as steps of its deploy job, after the deploy and before `main` moves, so a failed smoke leaves `main` where it was and asks for no second approval.',
+    );
+    expect(readme).not.toContain('TEST and production deploys will call the same workflow');
   });
 });

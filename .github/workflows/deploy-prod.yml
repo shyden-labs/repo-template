@@ -133,6 +133,7 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
         run: node scripts/changelog.ts live "$TAG" live-notes.md
       - name: Deploy to production
+        id: deploy
         env:
           REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
         run: |
@@ -143,6 +144,31 @@ jobs:
           fi
           echo "::error title=deploy-prod is not filled in::Replace this step with the project's own production deploy of the tagged commit, and everything production deploys runs here, before main moves."
           exit 1
+      # The after-deploy smoke (shyden-labs/repo-template#244), here rather than in a job of its
+      # own, so it runs before main moves without asking for approval again: a failed smoke fails
+      # the run and main stays where it was. The deploy step writes `address=<the https address
+      # it deployed>` to $GITHUB_OUTPUT; a rehearsal checks the fixture site (smoke.yml).
+      - name: Install
+        timeout-minutes: 10
+        run: node scripts/npm-ci.ts
+      - name: Install the browser
+        timeout-minutes: 5
+        run: node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Serve the rehearsal site
+        if: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) }}
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/smoke-site > "$RUNNER_TEMP/rehearsal-site.log" 2>&1 &
+          if ! timeout 10 bash -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/; do sleep 0.2; done'; then
+            echo "::error title=Rehearsal site did not start::python3 http.server gave no answer on 127.0.0.1:8080 within 10 s; its log:"
+            cat "$RUNNER_TEMP/rehearsal-site.log"
+            exit 1
+          fi
+      - name: Check production is healthy
+        timeout-minutes: 5
+        env:
+          SMOKE_ADDRESS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}
+          SMOKE_CHECKS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+        run: node scripts/smoke.ts
       - name: Move main and mark the release latest
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
