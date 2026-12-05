@@ -56,6 +56,7 @@ describe('ci.yml', () => {
       { name: '', run: '|' },
       { name: '', run: '' },
       { name: '', run: '' },
+      { name: 'Refuse a merge from anywhere but main', run: 'node scripts/develop-history.ts $BEFORE $AFTER' },
       { name: '', run: 'node scripts/npm-ci.ts' },
       { name: 'Audit', run: 'node scripts/npm-audit.ts' },
       { name: 'Typecheck', run: 'npm run typecheck' },
