@@ -31,6 +31,9 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The whole history, so a push to develop is judged commit by commit.
+        with:
+          fetch-depth: 0
       # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143).
       - id: node
         run: |
@@ -49,6 +52,14 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: 'npm'
+      # develop takes squashed tickets, and one kind of merge commit alone: main merged back in
+      # (shyden-labs/repo-template#236). A push is judged as it lands; a wrong merge fails here by name.
+      - name: Refuse a merge from anywhere but main
+        if: ${{ github.event_name == 'push' }}
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: node scripts/develop-history.ts "$BEFORE" "$AFTER"
       - run: node scripts/npm-ci.ts
         timeout-minutes: 10
       # Any known vulnerability, of any severity and dev dependencies included, fails the build (shyden-labs/repo-template#156),
