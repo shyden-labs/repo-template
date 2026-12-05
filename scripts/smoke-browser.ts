@@ -5,12 +5,12 @@
  * so no other host the page loads from ever receives it.
  */
 import { chromium, type Page } from 'playwright';
-import type { Browser, ReadyCheck } from './smoke.ts';
+import type { Browser, RoleReadyCheck } from './smoke.ts';
 
 type Role = Parameters<Page['getByRole']>[0];
 
 /** What the element read, on one line, or that there was none. */
-async function readText(page: Page, check: ReadyCheck): Promise<string> {
+async function readText(page: Page, check: RoleReadyCheck): Promise<string> {
   try {
     const text = await page
       .getByRole(check.role as Role, { name: check.label, exact: true })
@@ -31,7 +31,8 @@ export async function openChromium(pass: { host: string; value: string } | undef
     ]);
   }
   return {
-    async ready(url, check, timeoutMs) {
+    async ready(url, anyCheck, timeoutMs) {
+      const check = anyCheck as RoleReadyCheck;
       const page = await context.newPage();
       try {
         await page.goto(url.href, { timeout: timeoutMs });

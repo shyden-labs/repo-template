@@ -35,7 +35,7 @@ export interface SigninCheck {
 }
 
 /** In a real browser, the element with this role and accessible name reaches its ready text. */
-export interface ReadyCheck {
+export interface RoleReadyCheck {
   kind: 'ready';
   name: string;
   path: string;
@@ -43,6 +43,20 @@ export interface ReadyCheck {
   label: string;
   text: string;
 }
+
+/**
+ * In a real browser, an element matching this CSS selector is attached: the form for another
+ * product's embedded piece, whose data-state stays the same in every language
+ * (shyden-labs/repo-template#246).
+ */
+export interface SelectorReadyCheck {
+  kind: 'ready';
+  name: string;
+  path: string;
+  selector: string;
+}
+
+export type ReadyCheck = RoleReadyCheck | SelectorReadyCheck;
 
 export type Check = PageCheck | SigninCheck | ReadyCheck;
 
@@ -152,7 +166,7 @@ async function readyCheck(check: ReadyCheck, url: URL, browser: Promise<Browser>
   }
   return result.ok
     ? undefined
-    : `${check.name}: the ${check.role} "${check.label}" on ${url.href} never read "${check.text}"; it read "${result.got}"`;
+    : `${check.name}: the ${(check as RoleReadyCheck).role} "${(check as RoleReadyCheck).label}" on ${url.href} never read "${(check as RoleReadyCheck).text}"; it read "${result.got}"`;
 }
 
 /** The browser gives up this long before the ceiling, so a ready check that never comes names what it read. */

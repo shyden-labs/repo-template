@@ -75,7 +75,9 @@ function deps(fetchFn: typeof fetch, browser = fakeBrowser({ ok: true, got: 'Rea
 const PAGE = { kind: 'page', name: 'home page', path: '/', marker: '<title>Example</title>' } as const;
 const SIGNIN = { kind: 'signin', name: 'sign-in page', path: '/sign-in', marker: 'Sign in' } as const;
 const READY = { kind: 'ready', name: 'support status', path: '/', role: 'status', label: 'Support status', text: 'Ready' } as const;
-const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY] };
+// The selector form, for another product's embedded piece (shyden-labs/repo-template#246).
+const PIECE = { kind: 'ready', name: 'embedded piece', path: '/', selector: 'shydesk-support[data-state="ready"]' } as const;
+const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY, PIECE] };
 
 const HOME = `https://${HOST}/`;
 const SIGNIN_URL = `https://${HOST}/sign-in`;
@@ -132,6 +134,11 @@ describe('parsePlan', () => {
     [{ ...READY, role: '' }, 'f.json check 1: role must be a non-empty string'],
     [{ ...READY, label: undefined }, 'f.json check 1: label must be a non-empty string'],
     [{ ...READY, text: '' }, 'f.json check 1: text must be a non-empty string'],
+    [{ ...PIECE, selector: '' }, 'f.json check 1: selector must be a non-empty string'],
+    [{ ...PIECE, selector: 7 }, 'f.json check 1: selector must be a non-empty string'],
+    [{ ...READY, selector: 'x' }, 'f.json check 1: a ready check takes selector, or role, label and text, not both'],
+    [{ ...PIECE, text: 'Ready' }, 'f.json check 1: a ready check takes selector, or role, label and text, not both'],
+    [{ kind: 'ready', name: 'n', path: '/' }, 'f.json check 1: a ready check needs selector, or role, label and text'],
   ])('refuses %j', (check, error) => {
     expect(parsePlan(JSON.stringify({ ceilingSeconds: 30, checks: [check] }), 'f.json')).toEqual([error]);
   });
@@ -150,7 +157,10 @@ describe('runChecks', () => {
     expect(await runChecks(PLAN, { address: ADDRESS }, d)).toEqual([]);
     expect({ opened, seen: browser.seen, closed: browser.closed }).toEqual({
       opened: [undefined],
-      seen: [{ url: HOME, check: READY, timeoutMs: 28_000 }],
+      seen: [
+        { url: HOME, check: READY, timeoutMs: 28_000 },
+        { url: HOME, check: PIECE, timeoutMs: 28_000 },
+      ],
       closed: 1,
     });
   });
@@ -192,6 +202,14 @@ describe('runChecks', () => {
       `support status: the status "Support status" on ${HOME} never read "Ready"; it read "Starting"`,
     ]);
     expect(browser.closed).toBe(1);
+  });
+
+  it('names a selector check that never matched, with what the page held', async () => {
+    const browser = fakeBrowser({ ok: false, got: 'data-state on the page: shydesk-support "failed"' });
+    const { d } = deps(fakeFetch({}).fetchFn, browser);
+    expect(await runChecks({ ceilingSeconds: 30, checks: [PIECE] }, { address: ADDRESS }, d)).toEqual([
+      `embedded piece: nothing on ${HOME} matched shydesk-support[data-state="ready"]; data-state on the page: shydesk-support "failed"`,
+    ]);
   });
 
   it('names a page the browser could not load', async () => {
