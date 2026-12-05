@@ -5,7 +5,7 @@
  * so no other host the page loads from ever receives it.
  */
 import { chromium, type Page } from 'playwright';
-import type { Browser, RoleReadyCheck } from './smoke.ts';
+import type { Browser, RoleReadyCheck, SelectorReadyCheck } from './smoke.ts';
 
 type Role = Parameters<Page['getByRole']>[0];
 
@@ -22,6 +22,43 @@ async function readText(page: Page, check: RoleReadyCheck): Promise<string> {
   }
 }
 
+/** The element with that role and name reaches its ready text, or what it read instead. */
+async function waitForText(page: Page, check: RoleReadyCheck, timeoutMs: number): Promise<{ ok: boolean; got: string }> {
+  const target = page.getByRole(check.role as Role, { name: check.label, exact: true });
+  try {
+    await target.filter({ hasText: check.text }).first().waitFor({ state: 'visible', timeout: timeoutMs });
+    return { ok: true, got: check.text };
+  } catch {
+    return { ok: false, got: await readText(page, check) };
+  }
+}
+
+/** Every element on the page that says its state, so a miss shows what the piece reached. */
+async function pageStates(page: Page): Promise<string> {
+  try {
+    const states = await page.locator('[data-state]').evaluateAll((elements) =>
+      // This runs in the page; the scripts here build without the DOM types. Every element
+      // matched [data-state], so each has one.
+      (elements as { localName: string; getAttribute(name: 'data-state'): string }[]).map(
+        (el) => `${el.localName} "${el.getAttribute('data-state')}"`,
+      ),
+    );
+    return states.length > 0 ? `data-state on the page: ${states.join(', ')}` : 'no element on the page has a data-state';
+  } catch (error) {
+    return `the page could not be read (${(error as Error).message})`;
+  }
+}
+
+/** An element matching the selector is attached, or the states the page held instead. */
+async function waitForSelector(page: Page, check: SelectorReadyCheck, timeoutMs: number): Promise<{ ok: boolean; got: string }> {
+  try {
+    await page.locator(check.selector).first().waitFor({ state: 'attached', timeout: timeoutMs });
+    return { ok: true, got: check.selector };
+  } catch {
+    return { ok: false, got: await pageStates(page) };
+  }
+}
+
 export async function openChromium(pass: { host: string; value: string } | undefined): Promise<Browser> {
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext();
@@ -31,18 +68,11 @@ export async function openChromium(pass: { host: string; value: string } | undef
     ]);
   }
   return {
-    async ready(url, anyCheck, timeoutMs) {
-      const check = anyCheck as RoleReadyCheck;
+    async ready(url, check, timeoutMs) {
       const page = await context.newPage();
       try {
         await page.goto(url.href, { timeout: timeoutMs });
-        const target = page.getByRole(check.role as Role, { name: check.label, exact: true });
-        try {
-          await target.filter({ hasText: check.text }).first().waitFor({ state: 'visible', timeout: timeoutMs });
-          return { ok: true, got: check.text };
-        } catch {
-          return { ok: false, got: await readText(page, check) };
-        }
+        return await ('selector' in check ? waitForSelector(page, check, timeoutMs) : waitForText(page, check, timeoutMs));
       } finally {
         await page.close();
       }

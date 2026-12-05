@@ -244,6 +244,14 @@ describe('the docs', () => {
     ).toEqual([]);
   });
 
+  // shyden-labs/repo-template#246 AC4.
+  it("README names the selector form as the one for another product's embedded piece, citing ShyDesk's hook", () => {
+    const section = readme.split('## After each deploy ')[1]?.split(' ## ')[0] ?? '';
+    expect(section).toContain('`selector`');
+    expect(section).toContain("For another product's embedded piece, use the `selector` form");
+    expect(section).toContain('`shydesk-support[data-state="ready"]`');
+  });
+
   it('the release process says the smoke runs after the DEV deploy and fails it', () => {
     expect(page).toContain('When the deploy finishes, the smoke checks DEV is healthy, and a failed smoke fails the deploy');
   });

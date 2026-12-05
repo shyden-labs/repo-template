@@ -296,7 +296,13 @@ describe('main', () => {
     const { fetchFn } = fakeFetch(healthy);
     const { d, lines } = deps(fetchFn);
     expect(await main([], DEV_ENV, d)).toBe(0);
-    expect(lines).toEqual([`Smoke checks on ${HOME}, ceiling 30 s:`, 'ok: home page', 'ok: sign-in page', 'ok: support status']);
+    expect(lines).toEqual([
+      `Smoke checks on ${HOME}, ceiling 30 s:`,
+      'ok: home page',
+      'ok: sign-in page',
+      'ok: support status',
+      'ok: embedded piece',
+    ]);
   });
 
   it('fails a broken deploy, naming each broken check, and never prints the pass', async () => {
@@ -307,6 +313,7 @@ describe('main', () => {
       `::error title=Smoke check failed::home page: expected 200 from ${HOME}, got 500`,
       `::error title=Smoke check failed::sign-in page: no answer from ${SIGNIN_URL} (fetch failed: no stand-in for ${SIGNIN_URL})`,
       `::error title=Smoke check failed::support status: the status "Support status" on ${HOME} never read "Ready"; it read "[the DEV pass]"`,
+      `::error title=Smoke check failed::embedded piece: nothing on ${HOME} matched shydesk-support[data-state="ready"]; [the DEV pass]`,
     ]);
     expect(lines.join('\n')).not.toContain(PASS);
   });
