@@ -17,10 +17,7 @@ const CHECK = { kind: 'ready', name: 'support status', path: '/', role: 'status'
 const PIECE = { kind: 'ready', name: 'embedded piece', path: '/', selector: 'shydesk-support[data-state="ready"]' } as const;
 
 /** An element as the page's evaluateAll hands it over: its tag and its data-state. */
-const element = (localName: string, state: string | null) => ({
-  localName,
-  getAttribute: (name: string) => (name === 'data-state' ? state : null),
-});
+const element = (localName: string, state: string) => ({ localName, dataset: { state } });
 
 function standIn({
   waits = true,

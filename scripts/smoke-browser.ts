@@ -39,9 +39,7 @@ async function pageStates(page: Page): Promise<string> {
     const states = await page.locator('[data-state]').evaluateAll((elements) =>
       // This runs in the page; the scripts here build without the DOM types. Every element
       // matched [data-state], so each has one.
-      (elements as { localName: string; getAttribute(name: 'data-state'): string }[]).map(
-        (el) => `${el.localName} "${el.getAttribute('data-state')}"`,
-      ),
+      (elements as { localName: string; dataset: { state: string } }[]).map((el) => `${el.localName} "${el.dataset.state}"`),
     );
     return states.length > 0 ? `data-state on the page: ${states.join(', ')}` : 'no element on the page has a data-state';
   } catch (error) {
