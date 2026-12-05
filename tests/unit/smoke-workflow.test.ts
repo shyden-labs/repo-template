@@ -146,8 +146,9 @@ describe('smoke.yml', () => {
 describe('the rehearsal site', () => {
   const plan = parsePlan(readFileSync('tests/fixtures/smoke-site/smoke-checks.json', 'utf8'), 'smoke-checks.json') as Plan;
 
-  it('declares a check of every kind', () => {
-    expect(plan.checks.map((check) => check.kind)).toEqual(['page', 'signin', 'ready']);
+  it('declares a check of every kind, the ready check in both forms', () => {
+    expect(plan.checks.map((check) => check.kind)).toEqual(['page', 'signin', 'ready', 'ready']);
+    expect(plan.checks.at(-1)).toEqual({ kind: 'ready', name: 'embedded piece', path: '/', selector: 'smoke-piece[data-state="ready"]' });
   });
 
   it('holds each page its checks name', () => {
@@ -159,6 +160,13 @@ describe('the rehearsal site', () => {
     const page = readFileSync('tests/fixtures/smoke-site/index.html', 'utf8');
     expect(page).toContain('<p role="status" aria-label="Support status">Starting</p>');
     expect(page).toMatch(/setTimeout\(\(\) => \{\s*document\.querySelector\('\[role=status\]'\)\.textContent = 'Ready';\s*\}, 1000\);/);
+  });
+
+  // shyden-labs/repo-template#246: a stand-in for another product's embedded piece.
+  it('holds an embedded piece that reaches data-state ready only after it is attached, so the selector check proves it waits', () => {
+    const page = readFileSync('tests/fixtures/smoke-site/index.html', 'utf8');
+    expect(page).toContain('<smoke-piece></smoke-piece>');
+    expect(page).toMatch(/this\.dataset\.state = 'loading';\s*setTimeout\(\(\) => \{\s*this\.dataset\.state = 'ready';\s*\}, 1000\);/);
   });
 });
 
@@ -234,6 +242,14 @@ describe('the docs', () => {
         (term) => !section.includes(term),
       ),
     ).toEqual([]);
+  });
+
+  // shyden-labs/repo-template#246 AC4.
+  it("README names the selector form as the one for another product's embedded piece, citing ShyDesk's hook", () => {
+    const section = readme.split('## After each deploy ')[1]?.split(' ## ')[0] ?? '';
+    expect(section).toContain('`selector`');
+    expect(section).toContain("For another product's embedded piece, use the `selector` form");
+    expect(section).toContain('`shydesk-support[data-state="ready"]`');
   });
 
   it('the release process says the smoke runs after the DEV deploy and fails it', () => {
