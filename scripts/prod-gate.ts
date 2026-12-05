@@ -133,13 +133,15 @@ export async function main(
   }
   const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
   const deadline = deps.now() + WAIT_MS;
-  let problems = judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
+  const read = () => judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
   // Wait while every problem is a check that may still turn green; a red one fails at once.
-  while (problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem)) && deps.now() < deadline) {
+  const settle = async (problems: string[]): Promise<string[]> => {
+    if (!(problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem)) && deps.now() < deadline)) return problems;
     deps.log(`Waiting for: ${problems.join(', ')} (${Math.ceil((deadline - deps.now()) / 60_000)} minutes left)`);
     await deps.sleep(POLL_MS);
-    problems = judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
-  }
+    return settle(read());
+  };
+  const problems = await settle(read());
   const timedOut = problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem));
   for (const problem of problems) {
     deps.log(`::error title=Not every check on the tag is green::${problem}${timedOut ? ', still, after waiting 10 minutes' : ''}`);
