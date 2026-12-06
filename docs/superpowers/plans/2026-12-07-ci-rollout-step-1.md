@@ -296,8 +296,9 @@ from a branch other than the default),
 
 ### Task 8: One `main`, and repo-template's first release
 
-- [ ] **Step 1 (Shyden):** fast-forward `main` to `develop`'s head (`git push origin develop:main`, measured
-      first with `git merge-base --is-ancestor origin/main origin/develop`), make `main` the default branch,
+- [ ] **Step 1 (Shyden):** merge a pull request from `develop` into `main` with a merge commit (`main`'s current
+      ruleset requires a pull request and takes merge commits only, so a direct push would be refused), make
+      `main` the default branch,
       confirm CodeQL default setup and secret scanning with push protection are on, and run
       `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
@@ -308,7 +309,8 @@ from a branch other than the default),
 - [ ] **Step 4: Verify:** `gh release list --limit 1` shows the first release (its version is whatever release-please
       computes from the manifest's starting version; record it); its tag is recorded on
       shyden-labs/repo-template#292 as the release each project copies from.
-- [ ] **Step 5:** Once `main` has run green for a week, Shyden deletes `develop`.
+- [ ] **Step 5:** Once that first release exists (the design's point for deleting `develop`), Shyden deletes
+      `develop` and its old ruleset.
 
 ### Task 9: The merge hook for one `main`
 
