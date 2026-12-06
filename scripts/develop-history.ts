@@ -1,8 +1,9 @@
 /**
- * develop takes squashed tickets, and one kind of merge commit alone: main merged back in, so a
- * security fix released from main returns to develop (issue shyden-labs/repo-template#236;
- * Shyden 2026-11-29, global CLAUDE.md "One release process, every project"). Each commit a push
- * brings to develop is judged: a merge commit passes only with two parents, the second on main.
+ * develop takes squashed tickets, and one kind of merge commit alone: one whose merged side brings
+ * in commits from main that develop lacked, so main's history stays inside develop and a release
+ * can keep fast-forwarding main (issue shyden-labs/repo-template#236; Shyden 2026-12-06: every
+ * branch takes main in, and whatever reaches develop from main lands as a merge commit, the
+ * git-flow standard). Each commit a push brings to develop is judged.
  *
  *   node scripts/develop-history.ts <before sha> <after sha>
  *
@@ -15,23 +16,23 @@ import { toolPath } from './tools.ts';
 
 export interface Deps {
   git(args: string[]): string;
-  /** Whether origin/main holds the commit. */
-  onMain(sha: string): boolean;
+  /** Whether `second` holds commits of origin/main that `first` lacks. */
+  bringsFromMain(first: string, second: string): boolean;
   log(line: string): void;
 }
 
-const RULE = 'develop takes a merge from main alone';
+const RULE = 'develop takes a merge commit only when it brings in main';
 
 /** Each wrong merge among `commits`, each given as its SHA then its parents. */
-export function judge(commits: string[][], onMain: (sha: string) => boolean): string[] {
+export function judge(commits: string[][], bringsFromMain: (first: string, second: string) => boolean): string[] {
   return commits.flatMap((commit) => {
     const short = String(commit[0]).slice(0, 7);
     const parents = commit.slice(1);
     if (parents.length < 2) return [];
     if (parents.length > 2) return [`${short} has ${parents.length} parents: ${RULE}`];
-    // Exactly two parents: the second is what was merged in.
-    const merged = String(parents[1]);
-    return onMain(merged) ? [] : [`${short} merges ${merged.slice(0, 7)}, which main does not hold: ${RULE}`];
+    // Exactly two parents: the first is develop, the second what was merged in.
+    const [first, merged] = parents.map(String) as [string, string];
+    return bringsFromMain(first, merged) ? [] : [`${short} merges ${merged.slice(0, 7)}, which brings nothing from main: ${RULE}`];
   });
 }
 
@@ -50,10 +51,10 @@ export function main(args: string[], deps: Deps = realDeps()): number {
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => line.split(' '));
-  const problems = judge(commits, (sha) => deps.onMain(sha));
-  for (const problem of problems) deps.log(`::error title=develop took a merge from outside main::${problem}`);
+  const problems = judge(commits, (first, second) => deps.bringsFromMain(first, second));
+  for (const problem of problems) deps.log(`::error title=develop took a merge that does not bring in main::${problem}`);
   if (problems.length > 0) return 1;
-  deps.log(`Commits judged on develop: ${commits.length}. None is a merge from anywhere but main.`);
+  deps.log(`Commits judged on develop: ${commits.length}. Every merge commit brings in main.`);
   return 0;
 }
 
@@ -62,15 +63,17 @@ const OPTIONS: ExecFileSyncOptionsWithStringEncoding = { encoding: 'utf8', stdio
 export function realDeps(): Deps {
   return {
     git: (args) => execFileSync(toolPath('git'), args, OPTIONS),
-    onMain: (sha) => {
+    bringsFromMain: (first, second) => {
+      // The main commits `second` holds are those up to its merge base with origin/main.
+      let base: string;
       try {
-        execFileSync(toolPath('git'), ['merge-base', '--is-ancestor', sha, 'origin/main'], OPTIONS);
-        return true;
+        base = execFileSync(toolPath('git'), ['merge-base', second, 'origin/main'], OPTIONS).trim();
       } catch (error) {
-        // git exits 1 for "not an ancestor", and otherwise for a real failure.
+        // git exits 1 when the two share no history, and otherwise for a real failure.
         if ((error as { status?: unknown }).status === 1) return false;
         throw error;
       }
+      return Number(execFileSync(toolPath('git'), ['rev-list', '--count', base, `^${first}`], OPTIONS).trim()) > 0;
     },
     log: (line) => {
       console.log(line);
