@@ -174,13 +174,16 @@ export function auditBranchRules(branch: Branch, rules: Rule[]): string[] {
 }
 
 /** Each pull-request rule that lets the branch merge by anything but its one method. */
+/** The methods in a fixed order, joined, so two lists compare by content alone. */
+const sorted = (methods: readonly string[]): string => [...methods].sort((a, b) => a.localeCompare(b)).join(', ');
+
 function mergeMethodProblems(branch: Branch, pullRequests: Rule[]): string[] {
   const problems: string[] = [];
   for (const r of pullRequests) {
     const methods = (r.parameters as { allowed_merge_methods?: string[] } | undefined)?.allowed_merge_methods;
     const expected = MERGE_METHOD[branch];
     // GitHub may list the methods in any order, so they are compared sorted.
-    if (methods === undefined || [...methods].sort().join(', ') !== [...expected].sort().join(', ')) {
+    if (methods === undefined || sorted(methods) !== sorted(expected)) {
       const named = methods === undefined ? 'an unstated method' : methods.join(', ');
       problems.push(`${branch}: pull requests may merge by ${named}, not exactly ${expected.join(', ')}`);
     }
