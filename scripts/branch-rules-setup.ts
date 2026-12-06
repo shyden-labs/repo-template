@@ -53,6 +53,9 @@ export interface ExistingRuleset extends RulesetBody {
 
 export type Branch = 'develop' | 'main';
 const BRANCHES: Branch[] = ['develop', 'main'];
+/** Each ruleset: develop's, main's protection, and main's merge rules (shyden-labs/repo-template#232). */
+export type RulesetName = Branch | 'main-merges';
+const RULESETS: RulesetName[] = ['develop', 'main', 'main-merges'];
 
 /**
  * How each branch takes pull requests (shyden-labs/repo-template#115): `develop` by squash, so a
@@ -71,43 +74,46 @@ const RELEASE_CUT = 'release-cut';
 const appBypass = (appId: number): BypassActor[] => [{ actor_id: appId, actor_type: 'Integration', bypass_mode: 'always' }];
 
 /** The ruleset a branch must carry. */
-export function desiredRuleset(branch: Branch, checks: string[], appId: number): RulesetBody {
+export function desiredRuleset(name: RulesetName, checks: string[], appId: number): RulesetBody {
   if (checks.length === 0) {
     throw new Error('name at least one required check: a strict rule with no checks tests nothing');
   }
+  const branch: Branch = name === 'develop' ? 'develop' : 'main';
+  const protection: Rule[] = [{ type: 'deletion' }, { type: 'non_fast_forward' }, { type: 'required_signatures' }];
+  const merges: Rule[] = [
+    {
+      type: 'pull_request',
+      parameters: {
+        required_approving_review_count: 0,
+        dismiss_stale_reviews_on_push: false,
+        require_code_owner_review: false,
+        require_last_push_approval: false,
+        required_review_thread_resolution: false,
+        allowed_merge_methods: [...MERGE_METHOD[branch]],
+      },
+    },
+    {
+      type: 'required_status_checks',
+      parameters: {
+        strict_required_status_checks_policy: branch === 'develop',
+        required_status_checks: checks.map((context) => ({ context })),
+        // A new main's first commit is never a pull request, so it has no checks, and
+        // GitHub answers 422 when main is created unless they wait until after
+        // (shyden-labs/repo-template#171). develop stays enforced from its creation.
+        do_not_enforce_on_create: branch === 'main',
+      },
+    },
+  ];
+  // A bypass skips every rule of its ruleset, so main's protection is a ruleset no one may pass,
+  // and only main's merge rules let the App past, to fast-forward a release (shyden-labs/repo-template#232).
+  const rules = { develop: [...protection.slice(0, 2), ...merges, protection[2]], main: protection, 'main-merges': merges }[name];
   return {
-    name: branch,
+    name,
     target: 'branch',
     enforcement: 'active',
     conditions: { ref_name: { include: [`refs/heads/${branch}`], exclude: [] } },
-    rules: [
-      { type: 'deletion' },
-      { type: 'non_fast_forward' },
-      {
-        type: 'pull_request',
-        parameters: {
-          required_approving_review_count: 0,
-          dismiss_stale_reviews_on_push: false,
-          require_code_owner_review: false,
-          require_last_push_approval: false,
-          required_review_thread_resolution: false,
-          allowed_merge_methods: [...MERGE_METHOD[branch]],
-        },
-      },
-      {
-        type: 'required_status_checks',
-        parameters: {
-          strict_required_status_checks_policy: branch === 'develop',
-          required_status_checks: checks.map((context) => ({ context })),
-          // A new main's first commit is never a pull request, so it has no checks, and
-          // GitHub answers 422 when main is created unless they wait until after
-          // (shyden-labs/repo-template#171). develop stays enforced from its creation.
-          do_not_enforce_on_create: branch === 'main',
-        },
-      },
-      { type: 'required_signatures' },
-    ],
-    bypass_actors: branch === 'main' ? appBypass(appId) : [],
+    rules: rules as Rule[],
+    bypass_actors: name === 'main-merges' ? appBypass(appId) : [],
   };
 }
 
@@ -137,9 +143,9 @@ export function planRulesets(existing: ExistingRuleset[], checks: string[], appI
       );
     }
   }
-  return BRANCHES.map((branch) => {
-    const body = desiredRuleset(branch, checks, appId);
-    const found = existing.find((r) => r.name === branch);
+  return RULESETS.map((name) => {
+    const body = desiredRuleset(name, checks, appId);
+    const found = existing.find((r) => r.name === name);
     if (found === undefined) return { action: 'create' as const, body };
     // A hidden bypass list cannot be compared, and the App's bypass is part of main's rules.
     if (!Array.isArray(found.bypass_actors)) {
@@ -232,7 +238,10 @@ function mainCheckProblems(checks: ChecksParameters[]): string[] {
 
 /** Whether a saved ruleset lets the App past its rules, always. */
 function letsAppPast(saved: RulesetBody, appId: number): boolean {
-  return (saved.bypass_actors ?? []).some((a) => a.actor_id === appId && a.actor_type === 'Integration' && a.bypass_mode === 'always');
+  return (
+    Array.isArray(saved.bypass_actors) &&
+    saved.bypass_actors.some((a) => a.actor_id === appId && a.actor_type === 'Integration' && a.bypass_mode === 'always')
+  );
 }
 
 /** The repository settings a template copy does not carry, so the script sets them (shyden-labs/repo-template#28, shyden-labs/repo-template#115). */
@@ -326,9 +335,15 @@ export function main(args: string[]): number {
     } else if (step.action === 'update') {
       saved = gh(['api', '-X', 'PUT', `repos/${repo}/rulesets/${step.id}`, '--input', '-'], JSON.stringify(step.body)) as RulesetBody;
     }
-    // GitHub answers a write with the ruleset as saved: main must let the App past, or no release could move it.
-    if (step.body.name === 'main' && saved !== undefined && !letsAppPast(saved, appId)) {
-      throw new Error(`read back, main does not let the App ${appId} past its rules, so a release could never fast-forward main`);
+    // GitHub answers a write with the ruleset as saved: main's merge rules must let the App past, or
+    // no release could move main, and main's protection must let no one past.
+    if (step.body.name === 'main-merges' && saved !== undefined && !letsAppPast(saved, appId)) {
+      throw new Error(`read back, main's merge rules do not let the App ${appId} past, so a release could never fast-forward main`);
+    }
+    if (step.body.name === 'main' && saved !== undefined && !(Array.isArray(saved.bypass_actors) && saved.bypass_actors.length === 0)) {
+      throw new Error(
+        "read back, main's protection lets someone past: no deletion, no force push and signed commits must hold for everyone",
+      );
     }
     process.stdout.write(`${step.body.name}: ${step.action}\n`);
   }
@@ -351,7 +366,7 @@ export function main(args: string[]): number {
   }
   setDevEnvironment(repo);
   process.stdout.write(
-    `${repo}: develop requires strict checks; main is not strict and lets only the App past, to fast-forward a release; both forbid deletion and require pull requests; develop takes squashes and the merge commits that bring main in, main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to ${DEV_ENVIRONMENT}.\n`,
+    `${repo}: develop requires strict checks; main's merge rules are not strict and let only the App past, to fast-forward a release, and its protection lets no one past; both forbid deletion and require pull requests; develop takes squashes and the merge commits that bring main in, main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to ${DEV_ENVIRONMENT}.\n`,
   );
   return 0;
 }

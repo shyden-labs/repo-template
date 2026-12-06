@@ -9,6 +9,7 @@ import {
   auditDevEnvironment,
   auditRepoSettings,
   type ExistingRuleset,
+  type RulesetName,
   type Rule,
 } from '../../scripts/branch-rules-setup.ts';
 
@@ -66,16 +67,31 @@ describe('desiredRuleset', () => {
   // Each release merge lands on main and never on squash-only develop, so a
   // strict main would refuse every cut after the first (shyden-labs/repo-template#86).
   it('does not require main’s checks to be run on an up-to-date branch', () => {
-    expect(checksRule(desiredRuleset('main', CHECKS, APP))?.strict_required_status_checks_policy).toBe(false);
+    expect(checksRule(desiredRuleset('main-merges', CHECKS, APP))?.strict_required_status_checks_policy).toBe(false);
   });
 
   // shyden-labs/repo-template#232: the release cut is gone; main moves by the App's fast-forward.
   it('requires exactly the named checks on main, in order', () => {
-    expect(checksRule(desiredRuleset('main', CHECKS, APP))?.required_status_checks).toEqual([{ context: 'unit' }, { context: 'PR Gate' }]);
+    expect(checksRule(desiredRuleset('main-merges', CHECKS, APP))?.required_status_checks).toEqual([
+      { context: 'unit' },
+      { context: 'PR Gate' },
+    ]);
   });
 
-  it("lets only the project's App past main's rules, so a release fast-forwards main and nothing else can", () => {
-    expect(desiredRuleset('main', CHECKS, APP).bypass_actors).toEqual(APP_BYPASS);
+  // shyden-labs/repo-template#232 security review: one ruleset's bypass skips every rule in it, so
+  // main's protection (no deletion, no force push, signed commits) is its own ruleset with no bypass,
+  // and only main's merge rules (pull requests and checks) let the App past, to fast-forward a release.
+  it("lets nothing past main's protection: no deletion, no force push and signed commits hold for the App too", () => {
+    const main = desiredRuleset('main', CHECKS, APP);
+    expect(ruleTypes(main)).toEqual(['deletion', 'non_fast_forward', 'required_signatures']);
+    expect(main.bypass_actors).toEqual([]);
+  });
+
+  it("lets only the project's App past main's merge rules, so a release fast-forwards main", () => {
+    const merges = desiredRuleset('main-merges', CHECKS, APP);
+    expect(ruleTypes(merges)).toEqual(['pull_request', 'required_status_checks']);
+    expect(merges.conditions).toEqual({ ref_name: { include: ['refs/heads/main'], exclude: [] } });
+    expect(merges.bypass_actors).toEqual(APP_BYPASS);
   });
 
   it("lets nothing past develop's rules", () => {
@@ -86,7 +102,7 @@ describe('desiredRuleset', () => {
   // and GitHub refuses to create main if they are enforced on creation
   // (shyden-labs/repo-template#171, found as shyden-labs/ShyTalk#70).
   it('does not enforce main’s checks when main is created', () => {
-    expect(checksRule(desiredRuleset('main', CHECKS, APP))).toMatchObject({ do_not_enforce_on_create: true });
+    expect(checksRule(desiredRuleset('main-merges', CHECKS, APP))).toMatchObject({ do_not_enforce_on_create: true });
   });
 
   it('enforces develop’s checks when develop is created', () => {
@@ -98,7 +114,7 @@ describe('desiredRuleset', () => {
   // (Shyden 2026-12-06): develop also takes the merge commit that brings main in, the git-flow standard.
   it.each([
     ['develop' as const, ['merge', 'squash']],
-    ['main' as const, ['merge']],
+    ['main-merges' as const, ['merge']],
   ])('lets %s take pull requests by exactly %j', (branch, methods) => {
     const pr = desiredRuleset(branch, CHECKS, APP).rules.find((r) => r.type === 'pull_request')?.parameters;
     expect(pr).toMatchObject({ allowed_merge_methods: methods });
@@ -128,7 +144,7 @@ describe('desiredRuleset', () => {
 
 /** The ruleset as desired, or with its strict setting flipped to `strict`. */
 function existing(id: number, name: string, include: string[], strict?: boolean): ExistingRuleset {
-  const body = desiredRuleset(name === 'main' ? 'main' : 'develop', CHECKS, APP);
+  const body = desiredRuleset(name as RulesetName, CHECKS, APP);
   const rules = body.rules.map((r) =>
     r.type === 'required_status_checks' && strict !== undefined
       ? { ...r, parameters: { ...(r.parameters as object), strict_required_status_checks_policy: strict } }
@@ -142,6 +158,7 @@ describe('planRulesets', () => {
     expect(planRulesets([], CHECKS, APP).map((p) => [p.action, p.body.name])).toEqual([
       ['create', 'develop'],
       ['create', 'main'],
+      ['create', 'main-merges'],
     ]);
   });
 
@@ -150,18 +167,24 @@ describe('planRulesets', () => {
     expect(plan.map((p) => [p.action, p.body.name, 'id' in p ? p.id : undefined])).toEqual([
       ['update', 'develop', 11],
       ['create', 'main', undefined],
+      ['create', 'main-merges', undefined],
     ]);
   });
 
-  it('updates a same-named main ruleset that is strict, by its id', () => {
+  it("updates main's merge rules when they are strict, by its id", () => {
     const plan = planRulesets(
-      [existing(11, 'develop', ['refs/heads/develop']), existing(12, 'main', ['refs/heads/main'], true)],
+      [
+        existing(11, 'develop', ['refs/heads/develop']),
+        existing(12, 'main', ['refs/heads/main']),
+        existing(13, 'main-merges', ['refs/heads/main'], true),
+      ],
       CHECKS,
       APP,
     );
     expect(plan).toMatchObject([
       { action: 'keep', id: 11, body: { name: 'develop' } },
-      { action: 'update', id: 12, body: { name: 'main' } },
+      { action: 'keep', id: 12, body: { name: 'main' } },
+      { action: 'update', id: 13, body: { name: 'main-merges' } },
     ]);
   });
 
@@ -174,21 +197,29 @@ describe('planRulesets', () => {
     expect(() => planRulesets([hidden], CHECKS, APP)).toThrow(new TypeError(message));
   });
 
-  it('updates a main ruleset that does not let the App past, setting the App alone', () => {
+  it("updates main's merge rules when they do not let the App past, setting the App alone", () => {
     const found = {
-      ...existing(12, 'main', ['refs/heads/main']),
+      ...existing(13, 'main-merges', ['refs/heads/main']),
       bypass_actors: [{ actor_id: 5, actor_type: 'Team', bypass_mode: 'always' }],
     };
-    expect(planRulesets([existing(11, 'develop', ['refs/heads/develop']), found], CHECKS, APP)[1]).toEqual({
+    expect(planRulesets([existing(11, 'develop', ['refs/heads/develop']), found], CHECKS, APP)[2]).toEqual({
       action: 'update',
-      id: 12,
-      body: desiredRuleset('main', CHECKS, APP),
+      id: 13,
+      body: desiredRuleset('main-merges', CHECKS, APP),
     });
   });
 
   it('keeps a ruleset that already matches', () => {
-    const plan = planRulesets([existing(11, 'develop', ['refs/heads/develop']), existing(12, 'main', ['refs/heads/main'])], CHECKS, APP);
-    expect(plan.map((p) => p.action)).toEqual(['keep', 'keep']);
+    const plan = planRulesets(
+      [
+        existing(11, 'develop', ['refs/heads/develop']),
+        existing(12, 'main', ['refs/heads/main']),
+        existing(13, 'main-merges', ['refs/heads/main']),
+      ],
+      CHECKS,
+      APP,
+    );
+    expect(plan.map((p) => p.action)).toEqual(['keep', 'keep', 'keep']);
   });
 
   it('refuses a ruleset that targets the default branch, naming it', () => {
@@ -206,7 +237,7 @@ describe('planRulesets', () => {
       conditions: { ref_name: { include: ['~ALL'], exclude: [] } },
       rules: [{ type: 'non_fast_forward' }],
     };
-    expect(planRulesets([other], CHECKS, APP).map((p) => p.action)).toEqual(['create', 'create']);
+    expect(planRulesets([other], CHECKS, APP).map((p) => p.action)).toEqual(['create', 'create', 'create']);
   });
 });
 
@@ -435,15 +466,16 @@ describe('main', () => {
 
   const ENVS = `repos/${REPO}/environments`;
   const DEV = `${ENVS}/dev`;
-  const SUMMARY = `${REPO}: develop requires strict checks; main is not strict and lets only the App past, to fast-forward a release; both forbid deletion and require pull requests; develop takes squashes and the merge commits that bring main in, main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to dev.\n`;
+  const SUMMARY = `${REPO}: develop requires strict checks; main's merge rules are not strict and let only the App past, to fast-forward a release, and its protection lets no one past; both forbid deletion and require pull requests; develop takes squashes and the merge commits that bring main in, main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to dev.\n`;
   const LIMITED = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
   /** `dev` already open to every branch: listed so, read back the same. */
   const devSet = [{ total_count: 1, environments: [{ name: 'dev', ...ALL_BRANCHES, protection_rules: [] }] }, ALL_BRANCHES];
   /** The seven ruleset and repository calls every full run makes first, for the created path. */
   /** What GitHub answers when a ruleset is written: the ruleset as saved, bypass list included. */
   const SAVED_DEVELOP = { bypass_actors: [] };
-  const SAVED_MAIN = { bypass_actors: APP_BYPASS };
-  const RULE_REPLIES = [[], SAVED_DEVELOP, SAVED_MAIN, strict, mainRules, {}, SETTLED];
+  const SAVED_MAIN = { bypass_actors: [] };
+  const SAVED_MAIN_MERGES = { bypass_actors: APP_BYPASS };
+  const RULE_REPLIES = [[], SAVED_DEVELOP, SAVED_MAIN, SAVED_MAIN_MERGES, strict, mainRules, {}, SETTLED];
   const OPEN_DEV = [['api', '-X', 'PUT', DEV, '--input', '-'], JSON.stringify(ALL_BRANCHES)];
 
   it('creates both rulesets and dev where there are none, reads them all back and exits 0', () => {
@@ -453,6 +485,7 @@ describe('main', () => {
       [['api', `repos/${REPO}/rulesets`], undefined],
       [['api', '-X', 'POST', `repos/${REPO}/rulesets`, '--input', '-'], JSON.stringify(desiredRuleset('develop', CHECKS, APP))],
       [['api', '-X', 'POST', `repos/${REPO}/rulesets`, '--input', '-'], JSON.stringify(desiredRuleset('main', CHECKS, APP))],
+      [['api', '-X', 'POST', `repos/${REPO}/rulesets`, '--input', '-'], JSON.stringify(desiredRuleset('main-merges', CHECKS, APP))],
       [['api', `repos/${REPO}/rules/branches/develop`], undefined],
       [['api', `repos/${REPO}/rules/branches/main`], undefined],
       [
@@ -477,17 +510,17 @@ describe('main', () => {
       OPEN_DEV,
       [['api', DEV], undefined],
     ]);
-    expect(out).toEqual(['develop: create\n', 'main: create\n', 'dev: set\n', SUMMARY]);
+    expect(out).toEqual(['develop: create\n', 'main: create\n', 'main-merges: create\n', 'dev: set\n', SUMMARY]);
   });
 
   it('leaves a dev already open to every branch as it is, writing nothing to it', () => {
     reply(...RULE_REPLIES, ...devSet);
     expect(main([REPO, '--app-id', String(APP), ...CHECKS])).toBe(0);
-    expect(calls().slice(7)).toEqual([
+    expect(calls().slice(8)).toEqual([
       [['api', ENVS], undefined],
       [['api', DEV], undefined],
     ]);
-    expect(out.slice(2)).toEqual(['dev: keep\n', SUMMARY]);
+    expect(out.slice(3)).toEqual(['dev: keep\n', SUMMARY]);
   });
 
   it('opens a dev limited to named branches to every branch', () => {
@@ -498,8 +531,8 @@ describe('main', () => {
       ALL_BRANCHES,
     );
     expect(main([REPO, '--app-id', String(APP), ...CHECKS])).toBe(0);
-    expect(calls().slice(7)).toEqual([[['api', ENVS], undefined], OPEN_DEV, [['api', DEV], undefined]]);
-    expect(out.slice(2)).toEqual(['dev: set\n', SUMMARY]);
+    expect(calls().slice(8)).toEqual([[['api', ENVS], undefined], OPEN_DEV, [['api', DEV], undefined]]);
+    expect(out.slice(3)).toEqual(['dev: set\n', SUMMARY]);
   });
 
   it('refuses to change the policy of a dev holding other protection rules, writing nothing', () => {
@@ -512,7 +545,7 @@ describe('main', () => {
     expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
       'dev has protection rules (required_reviewers, wait_timer) that changing its branch policy could drop: set its deployment branches to All branches by hand, then run this again',
     );
-    expect(gh).toHaveBeenCalledTimes(8);
+    expect(gh).toHaveBeenCalledTimes(9);
   });
 
   it('fails, naming it, when dev is still limited on reading back', () => {
@@ -520,40 +553,76 @@ describe('main', () => {
     expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
       'read back, the dev environment still falls short:\n  dev: only named branches may deploy, not every branch',
     );
-    expect(gh).toHaveBeenCalledTimes(10);
+    expect(gh).toHaveBeenCalledTimes(11);
   });
 
   it('keeps a ruleset that matches and updates one that differs, by id', () => {
     const developRuleset = { id: 1, ...desiredRuleset('develop', CHECKS, APP) };
-    const mainRuleset = { id: 2, ...desiredRuleset('main', ['build-and-test'], APP), bypass_actors: [] };
-    reply([{ id: 1 }, { id: 2 }], developRuleset, mainRuleset, SAVED_MAIN, strict, mainRules, {}, SETTLED, ...devSet);
+    const mainRuleset = { id: 2, ...desiredRuleset('main', CHECKS, APP) };
+    const mergesRuleset = { id: 3, ...desiredRuleset('main-merges', ['build-and-test'], APP) };
+    reply(
+      [{ id: 1 }, { id: 2 }, { id: 3 }],
+      developRuleset,
+      mainRuleset,
+      mergesRuleset,
+      SAVED_MAIN_MERGES,
+      strict,
+      mainRules,
+      {},
+      SETTLED,
+      ...devSet,
+    );
     expect(main([REPO, '--app-id', String(APP), ...CHECKS])).toBe(0);
-    expect(calls().slice(1, 4)).toEqual([
+    expect(calls().slice(1, 5)).toEqual([
       [['api', `repos/${REPO}/rulesets/1`], undefined],
       [['api', `repos/${REPO}/rulesets/2`], undefined],
-      [['api', '-X', 'PUT', `repos/${REPO}/rulesets/2`, '--input', '-'], JSON.stringify(desiredRuleset('main', CHECKS, APP))],
+      [['api', `repos/${REPO}/rulesets/3`], undefined],
+      [['api', '-X', 'PUT', `repos/${REPO}/rulesets/3`, '--input', '-'], JSON.stringify(desiredRuleset('main-merges', CHECKS, APP))],
     ]);
-    expect(out.slice(0, 2)).toEqual(['develop: keep\n', 'main: update\n']);
+    expect(out.slice(0, 3)).toEqual(['develop: keep\n', 'main: keep\n', 'main-merges: update\n']);
   });
 
   it('fails, naming each shortfall, when the rules read back fall short', () => {
-    reply([], SAVED_DEVELOP, SAVED_MAIN, strict, [mainRules[0], mainRules[2]]);
+    reply([], SAVED_DEVELOP, SAVED_MAIN, SAVED_MAIN_MERGES, strict, [mainRules[0], mainRules[2]]);
     expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
       'read back, the rules still fall short:\n  main: no rule requires a pull request',
     );
-    expect(gh).toHaveBeenCalledTimes(5);
+    expect(gh).toHaveBeenCalledTimes(6);
   });
 
-  it('fails, naming it, when main is saved without the App let past', () => {
-    reply([], SAVED_DEVELOP, { bypass_actors: [] });
+  it("fails, naming it, when main's merge rules are saved without the App let past", () => {
+    reply([], SAVED_DEVELOP, SAVED_MAIN, { bypass_actors: [] });
     expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
-      'read back, main does not let the App 42 past its rules, so a release could never fast-forward main',
+      "read back, main's merge rules do not let the App 42 past, so a release could never fast-forward main",
+    );
+    expect(gh).toHaveBeenCalledTimes(4);
+  });
+
+  // An answer that leaves the bypass list out (as GitHub does for anyone but an admin) proves nothing.
+  it("fails, naming it, when main's merge rules are saved with the bypass list left out", () => {
+    reply([], SAVED_DEVELOP, SAVED_MAIN, {});
+    expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
+      "read back, main's merge rules do not let the App 42 past, so a release could never fast-forward main",
+    );
+  });
+
+  it("fails, naming it, when main's protection is saved with the bypass list left out", () => {
+    reply([], SAVED_DEVELOP, {});
+    expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
+      "read back, main's protection lets someone past: no deletion, no force push and signed commits must hold for everyone",
+    );
+  });
+
+  it("fails, naming it, when main's protection is saved letting anyone past", () => {
+    reply([], SAVED_DEVELOP, { bypass_actors: APP_BYPASS });
+    expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
+      "read back, main's protection lets someone past: no deletion, no force push and signed commits must hold for everyone",
     );
     expect(gh).toHaveBeenCalledTimes(3);
   });
 
   it('fails, naming the setting, when the repository still keeps merged head branches', () => {
-    reply([], SAVED_DEVELOP, SAVED_MAIN, strict, mainRules, {}, { ...SETTLED, delete_branch_on_merge: false });
+    reply([], SAVED_DEVELOP, SAVED_MAIN, SAVED_MAIN_MERGES, strict, mainRules, {}, { ...SETTLED, delete_branch_on_merge: false });
     expect(() => main([REPO, '--app-id', String(APP), ...CHECKS])).toThrow(
       'read back, the repository still falls short:\n  merged head branches are not deleted (delete_branch_on_merge is false)',
     );

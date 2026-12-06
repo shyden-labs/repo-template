@@ -58,6 +58,7 @@ describe('ci.yml', () => {
       { name: '', run: '' },
       { name: 'Refuse a merge commit that does not bring in main', run: 'node scripts/develop-history.ts $BEFORE $AFTER' },
       { name: 'The branch contains main', run: '|' },
+      { name: 'main takes Dependabot security fixes alone', run: '|' },
       { name: '', run: 'node scripts/npm-ci.ts' },
       { name: 'Audit', run: 'node scripts/npm-audit.ts' },
       { name: 'Typecheck', run: 'npm run typecheck' },
@@ -83,6 +84,28 @@ describe('the branch contains main', () => {
           '          git fetch --quiet origin main',
           '          if ! git merge-base --is-ancestor origin/main "$HEAD_SHA"; then',
           '            echo "::error title=The branch lacks main::Run git merge origin/main on this branch and push again; every branch takes main in (shyden-labs/repo-template#236)."',
+          '            exit 1',
+          '          fi',
+        ].join('\n'),
+      ),
+    );
+  });
+});
+
+// shyden-labs/repo-template#232 security review: with the release cut gone, main's only pull requests
+// are Dependabot's security fixes (process step 10); anything else reaches main by a release.
+describe('pull requests into main', () => {
+  it("fails any pull request into main that is not one of Dependabot's", () => {
+    expect(yamlBlock(ci, 'build-and-test', '  ')).toContain(
+      withoutYamlQuotes(
+        [
+          '      - name: main takes Dependabot security fixes alone',
+          "        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}",
+          '        env:',
+          '          AUTHOR: ${{ github.event.pull_request.user.login }}',
+          '        run: |',
+          '          if [ "$AUTHOR" != "dependabot[bot]" ]; then',
+          '            echo "::error title=Not a way into main::main takes pull requests from Dependabot alone; everything else reaches main by a release, a tag on develop that the App fast-forwards main to. This one is by $AUTHOR (shyden-labs/repo-template#232)."',
           '            exit 1',
           '          fi',
         ].join('\n'),
