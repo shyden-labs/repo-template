@@ -71,6 +71,7 @@ describe('deploy-prod.yml', () => {
     expect(stepNamed('gate', 'Refuse unless every check on the tag is green')).toBe(
       lines(
         '      - name: Refuse unless every check on the tag is green',
+        '        id: gate',
         '        env:',
         '          GH_TOKEN: ${{ github.token }}',
         `          REHEARSAL: ${REHEARSAL}`,
@@ -78,6 +79,35 @@ describe('deploy-prod.yml', () => {
         '        run: node scripts/prod-gate.ts "$TAG"',
       ),
     );
+  });
+
+  // shyden-labs/repo-template#279 (found by ShyTalk's review): the deploy ships exactly the commit
+  // the gate judged, never the workflow's own ref, and refuses a tag moved since.
+  it('hands the judged commit from the gate to the deploy, which checks out exactly that commit', () => {
+    expect(yamlBlock(jobs().gate ?? '', 'outputs', '    ')).toBe(lines('    outputs:', '      sha: ${{ steps.gate.outputs.sha }}'));
+    expect(jobs()['deploy-prod']).toContain(
+      lines('      - uses: actions/checkout@<sha>', '        with:', '          ref: ${{ needs.gate.outputs.sha }}'),
+    );
+  });
+
+  it('refuses to deploy when the tag no longer names the judged commit', () => {
+    expect(stepNamed('deploy-prod', 'Refuse a tag moved since the gate')).toBe(
+      lines(
+        '      - name: Refuse a tag moved since the gate',
+        '        env:',
+        '          JUDGED: ${{ needs.gate.outputs.sha }}',
+        '          TAG: ${{ steps.tag.outputs.tag }}',
+        '        run: |',
+        '          now=$(git rev-parse "refs/tags/$TAG^{commit}")',
+        '          if [ "$now" != "$JUDGED" ]; then',
+        '            echo "::error title=The tag moved::$TAG now names ${now:0:7}, not ${JUDGED:0:7}, the commit the gate judged: nothing was deployed"',
+        '            exit 1',
+        '          fi',
+      ),
+    );
+    const job = jobs()['deploy-prod'] ?? '';
+    expect(job.indexOf('name: Refuse a tag moved since the gate')).toBeGreaterThan(job.indexOf('name: Name the release'));
+    expect(job.indexOf('name: Refuse a tag moved since the gate')).toBeLessThan(job.indexOf('name: Deploy to production'));
   });
 
   it('names the release from the input; a pull request tags develop locally, as no tag exists', () => {
