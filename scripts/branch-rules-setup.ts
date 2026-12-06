@@ -49,11 +49,13 @@ export type Branch = 'develop' | 'main';
 const BRANCHES: Branch[] = ['develop', 'main'];
 
 /**
- * How each branch takes pull requests (shyden-labs/repo-template#115): `develop` by squash alone, so a
- * red commit fixed later on a ticket's branch never lands alone; `main` by
- * merge commit alone, so a release cut keeps develop's history whole.
+ * How each branch takes pull requests (shyden-labs/repo-template#115): `develop` by squash, so a
+ * red commit fixed later on a ticket's branch never lands alone, and by merge commit for the one
+ * pull request that brings main in, so main's history stays inside develop (shyden-labs/repo-template#236,
+ * Shyden 2026-12-06, the git-flow standard; scripts/develop-history.ts refuses any other merge
+ * commit); `main` by merge commit alone, so a release cut keeps develop's history whole.
  */
-export const MERGE_METHOD: Record<Branch, string> = { develop: 'squash', main: 'merge' };
+export const MERGE_METHOD: Record<Branch, readonly string[]> = { develop: ['merge', 'squash'], main: ['merge'] };
 
 /** The commit status `.github/workflows/check-release-cut.yml` posts on each pull request into main's head. */
 export const RELEASE_CUT = 'release-cut';
@@ -83,7 +85,7 @@ export function desiredRuleset(branch: Branch, checks: string[]): RulesetBody {
           require_code_owner_review: false,
           require_last_push_approval: false,
           required_review_thread_resolution: false,
-          allowed_merge_methods: [MERGE_METHOD[branch]],
+          allowed_merge_methods: [...MERGE_METHOD[branch]],
         },
       },
       {
@@ -176,9 +178,11 @@ function mergeMethodProblems(branch: Branch, pullRequests: Rule[]): string[] {
   const problems: string[] = [];
   for (const r of pullRequests) {
     const methods = (r.parameters as { allowed_merge_methods?: string[] } | undefined)?.allowed_merge_methods;
-    if (methods?.length !== 1 || methods[0] !== MERGE_METHOD[branch]) {
+    const expected = MERGE_METHOD[branch];
+    // GitHub may list the methods in any order, so they are compared sorted.
+    if (methods === undefined || [...methods].sort().join(', ') !== [...expected].sort().join(', ')) {
       const named = methods === undefined ? 'an unstated method' : methods.join(', ');
-      problems.push(`${branch}: pull requests may merge by ${named}, not ${MERGE_METHOD[branch]} alone`);
+      problems.push(`${branch}: pull requests may merge by ${named}, not exactly ${expected.join(', ')}`);
     }
   }
   return problems;
@@ -320,7 +324,7 @@ export function main(args: string[]): number {
   }
   setDevEnvironment(repo);
   process.stdout.write(
-    `${repo}: develop requires strict checks; main requires ${RELEASE_CUT} instead; both forbid deletion and require pull requests; develop takes squashes alone and main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to ${DEV_ENVIRONMENT}.\n`,
+    `${repo}: develop requires strict checks; main requires ${RELEASE_CUT} instead; both forbid deletion and require pull requests; develop takes squashes and the merge commits that bring main in, main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to ${DEV_ENVIRONMENT}.\n`,
   );
   return 0;
 }
