@@ -129,8 +129,15 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `promote.ts`, `smoke*.ts`, `sonar-verdict.ts`, `scripts/dev-pass/`, `docs/dev-pass.md`,
   `tests/unit/fixtures/dev-pass-rsa-test-keys.json`, `types/playwright-dom.d.ts` (it serves only the smoke
   runner), `smoke-checks.json`,
-  `release-checks.json`, `tests/fixtures/smoke-site/`, and each `tests/unit/*` test that only reads those or
-  workflow or documentation text).
+  `release-checks.json`, `tests/fixtures/smoke-site/`, and these unit tests: every test of a deleted script (`changelog`,
+  `develop-history`, `npm-audit`, `npm-ci`, `pre-push`, `prod-gate`, `promote`, `smoke*`, `sonar-verdict`,
+  `dev-pass-*`), the tests that read workflow files (`ci-download-cache`, `deploy-*`, `install-script-approvals`,
+  `no-push-workflows`, `supply-chain`, `workflow-honesty` with its helper; actionlint and zizmor replace them),
+  those that pin documentation wording (`readme-setup`, `release-cut-removed`, `release-process-doc`,
+  `static-checks`), and `licences` with its helper (dependency review replaces it). Kept: `board-*`, `cli`,
+  `file-story`, `tools`, `unit-refusal`, `warnings-fail`, `lint-config`, `issue-refs`, `repo-basics`,
+  `story-form`, `dependabot-groups` and `source-text` (each enforces a standing rule or tests kept code).
+  `branch-rules-setup`'s test goes in Task 2).
 - Modify: `package.json`: the `playwright` devDependency is removed (only the deleted smoke runner used it;
   repo-template hosts nothing, so it has no `@smoke` tests); `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
   a `build` script is added as `tsc --noEmit -p .` (repo-template's TypeScript runs by type stripping, so
@@ -170,7 +177,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - [ ] **Step 3: Implement** `checks.yml` as specified in Interfaces and add `pull-request.yml`; delete the old
       CI listed above in the same branch.
 - [ ] **Step 4: Run** `npm run test:unit`, `npm run lint`, `npm run typecheck` locally. Expected: PASS with the
-      remaining tests (board scripts, file-story, tools, cli, repo-setup).
+      kept tests listed above and `repo-setup`.
 - [ ] **Step 5 (title, red then green, on real input):** title the draft pull request with a bare issue
       reference straight after `fix:`. Expected: `pr-title` FAILS by name. Retitle it correctly. Expected:
       `pr-title` PASSES.
