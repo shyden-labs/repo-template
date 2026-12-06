@@ -169,9 +169,11 @@ Around all environments:
   has Shyden as the required reviewer and holds the only production credentials.
 - Settings differ by environment at deploy time, never baked into a build (twelve-factor config), so one
   build serves TEST and PROD.
-- ShyDesk's embed: its widget files are public static files; its DEV API accepts calls only from listed
-  DEV origins (`*.dev.<domain>` of each product embedding it) with the DEV embed key. Every human-facing DEV page is behind Cloudflare Access. The DEV pass
-  is retired.
+- ShyDesk's embed is loaded by other products' DEV pages, whose browsers carry no Access sign-in for
+  ShyDesk's domain. So ShyDesk's DEV widget files and embed API paths get a Cloudflare Access Bypass
+  policy (Access's standard per-path exception) and are protected the way any embeddable widget is: the
+  API accepts calls only from listed DEV origins (`*.dev.<domain>` of each product embedding it) with the
+  DEV embed key. Every other human-facing DEV page is behind Cloudflare Access. The DEV pass is retired.
 - A smoke test runs after every deploy (each preview, DEV main, TEST, PROD); a failed one fails that
   deploy. Smoke tests are the project's Playwright tests tagged `@smoke`, run against the deployed address
   (the common post-deploy pattern), so there is one test runner, not a second home-grown one.
@@ -355,7 +357,8 @@ them), and tests that read documentation wording.
 ## Shyden's setup, per project (cannot be done by an agent)
 
 - The NS records delegating `dev.<domain>` and `test.<domain>` to the non-prod account, and Cloudflare
-  Access there on `dev.<domain>` and `*.dev.<domain>`, with CI's Access service token (or the front door,
+  Access there on `dev.<domain>` and `*.dev.<domain>`, (for ShyDesk, with the Bypass policy on its widget and embed API
+  paths), with CI's Access service token (or the front door,
   if the delegation measure fails).
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the ruleset, squash-only merging with the pull request's
