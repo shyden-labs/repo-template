@@ -124,10 +124,12 @@ Chosen: pilot then one by one.
    Google Testing Blog 2020 calls 90-99% per change reasonable). SonarCloud runs its free standard
    "Sonar way" gate for everything else. Overall coverage is reported, not gated.
 3. Dependency review (`actions/dependency-review-action`): no new dependency with a known vulnerability,
-   and Shyden's licence rule as an allow list (`allow-licenses`: every licence except GPL, AGPL and SSPL,
-   MPL and LGPL included), since the action's `deny-licenses` is deprecated for removal (its README;
-   actions/dependency-review-action#938). A licence missing from the list fails the check and is added
-   once read as allowed. How the action treats an undetected licence is measured by the self-test.
+   and Shyden's licence rule as a block list (`deny-licenses`: GPL, AGPL and SSPL; every other licence is
+   allowed) (Shyden, 2026-12-07: "only block things that should be blocked. blacklist, not whitelist"). The action's README marks `deny-licenses` deprecated for possible removal in its
+   next major version (actions/dependency-review-action#938); it works in the current one, and the
+   Dependabot pull request for that next major version is held for a session's review, which keeps the
+   block list working before it merges. How the action treats an undetected licence is measured by the
+   self-test.
 4. CodeQL code scanning; secret scanning with push protection.
 5. The title's Conventional Commits type (`fix:`, `feat:`, `!` for breaking), checked by the widely
    used `amannn/action-semantic-pull-request`. The ticket goes at the end as `(Refs #N)`, never right

@@ -117,13 +117,15 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - Create: `.github/workflows/checks.yml` (reusable), `.github/workflows/self-test.yml`,
   `.github/workflows/pull-request.yml` (repo-template's caller: `checks.yml` on itself, and `self-test.yml`),
   `tests/fixtures/ci/pass/` and `tests/fixtures/ci/fail-*/` (each a minimal Node package: `package.json` with
-  `build`, `lint`, `typecheck`, `format:check`, `test:unit` scripts; each `fail-*` breaks one of them).
+  `build`, `lint`, `typecheck`, `format:check`, `test:coverage` scripts; each `fail-*` breaks one of them).
 - Delete (start over): every other file in `.github/workflows/`; `.githooks/`; the CI-only scripts and their
   tests (`changelog.ts`, `develop-history.ts`, `npm-audit.ts`, `npm-ci.ts`, `pre-push.ts`, `prod-gate.ts`,
   `promote.ts`, `smoke*.ts`, `sonar-verdict.ts`, `scripts/dev-pass/`, `smoke-checks.json`,
   `release-checks.json`, `tests/fixtures/smoke-site/`, and each `tests/unit/*` test that only reads those or
   workflow or documentation text).
-
+- Modify: `package.json`: `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
+  a `build` script is added as `tsc --noEmit -p .` (repo-template's TypeScript runs by type stripping, so
+  compiling it is its build).
 **Interfaces:**
 
 - Produces: `checks.yml` with `on: workflow_call` inputs `working-directory` (default `.`),
@@ -132,11 +134,11 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   `false`, so fixtures never upload to the real projects), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
   the self-test passes a fixture branch's two commits); jobs
   `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`; its gate is a
-  required check), `verify` (install,
-  build, format, lint, typecheck, unit with coverage, Codecov upload with `use_oidc` except for Dependabot),
-  `dependency-review` (`fail-on-severity: low`, `allow-licenses`: the SPDX ids of every licence the
-  repositories' current dependencies use other than GPL, AGPL and SSPL, read from `npm ls --all` licences and
-  listed in `.github/dependency-review-config.yml`),
+  required check), `verify` (`npm ci`, then `npm run build`, `format:check`, `lint`, `typecheck`,
+  `test:coverage`, each a step that fails the job, Codecov upload with `use_oidc` except for Dependabot),
+  `dependency-review` (`fail-on-severity: low`, `deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only,
+  GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0`: a block list, every other licence allowed,
+  per Shyden),
   `pr-title` (`amannn/action-semantic-pull-request` with `subjectPattern` refusing a subject that starts with
   `#` and digits; the action reads the real pull request, so it takes no title input).
 - Produces (harness): in `self-test.yml`, for each scenario a caller job using `./.github/workflows/checks.yml`
