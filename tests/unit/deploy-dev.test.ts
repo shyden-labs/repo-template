@@ -102,7 +102,6 @@ describe('deploy-dev', () => {
 
 // shyden-labs/repo-template#185: `dev` lets every branch deploy, and fork pull requests get no secrets
 // because only pull_request_target runs with them, so no workflow on it may name an environment.
-// (release-cut runs on it, naming none and running none of the pull request's code.)
 describe('every workflow', () => {
   const dir = '.github/workflows';
   it.each(readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)))('%s names no environment if it runs on pull_request_target', (file) => {
