@@ -147,7 +147,13 @@ How the non-prod addresses work (free, standard reverse-proxy routing):
   (Cloudflare's documented "validate the JWT at the origin" pattern). TEST is public, so it needs no such
   check.
 - Open previews are capped per product by the free plan (10 D1 databases and 100 Workers per non-prod
-  account, beside DEV main and TEST): about 6 to 8 at once. A ticket over the cap waits for one to close.
+  account, beside DEV main and TEST): about 6 to 8 at once. GitHub Actions has no counting lock, so a
+  preview deploy over the cap fails at once naming the pull requests holding the slots (your rule: fail
+  fast naming the holder, never retry), and is run again once one closes.
+- The front door lives in the production account, so changing it is a PROD deploy through `production`,
+  with Shyden's approval.
+- Pull requests from forks get no secrets, so no preview and no end-to-end run; an outside contribution
+  is merged by re-creating its branch in the repository.
 - A scheduled sweep deletes any preview whose pull request is closed, so a failed teardown never holds a
   slot.
 
@@ -162,6 +168,10 @@ Around all environments:
   is retired.
 - A smoke test runs after every deploy (each preview, DEV main, TEST, PROD); a failed one fails that
   deploy.
+- Database changes: before migrating TEST or PROD, the deploy saves a D1 Time Travel bookmark (Cloudflare's
+  point-in-time recovery; the free plan's window is 7 or 30 days depending on the doc read, so measured);
+  migrations run before the new build goes live (expand-and-contract), and a failed one is restored from
+  that bookmark.
 - One deploy at a time per environment (GitHub concurrency groups, never cancelling a running deploy).
 
 ### Releases
@@ -176,11 +186,16 @@ release-please's standard flow (Conventional Commits; semantic versioning):
    That merge cuts the candidate: release-please tags `vX.Y.Z` and creates the GitHub release as a
    pre-release.
 3. The tag's reusable workflow builds the release once, attests its provenance (GitHub artifact
-   attestations; SLSA Build Level 3 when built in a reusable workflow), and keeps the build.
+   attestations; SLSA Build Level 3 when built in a reusable workflow), and keeps the build as an asset of
+   its GitHub release, not as a workflow artifact: public repositories keep workflow artifacts, runs and
+   check results at most 90 days (GitHub's retention, extended to checks and runs from 2026-10-01), and a
+   rollback may need an older build.
 4. TEST: the attestation is verified, the build deployed, TEST's data migrated, the smoke run.
 5. Before PROD, all of: every automated check on the candidate green (end-to-end, integration, smoke); the
-   full real-device run over every device with Shyden's sign-off; at least 24 hours on TEST with no open
-   bug labelled `blocking`. A failed candidate is never promoted: the fix is a new ticket merged to
+   full real-device run over every device with Shyden's sign-off, posted by the session as a status on the
+   tag's commit; at least 24 hours since the candidate's TEST deployment succeeded (read from GitHub's
+   deployment record) with no open issue labelled `blocking`. Testers report through the project's
+   support form; a session files each report as an issue and labels the blocking ones. A failed candidate is never promoted: the fix is a new ticket merged to
    `main`, and the next release pull request makes the next version.
 6. PROD: a session starts the promotion; the gate checks the above; Shyden approves; the attestation is
    verified again; the same build goes live; the smoke runs. The GitHub release is then marked latest and
@@ -244,7 +259,17 @@ install script could read it.
   `shyden-labs/ci` checks daily that every project's scheduled workflows are enabled and their last run
   passed, opening an issue for ShydenMcM otherwise.
 - Every scheduled duty that stays (the preview sweep, the watchdog, any rebuilt job below) reports its
-  outcome the same way.
+  outcome the same way. `shyden-labs/ci` itself stays active through its own weekly Dependabot merges.
+- The watchdog also reads the expiry of every Cloudflare API token and Access service token and opens an
+  issue a month before one expires (shyden.co.uk's `access-expiry` job does this today for one token).
+
+### Checking the CI itself
+
+The shared workflows and every caller are checked on each pull request by actionlint (correctness,
+expressions, shell) and zizmor (security: injection, permissions, unpinned actions, risky triggers),
+the two complementary open-source linters (used together in WordPress's standards; zizmor is on the
+Thoughtworks Radar). They replace our own tests that read workflow files. Every job runs on every pull
+request, documentation-only changes included, so a required check never sits skipped or pending.
 
 ### The laptop
 
@@ -310,6 +335,16 @@ the pre-push checks, and tests that read documentation wording.
 - Each non-prod account's current D1 and Worker counts, to set each product's preview cap.
 - That each project's site can take its settings at deploy time; list the changes per project.
 - Codecov's and SonarCloud's app ids, so their checks can be pinned.
+- D1 Time Travel's window on the free plan (7 or 30 days; the docs disagree).
+- That GitHub release assets are kept with no expiry (believed; not found in GitHub's docs this session).
+
+## Global rules to rewrite on approval
+
+The design replaces parts of Shyden's global rules (`~/.claude/CLAUDE.md`), each rewritten for his
+approval once the design is approved: the DEV pass rule (shyden-labs/repo-template#207's pattern; Cloudflare Access
+replaces it), the docs-only CI fast path (every job now runs on every pull request), the per-repository
+supply-chain test (actionlint and zizmor replace it), and "Every release is a semantic version tag on a
+`develop` commit" wording anywhere it remains.
 
 ## Calls made in writing this up (not decided with Shyden; correct any)
 
