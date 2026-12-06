@@ -246,7 +246,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
       request to `main`.
 - [ ] **Step 3:** Run Task 1 Step 4; then merge release-please's release pull request when every check is
       green.
-- [ ] **Step 4: Verify:** `gh release view v1.0.0` shows the release; its tag is recorded on
+- [ ] **Step 4: Verify:** `gh release list --limit 1` shows the first release (its version is whatever release-please
+      computes from the manifest's starting version; record it); its tag is recorded on
       shyden-labs/repo-template#292 as the release each project copies from.
 - [ ] **Step 5:** Once `main` has run green for a week, Shyden deletes `develop`.
 
