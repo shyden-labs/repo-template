@@ -168,7 +168,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - [ ] **Step 1: Write the failing self-test:** `self-test.yml` with scenarios `pass`, `fail-lint`,
       `fail-typecheck`, `fail-format`, `fail-unit`, `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
       the two commits of fixture branches `fixtures/licence-gpl` and `fixtures/licence-unknown`, whose head adds
-      a GPL-3.0 package or one with no licence, so neither package enters `main`), with an empty `checks.yml`
+      a GPL-3.0 package or one with no licence, so neither package enters `main`; both run with
+      `working-directory: tests/fixtures/ci/pass`, so only the licence can fail them), with an empty `checks.yml`
       stub. If the unknown scenario passes once `checks.yml` exists, record that the action lets undetected
       licences through and raise it on shyden-labs/repo-template#292.
 - [ ] **Step 2: Push** to a draft pull request. Expected: every assert job FAILS by name. If
