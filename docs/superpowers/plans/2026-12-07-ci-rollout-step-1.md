@@ -126,7 +126,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `build`, `lint`, `typecheck`, `format:check`, `test:coverage` scripts; each `fail-*` breaks one of them).
 - Delete (start over): every other file in `.github/workflows/`; `.githooks/`; the CI-only scripts and their
   tests (`changelog.ts`, `develop-history.ts`, `npm-audit.ts`, `npm-ci.ts`, `pre-push.ts`, `prod-gate.ts`,
-  `promote.ts`, `smoke*.ts`, `sonar-verdict.ts`, `scripts/dev-pass/`, `smoke-checks.json`,
+  `promote.ts`, `smoke*.ts`, `sonar-verdict.ts`, `scripts/dev-pass/`, `docs/dev-pass.md`,
+  `tests/unit/fixtures/dev-pass-rsa-test-keys.json`, `smoke-checks.json`,
   `release-checks.json`, `tests/fixtures/smoke-site/`, and each `tests/unit/*` test that only reads those or
   workflow or documentation text).
 - Modify: `package.json`: `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
@@ -160,7 +161,10 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       a GPL-3.0 package or one with no licence, so neither package enters `main`), with an empty `checks.yml`
       stub. If the unknown scenario passes once `checks.yml` exists, record that the action lets undetected
       licences through and raise it on shyden-labs/repo-template#292.
-- [ ] **Step 2: Push** to a draft pull request. Expected: every assert job FAILS by name.
+- [ ] **Step 2: Push** to a draft pull request. Expected: every assert job FAILS by name. If
+      shyden-labs/repo-template#290 (a fix to `scripts/dev-pass/door.ts`) is still open, it is closed unmerged with
+      a comment that this task deletes the DEV pass, and shyden-labs/repo-template#241 closed as superseded;
+      each project's own copy of the door keeps its fix until that project's turn.
 - [ ] **Step 3: Implement** `checks.yml` as specified in Interfaces and add `pull-request.yml`; delete the old
       CI listed above in the same branch.
 - [ ] **Step 4: Run** `npm run test:unit`, `npm run lint`, `npm run typecheck` locally. Expected: PASS with the
