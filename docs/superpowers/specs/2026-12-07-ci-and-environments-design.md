@@ -117,7 +117,8 @@ Chosen: pilot then one by one.
 3. Dependency review (`actions/dependency-review-action`): no new dependency with a known vulnerability,
    and a deny list carrying Shyden's licence rule (GPL, AGPL, SSPL, unknown).
 4. CodeQL code scanning; secret scanning with push protection.
-5. The title's Conventional Commits type (`fix:`, `feat:`, `!` for breaking).
+5. The title's Conventional Commits type (`fix:`, `feat:`, `!` for breaking), checked by the widely
+   used `amannn/action-semantic-pull-request`.
 6. End-to-end and integration tests: web apps against the ticket's own DEV; the library and the extension
    in the pull request itself (Playwright loads the built extension in Chromium).
 
@@ -128,35 +129,35 @@ preview and the scans need.
 
 | Environment | Address | Who reaches it | Data | Deployed by |
 | --- | --- | --- | --- | --- |
-| DEV, per ticket | `<pr>-dev.<domain>` | Cloudflare Access (people); Access service tokens (CI) | Its own D1 database from schema and seed data, deleted with the preview | Every push to the ticket's branch; torn down on merge or close |
+| DEV, per ticket | `<pr>.dev.<domain>` | Cloudflare Access (people); Access service tokens (CI) | Its own D1 database from schema and seed data, deleted with the preview | Every push to the ticket's branch; torn down on merge or close |
 | DEV, main | `dev.<domain>` | Cloudflare Access | Persistent DEV database, seeded once, migrated each deploy | Every merge to `main` |
 | TEST | `test.<domain>`, the public beta | Public, with its sign-up switch | Persistent, migrated by each candidate exactly as PROD will be; never copied from PROD | A release `vX.Y.Z` while it is a GitHub pre-release |
 | PROD | The product's address | Public | Production | Promotion of that same release's build, after Shyden's approval |
 
-How the non-prod addresses work (free, standard reverse-proxy routing):
+How the non-prod addresses work (standard DNS delegation, free):
 
-- A non-prod Worker cannot use a custom domain in the production account that owns the domain, so one
-  front-door Worker there serves every non-prod address: `dev.<domain>`, `test.<domain>`, and every
-  preview on one route `*-dev.<domain>/*` (a route hostname starting with `*` matches every hostname
-  ending in the rest, per Cloudflare's routes docs). Cloudflare Access sits on `dev.<domain>` and
-  `*-dev.<domain>`, with the DNS records they need. Shyden sets these up once per product (ShyTalk's doors
-  already work this way).
-- The door forwards each request, server to server, to the matching Worker in the non-prod account: DEV
-  main, TEST, or the ticket's preview.
-- Those Workers also answer on their `workers.dev` addresses, which skip the door. So every DEV Worker
-  checks the Cloudflare Access token the door passes on and refuses a request without a valid one
-  (Cloudflare's documented "validate the JWT at the origin" pattern). TEST is public, so it needs no such
-  check.
+- The production account owns the product's domain. It delegates two subdomains, `dev.<domain>` and
+  `test.<domain>`, as child zones to the non-prod account with NS records (Cloudflare's subdomain setup,
+  available on the free plan). Each child zone gets its own free certificate, which covers its apex and
+  one level below, so `dev.<domain>`, `<pr>.dev.<domain>` and `test.<domain>` are all covered.
+- Every non-prod Worker then uses an exact custom domain in its own account: DEV main on `dev.<domain>`,
+  each preview on `<pr>.dev.<domain>` (created and deleted with the preview; custom domains take no
+  wildcards), TEST on `test.<domain>`. Cloudflare Access in the non-prod account protects `dev.<domain>` and
+  `*.dev.<domain>`.
+- Every Worker sets `"workers_dev": false` and `"preview_urls": false` (Cloudflare's documented way to
+  answer only on its own domain), so nothing is reachable around Access.
+- Measured first: that a child zone can live in a different account on the free plan (the docs show
+  delegation on every plan but do not state the cross-account case). If it cannot, the fallback is one
+  front-door Worker in the production account on a route `*-dev.<domain>/*`, forwarding server to server
+  to the non-prod Workers, each of which then checks the Access token the door passes on.
 - Open previews are capped per product by the free plan (10 D1 databases and 100 Workers per non-prod
   account, beside DEV main and TEST): about 6 to 8 at once. GitHub Actions has no counting lock, so a
-  preview deploy over the cap fails at once naming the pull requests holding the slots (your rule: fail
-  fast naming the holder, never retry), and is run again once one closes.
-- The front door lives in the production account, so changing it is a PROD deploy through `production`,
-  with Shyden's approval.
-- Pull requests from forks get no secrets, so no preview and no end-to-end run; an outside contribution
-  is merged by re-creating its branch in the repository.
+  preview deploy over the cap fails at once naming the pull requests holding the slots (fail fast naming
+  the holder, never retry), and is run again once one closes.
 - A scheduled sweep deletes any preview whose pull request is closed, so a failed teardown never holds a
   slot.
+- Pull requests from forks get no secrets, so no preview and no end-to-end run; an outside contribution is
+  merged by re-creating its branch in the repository.
 
 Around all environments:
 
@@ -165,10 +166,12 @@ Around all environments:
 - Settings differ by environment at deploy time, never baked into a build (twelve-factor config), so one
   build serves TEST and PROD.
 - ShyDesk's embed: its widget files are public static files; its DEV API accepts calls only from listed
-  DEV origins with the DEV embed key. Every human-facing DEV page is behind Cloudflare Access. The DEV pass
+  DEV origins (`*.dev.<domain>` of each product embedding it) with the DEV embed key. Every human-facing DEV page is behind Cloudflare Access. The DEV pass
   is retired.
 - A smoke test runs after every deploy (each preview, DEV main, TEST, PROD); a failed one fails that
-  deploy.
+  deploy. Smoke tests are the project's Playwright tests tagged `@smoke`, run against the deployed address
+  (the common post-deploy pattern), so there is one test runner, not a second home-grown one.
+- Database changes use Wrangler's D1 migrations (`wrangler d1 migrations apply`).
 - Database changes: before migrating TEST or PROD, the deploy saves a D1 Time Travel bookmark (Cloudflare's
   point-in-time recovery; the free plan's window is 7 or 30 days depending on the doc read, so measured);
   migrations run before the new build goes live (expand-and-contract), and a failed one is restored from
@@ -230,7 +233,7 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 - OIDC wherever the provider supports it (npm trusted publishing; Google's store API, if measured to work).
 - Cloudflare: one narrowly scoped API token per environment and account, created by Shyden, stored only in
   that GitHub environment, PROD's released only after his approval, rotated on a schedule; switch to OIDC
-  when Cloudflare ships it. The front door's setup is Shyden's; CI never holds a production-account token
+  when Cloudflare ships it. The delegation (or fallback front door) is Shyden's setup; CI never holds a production-account token
   outside `production`.
 - Cloudflare Access service tokens (CI's way through Access, two request headers) are long-lived and rotate
   on the same schedule.
@@ -247,28 +250,27 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 ### Dependencies
 
 Dependabot: grouped weekly updates against `main`, security updates as published. Patch and minor updates
-merge themselves when every required check is green; majors get a session's review. A separate workflow,
-started by `workflow_run` once the checks finish, updates a Dependabot branch that is behind `main` and
-merges it when green. It never runs the pull request's code and reads only GitHub's own data about it (its
-author and Dependabot's update type), never files or artifacts from its run (GitHub Security Lab's
-"preventing pwn requests"). The App key never sits in a Dependabot secret, where an updated dependency's
-install script could read it.
+merge themselves when every required check is green; majors get a session's review.
+
+- Switching auto-merge on follows GitHub's documented pattern ("Automate Dependabot with Actions"):
+  `dependabot/fetch-metadata` reads the update type, then `gh pr merge --auto` with the job's own token
+  (contents and pull-request write). It runs none of the pull request's code.
+- Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`. So on each
+  push to `main`, a job holding the App token brings any Dependabot pull request that is behind up to date
+  (a branch update with the job's own token would start no checks). It runs no pull request's code and
+  reads only GitHub's own data about it. The App key never sits in a Dependabot secret.
 
 ### Nothing stops silently
 
-- GitHub disables scheduled workflows in public repositories after 60 days without activity, with no
-  notice (GitHub docs). Weekly Dependabot merges keep each repository active, and a watchdog in
-  `shyden-labs/ci` checks daily that every project's scheduled workflows are enabled and their last run
-  passed, opening an issue for ShydenMcM otherwise.
-- Every scheduled duty that stays (the preview sweep, the watchdog, any rebuilt job below) reports its
-  outcome the same way. `shyden-labs/ci` itself stays active through its own weekly Dependabot merges.
+- Dead-man's-switch monitoring with Healthchecks.io (free for 20 checks, free Business plan for open
+  source; BSD-licensed code): every scheduled job pings its check when it succeeds, and a missed or failed
+  ping emails Shyden after its grace time (Shyden chose email, 2026-12-07). This also catches GitHub
+  silently disabling a scheduled workflow after 60 days without repository activity (GitHub docs).
+- Scheduled jobs: the preview sweep, the token-expiry check, and each rebuilt job below.
 - Token expiry: reading a production token's expiry means using it, which would wait for Shyden's approval
-  every day, and gathering every token in one place would be worse. So when Shyden creates a token he
-  records its expiry date as a plain (non-secret) GitHub variable beside it; the watchdog reads those
-  dates and opens an issue a month before one passes (shyden.co.uk's `access-expiry` job does this today
-  for one token).
-- The watchdog reads other repositories through a read-only GitHub App (actions and variables read)
-  installed on all seven, on both owners, with issues write only on `shyden-labs/ci`.
+  every day. So when he creates a token he records its expiry date as a plain (non-secret) GitHub variable
+  beside it; a daily job reads those dates and fails, which emails him through its check, a month before
+  one passes (shyden.co.uk's `access-expiry` job does this today for one token).
 
 ### Checking the CI itself
 
@@ -280,7 +282,8 @@ request, documentation-only changes included, so a required check never sits ski
 
 ### The laptop
 
-A pre-commit hook formats and lints the changed files only (seconds). Everything else runs in CI. The
+A pre-commit hook formats and lints the changed files only (seconds), with the standard husky and
+lint-staged. Everything else runs in CI. The
 machine-wide queue stays for unit-test runs.
 
 ### Where the CI lives
@@ -311,7 +314,8 @@ recorded.
 
 `develop` and everything for two branches (the back-merge, develop-history, the pre-push merge of `main`,
 the App that moved `main` and its bypass rulesets), the release cut, the DEV pass, our change-log scripts,
-the pre-push checks, and tests that read documentation wording.
+the pre-push checks, our `smoke.ts` runner and `smoke-checks.json` (Playwright `@smoke` tests replace
+them), and tests that read documentation wording.
 
 ## Rollout
 
@@ -325,14 +329,14 @@ the pre-push checks, and tests that read documentation wording.
 
 ## Shyden's setup, per project (cannot be done by an agent)
 
-- In the account owning the domain: the front door's routes (`dev.`, `test.`, `*-dev.<domain>/*`), their
-  DNS records, and Cloudflare Access on `*-dev.<domain>` and `dev.<domain>`, with CI's Access service
-  token.
+- The NS records delegating `dev.<domain>` and `test.<domain>` to the non-prod account, and Cloudflare
+  Access there on `dev.<domain>` and `*.dev.<domain>`, with CI's Access service token (or the front door,
+  if the delegation measure fails).
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the ruleset, squash-only merging with the pull request's
   title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
   protection; then deleting `develop` after each switch.
-- Creating the read-only watchdog App and installing it on all seven repositories.
+- A free Healthchecks.io account (email alerts).
 - Recording each Cloudflare token's and Access service token's expiry date as a GitHub variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
@@ -343,9 +347,9 @@ the pre-push checks, and tests that read documentation wording.
 
 ## To measure before building
 
-- The front door: a `*-dev.<domain>/*` route catching a preview address, Access in front of it,
-  forwarding to a preview Worker in the non-prod account, and that Worker refusing a direct request
-  without a valid Access token, on one product's real zone.
+- That `dev.<domain>` and `test.<domain>` can be delegated to a child zone in the non-prod account on the
+  free plan, with a preview on `<pr>.dev.<domain>` behind Access and unreachable on `workers.dev`; if not,
+  the front-door fallback, measured the same way.
 - Which products share a non-prod Cloudflare account, and each account's current D1 and Worker counts, to
   set each product's preview cap.
 - That each project's site can take its settings at deploy time; list the changes per project.
@@ -359,18 +363,18 @@ The design replaces parts of Shyden's global rules (`~/.claude/CLAUDE.md`), each
 approval once the design is approved: the DEV pass rule (shyden-labs/repo-template#207's pattern; Cloudflare Access
 replaces it), the docs-only CI fast path (every job now runs on every pull request), the per-repository
 supply-chain test (actionlint and zizmor replace it), Dependabot's `target-branch: develop`, the pre-push
-checks (now a pre-commit format and lint), and every wording that still names `develop`.
+checks (now a pre-commit format and lint), the daily outcome check opening an issue (now Healthchecks.io
+email), and every wording that still names `develop`.
 
 ## Calls made in writing this up (not decided with Shyden; correct any)
 
 - A session merges release-please's release pull request once Shyden says, and starts each promotion.
 - The tester bug label that holds a release is `blocking`.
-- Preview addresses are `<pr>-dev.<domain>`, because Cloudflare route wildcards lead the hostname.
+- Preview addresses are `<pr>.dev.<domain>` (`<pr>-dev.<domain>` only under the front-door fallback).
 - DEV main's database is seeded once and migrated on each deploy, like TEST's.
 - The library and extension have no per-ticket DEV; their end-to-end tests run in the pull request.
 
 ## Left to the builder
 
-The workflow file layout in `shyden-labs/ci`, the exact smoke checks per project (`smoke-checks.json`
-stays), the seed-data format, the release-notes template, and the order of work inside each step,
+The workflow file layout in `shyden-labs/ci`, which Playwright tests each project tags `@smoke`, the seed-data format, the release-notes template, and the order of work inside each step,
 provided every choice above holds and each new part is tested first.
