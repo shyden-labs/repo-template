@@ -244,8 +244,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   outside `production`.
 - Cloudflare Access service tokens (CI's way through Access, two request headers) are long-lived and rotate
   on the same schedule.
-- The project's App is used only by release-please, and to bring Dependabot's green updates up to date and
-  merge them (below), each from a job that runs no pull request's code. Its key lives in a `release`
+- The project's App is used only by release-please, and to bring Dependabot's pull requests up to date when
+  they fall behind `main` (below), each from a job that runs no pull request's code. Its key lives in a `release`
   environment that only `main` and `hotfix/*` may use (an urgent fix's patch release runs on its
   `hotfix/*` branch), so no pull request's job can read it.
 - Codecov uploads with OIDC (no Codecov token); SonarCloud's token is the one long-lived analysis token,
@@ -295,13 +295,15 @@ machine-wide queue stays for unit-test runs.
 
 ### Where the CI lives
 
-- A new public repository, `shyden-labs/ci` (Apache-2.0, with the same required checks), holds the reusable
-  workflows, versioned with semver tags, in the kinds above.
+- A new public repository, `shyden-labs/ci` (Apache-2.0), holds the reusable workflows, versioned with
+  semver tags, in the kinds above. Its required checks are those that apply to it (actionlint, zizmor,
+  dependency review, CodeQL, the title's type) plus a self-test: a caller workflow in the same repository
+  runs the reusable workflows against a fixture site it serves locally, on every pull request.
 - Each project keeps only small caller workflows plus its own build, deploy and seed commands. Dependabot
   moves each project to new versions of `shyden-labs/ci`, so a new version reaches a project only through
   that project's own pull request, after its full checks pass: a broken version stops there.
-- `shyden-labs/ci` releases itself with release-please (semver tags), under the same ruleset and checks;
-  its workflows are exercised end to end by repo-template's rehearsal before a release is tagged.
+- `shyden-labs/ci` releases itself with release-please (semver tags, its own App key in its own `release`
+  environment), under the same ruleset.
 - repo-template becomes the starter that calls the shared workflows.
 
 ### Start over (Shyden, 2026-12-07)
@@ -333,8 +335,8 @@ them), and tests that read documentation wording.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
    playwright-devices (library kind), then steadyhand (extension kind). The mobile kind is built when
    ShyTalk's native app work starts.
-4. Other projects stay frozen until their turn. Each switch is reversible until its first release on the
-   new process.
+4. Other projects stay frozen until their turn. Each switch is reversible (a revert restores the old
+   workflows) until its first successful release on the new process; only then is `develop` deleted.
 
 ## Shyden's setup, per project (cannot be done by an agent)
 
@@ -344,13 +346,15 @@ them), and tests that read documentation wording.
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the ruleset, squash-only merging with the pull request's
   title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
-  protection; then deleting `develop` after each switch.
+  protection; then deleting `develop` once the project's first release on the new process has gone live.
+- Dependabot secrets (only what Dependabot's pull requests need): the DEV Cloudflare token, CI's Access
+  service token, SonarCloud's token.
 - A free Healthchecks.io account (email alerts), its free open-source plan applied for, and each check's
   ping address stored as a repository secret (the App cannot write secrets).
 - Recording each Cloudflare token's and Access service token's expiry date as a GitHub variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
-- Storing each project's App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
+- Storing each project's (and `shyden-labs/ci`'s) App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
   Dependabot merge job (contents and pull-request write, no bypass).
 - For playwright-devices: the trusted publisher on npmjs.com. For steadyhand, at its turn: the Chrome Web
   Store account. For ShyTalk's app, when it starts: store API access.
@@ -373,7 +377,8 @@ them), and tests that read documentation wording.
 ## Global rules to rewrite on approval
 
 The design replaces parts of Shyden's global rules (`~/.claude/CLAUDE.md`), each rewritten for his
-approval once the design is approved: the DEV pass rule (shyden-labs/repo-template#207's pattern; Cloudflare Access
+approval once the design is approved: the release-process rule itself (rewritten on 2026-12-06 and now
+redone by this design), the DEV pass rule (shyden-labs/repo-template#207's pattern; Cloudflare Access
 replaces it), the docs-only CI fast path (every job now runs on every pull request), the per-repository
 supply-chain test (actionlint and zizmor replace it), Dependabot's `target-branch: develop`, the pre-push
 checks (now a pre-commit format and lint), the daily outcome check opening an issue (now Healthchecks.io
