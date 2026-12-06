@@ -64,7 +64,9 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `SONAR_TOKEN` as Dependabot secrets in repo-template.
 - [ ] **Step 3 (Shyden):** create the free Healthchecks.io account (email alerts) and apply for its
       open-source plan (Business plan free for open-source projects, per its pricing page); create one daily
-      check for repo-template and store its ping address as the repository secret `HEALTHCHECK_DAILY_URL`.
+      check for repo-template and store its ping address as the repository secret `HEALTHCHECK_DAILY_URL`;
+      record the expiry dates of `SONAR_TOKEN` and `CODECOV_TOKEN` as repository variables `SONAR_TOKEN_EXPIRES`
+      and `CODECOV_TOKEN_EXPIRES`.
 - [ ] **Step 4 (verify):** `gh api repos/shyden-labs/repo-template/environments -q '.environments[].name'`
       lists `release`.
 
@@ -211,7 +213,10 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `tests/fixtures/ci/pass` to a tarball with `upload: artifact` (a self-test input: a workflow artifact
       instead of a release asset, so a pull request job creates no tag or release), then an assert job that
       runs `gh attestation verify --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml`
-      on it and checks its SHA-256 matches. The release-asset path is proven by Task 8's real release.
+      on it and checks its SHA-256 matches. The release-asset upload is first proven by the shyden.co.uk
+      pilot's first release (repo-template builds no release asset). The self-test job needs `id-token` and
+      `attestations: write` on Dependabot's pull requests too; Task 6's permission reading confirms it, and a
+      shortfall is raised on shyden-labs/repo-template#292.
 - [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
 - [ ] **Step 3: Implement** `release.yml`, `build-release.yml` and `on-main.yml`.
 - [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: releases and attested release builds
@@ -232,14 +237,15 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `environment: release`): lists open Dependabot pull requests whose base moved and calls the "update a
   pull request branch" API with the App token. It checks out nothing.
 
-- [ ] **Step 1: Write the failing tests:** self-test asserts that `dependabot-update.yml` declares no
-      `actions/checkout` and no `pull_request_target`, and that `dependabot-automerge.yml`'s merge command
-      contains `--squash`; zizmor clean (Task 4).
-- [ ] **Step 2: Push** with stubs. Expected: FAIL by name.
-- [ ] **Step 3: Implement** both workflows and their calls.
-- [ ] **Step 4: Push.** Expected: PASS. Merge as `feat: Dependabot automation (Refs shyden-labs/repo-template#292)`. The live path (a
-      Dependabot pull request auto-merging green, and one left behind `main` brought up to date) is proven
-      after Task 8 and its run links recorded on shyden-labs/repo-template#292, with the token permissions
+- [ ] **Step 1 (red, measured on the live repository):** record an open Dependabot patch or minor pull request
+      on repo-template that stays unmerged with every check green, and one behind its base that stays
+      behind. (The design replaced tests that read workflow files with actionlint and zizmor, so the proof is
+      the behaviour itself.)
+- [ ] **Step 2: Implement** both workflows and their calls; zizmor clean (Task 4).
+- [ ] **Step 3: Push.** Expected: every check PASSES. Merge as `feat: Dependabot automation (Refs shyden-labs/repo-template#292)`.
+- [ ] **Step 4 (green, live):** after Task 8, a Dependabot patch or minor pull request auto-merges green, and
+      one left behind `main` is brought up to date and rechecked; run links recorded on
+      shyden-labs/repo-template#292, with the token permissions
       Dependabot's pull request jobs actually received (read from the run log's "GITHUB_TOKEN Permissions").
 
 ### Task 7: Heartbeats and token expiry
@@ -252,12 +258,13 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 - Produces: `heartbeat` composite action, input `ping-url` (secret), input `status` (`success` or `fail`):
   calls `<ping-url>` or `<ping-url>/fail`.
-- Produces: `token-expiry.yml` (`workflow_call`, input `warn-days` default `30`, secret `ping-url`): reads every
-  repository variable named `*_EXPIRES` (ISO date) from `vars`, fails naming each within `warn-days`, and pings
+- Produces: `token-expiry.yml` (`workflow_call`, inputs `warn-days` default `30` and `variables` (JSON; the
+  caller passes `${{ toJSON(vars) }}`, the self-test passes fixture dates), secret `ping-url`): reads every
+  variable named `*_EXPIRES` (ISO date) from `variables`, fails naming each within `warn-days`, and pings
   the heartbeat with the outcome.
 
 - [ ] **Step 1: Write the failing self-test:** `expiry-ok` (a far date) expects success; `expiry-soon` (a date
-      within 30 days, passed as an input override) expects failure naming the variable.
+      within 30 days, passed in `variables`) expects failure naming the variable.
 - [ ] **Step 2: Push** with stubs. Expected: FAIL by name.
 - [ ] **Step 3: Implement** both.
 - [ ] **Step 4: Push.** Expected: PASS. After merging, dispatch `daily.yml` once and read its check as up on
@@ -267,7 +274,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 - [ ] **Step 1 (Shyden):** fast-forward `main` to `develop`'s head (`git push origin develop:main`, measured
       first with `git merge-base --is-ancestor origin/main origin/develop`), make `main` the default branch,
-      and run `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
+      confirm CodeQL default setup and secret scanning with push protection are on, and run
+      `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
 - [ ] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
       request to `main`.
