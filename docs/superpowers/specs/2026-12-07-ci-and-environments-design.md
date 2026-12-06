@@ -122,7 +122,9 @@ Chosen: pilot then one by one.
    and a deny list carrying Shyden's licence rule (GPL, AGPL, SSPL, unknown).
 4. CodeQL code scanning; secret scanning with push protection.
 5. The title's Conventional Commits type (`fix:`, `feat:`, `!` for breaking), checked by the widely
-   used `amannn/action-semantic-pull-request`.
+   used `amannn/action-semantic-pull-request`. The ticket goes at the end as `(Refs #N)`, never right
+   after the type: GitHub closes an issue on "fix: #N" (Shyden's rule; his `no-closing-keywords` hook
+   refuses that form).
 6. End-to-end and integration tests: web apps against the ticket's own DEV; the library and the extension
    in the pull request itself (Playwright loads the built extension in Chromium).
 
@@ -269,6 +271,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
   token, also copied to Dependabot secrets.
+- Every download is cached and still takes newer versions, and a job holding a secret or write
+  permission restores nothing from a cache (Shyden's rule; a poisoned cache written by a pull request's
+  job would otherwise run beside the secret).
 - Secrets reach reusable workflows explicitly, never with `secrets: inherit` (same-organization only, and it
   exposes every secret). Third-party actions pinned to full commit SHAs; every job granted only the
   permissions it uses.
