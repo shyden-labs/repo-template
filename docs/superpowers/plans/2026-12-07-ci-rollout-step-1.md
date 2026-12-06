@@ -77,7 +77,9 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - [x] **Step 3:** Healthchecks count: up to 19 of 20 free; open-source plan gives 100 (recorded 2026-12-07).
 - [ ] **Step 4:** In Task 5, record how release-please names tags with `include-component-in-tag: false` and
       whether its manifest update after a hotfix moves the next version on, using a throwaway
-      `hotfix/v0.1.0` release before repo-template's first real release.
+      `hotfix/v0.1.0` release before repo-template's first real release; afterwards delete that release, its tag
+      and branch (`gh release delete v0.1.0 --cleanup-tag`), and reset the manifest, so the first real release
+      starts clean.
 
 ### Task 2: The repository-setup script
 
