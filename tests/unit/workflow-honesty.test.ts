@@ -18,15 +18,7 @@ const read = (f: string) => readFileSync(`${WORKFLOWS}/${f}`, 'utf8');
 
 describe('every workflow', () => {
   it('is judged', () => {
-    expect(files).toEqual([
-      'check-release-cut.yml',
-      'ci.yml',
-      'deploy-dev.yml',
-      'deploy-prod.yml',
-      'deploy-test.yml',
-      'smoke.yml',
-      'sonarcloud.yml',
-    ]);
+    expect(files).toEqual(['ci.yml', 'deploy-dev.yml', 'deploy-prod.yml', 'deploy-test.yml', 'smoke.yml', 'sonarcloud.yml']);
   });
 
   it.each(files)('%s swallows no failure and gates no step on the token', (file) => {
@@ -119,7 +111,6 @@ describe('every workflow grants permissions per job, least first', () => {
   });
 
   it.each([
-    ['check-release-cut.yml', 'judge-release-cut', ['contents: read', 'statuses: write']],
     ['ci.yml', 'build-and-test', ['contents: read']],
     ['ci.yml', 'coverage', ['contents: read']],
     ['ci.yml', 'sonarcloud', ['contents: read', 'pull-requests: read']],
@@ -141,7 +132,6 @@ describe('every workflow grants permissions per job, least first', () => {
 
   it('judges every job of every workflow', () => {
     expect(files.flatMap((file) => Object.keys(jobsOf(read(file))).map((job) => `${file} ${job}`))).toEqual([
-      'check-release-cut.yml judge-release-cut',
       'ci.yml build-and-test',
       'ci.yml coverage',
       'ci.yml sonarcloud',
