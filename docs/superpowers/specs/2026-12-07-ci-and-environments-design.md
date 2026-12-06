@@ -178,7 +178,8 @@ How the non-prod addresses work (standard DNS delegation, free):
 
 Around all environments:
 
-- GitHub environments: `dev` (any branch), `test` and `production` (release tags `v*` only). `production`
+- GitHub environments are only the three places we deploy to (Shyden, 2026-12-07: "environments should be things we deploy to ... the only environments are DEV, TEST, PROD"): `dev` (any branch), `test`
+  and `prod` (release tags `v*` only). `prod`
   has Shyden as the required reviewer and holds the only production credentials.
 - Settings differ by environment at deploy time, never baked into a build (twelve-factor config), so one
   build serves TEST and PROD.
@@ -251,14 +252,14 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 - **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the tag from
   release-please's merged release pull request is published to npm with trusted publishing (OIDC, no
   token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
-  `production` environment, and only after the gate finds every check green and the full real-device run
+  `prod` environment, and only after the gate finds every check green and the full real-device run
   with his sign-off posted on the tag's commit (his rule: no release without every device tested and
   signed off; this library drives those device runs).
 - **Browser extension (steadyhand):** DEV is the built extension attached to each pull request to load
   unpacked; TEST and PROD are Chrome Web Store channels (its test channel is decided at steadyhand's
   turn); the same attested build is promoted, through the same PROD gate as a web app (checks, the full
   device run over every desktop browser the extension supports with Shyden's sign-off, the soak). The
-  Chrome Web Store API credential sits in `test` and `production`; the store's review time counts toward
+  Chrome Web Store API credential sits in `test` and `prod`; the store's review time counts toward
   the soak.
 - **Starter (repo-template):** hosts nothing, so no DEV, TEST, soak or PROD and no device run (it has no
   product to put on a device). Pull request checks 1 to 5 above plus its self-test (it has no DEV for
@@ -272,7 +273,7 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   Firebase Cloud Messaging (the dev project for DEV and TEST, the prod project for PROD); TestFlight uses
   Apple's production push service. Two store credentials, each the narrowest the store offers: an
   upload-only one in `dev` for the internal tracks (Play Console's per-app testing-track permission; App
-  Store Connect's Developer role), and the full one only in `production`.
+  Store Connect's Developer role), and the full one only in `prod`.
 
 ### Credentials
 
@@ -280,13 +281,14 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 - Cloudflare: one narrowly scoped API token per environment and account, created by Shyden, stored only in
   that GitHub environment, PROD's released only after his approval, rotated on a schedule; switch to OIDC
   when Cloudflare ships it. The delegation (or fallback front door) is Shyden's setup; CI never holds a production-account token
-  outside `production`.
+  outside `prod`.
 - Cloudflare Access service tokens (CI's way through Access, two request headers) are long-lived and rotate
   on the same schedule.
 - In CI, the project's App is used only by release-please, and to bring Dependabot's pull requests up to date when
-  they fall behind `main` (below), each from a job that runs no pull request's code. Its key lives in a `release`
-  environment that only `main` and `hotfix/*` may use (an urgent fix's patch release runs on its
-  `hotfix/*` branch), so no pull request's job can read it. Outside CI, a session uses the App (as for all
+  they fall behind `main` (below), each from a job that runs no pull request's code. Its key is a repository secret
+  (not an environment, since nothing is deployed with it). Forks and Dependabot's pull requests never
+  receive repository secrets, so only branches the project's own sessions push could read it, and those
+  sessions already hold the same key to act as the App. Outside CI, a session uses the App (as for all
   its GitHub work) to post the device sign-off status the PROD gate reads.
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
@@ -321,7 +323,7 @@ merge themselves when every required check is green; majors get a session's revi
 - Scheduled jobs: the preview sweep, the token-expiry check, and each rebuilt job below.
 - Token expiry: reading a production token's expiry means using it, which would wait for Shyden's approval
   every day. So when he creates a token he records its expiry date as a plain (non-secret) repository variable
-  (not an environment variable, which only jobs using that environment can read, and a `production` job
+  (not an environment variable, which only jobs using that environment can read, and a `prod` job
   would wait for his approval); a daily job reads those dates and fails, which emails him through its check, a month before
   one passes (shyden.co.uk's `access-expiry` job does this today for one token).
 
@@ -351,8 +353,8 @@ machine-wide queue stays for unit-test runs.
   and seed commands (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template"). The copy is the project's own from then on: nothing in it calls
   repo-template. A template fix reaches a project when its session copies it in through an ordinary pull
   request, after that project's full checks pass.
-- repo-template releases itself with release-please (semver tags, its App key in its `release`
-  environment), under the same rulesets. Each pull request that copies the CI into a project names the template release it
+- repo-template releases itself with release-please (semver tags, its App key as a repository
+  secret), under the same rulesets. Each pull request that copies the CI into a project names the template release it
   came from. When a template release changes the CI, the repo-template session tells every project's
   session which files changed and why, so each copies the fix in at once rather than drifting.
 
@@ -405,7 +407,7 @@ them), and tests that read documentation wording.
 - Recording each Cloudflare token's and Access service token's expiry date as a repository variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
-- Storing each project's App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
+- Storing each project's App key as a repository secret for release-please and the
   job that brings Dependabot's pull requests up to date (contents and pull-request write, no bypass).
 - For playwright-devices: the trusted publisher on npmjs.com. For steadyhand, at its turn: the Chrome Web
   Store account. For ShyTalk's app, when it starts: store API access.

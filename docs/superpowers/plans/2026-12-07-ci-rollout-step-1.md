@@ -58,8 +58,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 **Files:** none (account and repository settings). repo-template already has its App; no new repository.
 
-- [ ] **Step 1 (Shyden):** in repo-template, create a `release` environment limited to `main` and `hotfix/*`,
-      holding repo-template's App key and client id.
+- [ ] **Step 1 (Shyden):** in repo-template, store the App's key and client id as repository secrets
+      `APP_PRIVATE_KEY` and `APP_CLIENT_ID` (environments are only DEV, TEST and PROD, per Shyden).
 - [ ] **Step 2 (Shyden):** install Codecov's GitHub App on repo-template; store `CODECOV_TOKEN` and
       `SONAR_TOKEN` as Dependabot secrets in repo-template.
 - [ ] **Step 3 (Shyden):** create the free Healthchecks.io account (email alerts) and apply for its
@@ -67,8 +67,9 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       check for repo-template and store its ping address as the repository secret `HEALTHCHECK_DAILY_URL`;
       record the expiry dates of `SONAR_TOKEN` and `CODECOV_TOKEN` as repository variables `SONAR_TOKEN_EXPIRES`
       and `CODECOV_TOKEN_EXPIRES`.
-- [ ] **Step 4 (verify):** `gh api repos/shyden-labs/repo-template/environments -q '.environments[].name'`
-      lists `release`.
+- [ ] **Step 4 (verify):** `gh secret list -R shyden-labs/repo-template` lists `APP_PRIVATE_KEY`,
+      `APP_CLIENT_ID` and `HEALTHCHECK_DAILY_URL`, and `gh secret list --app dependabot` lists `CODECOV_TOKEN` and
+      `SONAR_TOKEN` (names only; values are never read).
 
 ### Task 1: Measure-first trials for step 1
 
@@ -229,7 +230,7 @@ from a branch other than the default),
 **Interfaces:**
 
 - Produces: `release.yml` (`workflow_call`, inputs `release-type` default `node`, `prerelease` boolean default
-  `true`, `target-branch` (the branch pushed); secrets `app-client-id`, `app-private-key`; `environment: release`): mints the App token
+  `true`, `target-branch` (the branch pushed); secrets `app-client-id`, `app-private-key`; no environment, as it deploys nothing): mints the App token
   (`actions/create-github-app-token`), runs `googleapis/release-please-action` with
   `include-component-in-tag: false`, and outputs `release_created`, `tag_name`.
 - Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
@@ -264,8 +265,7 @@ from a branch other than the default),
 - Produces: `dependabot-automerge.yml` (`workflow_call`, runs only when `github.actor == 'dependabot[bot]'`,
   permissions `contents: write`, `pull-requests: write`): `dependabot/fetch-metadata`, then
   `gh pr merge --auto --squash` for `version-update:semver-patch` and `semver-minor`.
-- Produces: `dependabot-update.yml` (`workflow_call`, secrets `app-client-id`, `app-private-key`,
-  `environment: release`): lists open Dependabot pull requests whose base moved and calls the "update a
+- Produces: `dependabot-update.yml` (`workflow_call`, secrets `app-client-id`, `app-private-key`): lists open Dependabot pull requests whose base moved and calls the "update a
   pull request branch" API with the App token. It checks out nothing.
 
 - [ ] **Step 1 (red, measured on the live repository):** record an open Dependabot patch or minor pull request
