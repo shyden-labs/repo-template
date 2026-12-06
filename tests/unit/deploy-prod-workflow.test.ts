@@ -126,8 +126,11 @@ describe('deploy-prod.yml', () => {
         '          permission-issues: write',
       ),
     );
+    // Shyden 2026-12-06 (shyden-labs/repo-template#244): one approval per PROD deploy, done the safest way. The
+    // checkout keeps no credential, and the App's token is made only after the smoke, so no downloaded code ever
+    // runs while it exists.
     expect(jobs()['deploy-prod']).toContain(
-      lines('          token: ${{ steps.app.outputs.token || github.token }}', '          fetch-depth: 0'),
+      lines('          token: ${{ github.token }}', '          persist-credentials: false', '          fetch-depth: 0'),
     );
   });
 
@@ -137,7 +140,7 @@ describe('deploy-prod.yml', () => {
       lines(
         '      - name: Build the change logs since the live release',
         '        env:',
-        '          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}',
+        '          GH_TOKEN: ${{ github.token }}',
         '          TAG: ${{ steps.tag.outputs.tag }}',
         '        run: node scripts/changelog.ts live "$TAG" live-notes.md',
       ),
@@ -164,10 +167,60 @@ describe('deploy-prod.yml', () => {
         '          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}',
         `          REHEARSAL: ${REHEARSAL}`,
         '          TAG: ${{ steps.tag.outputs.tag }}',
-        '        run: node scripts/promote.ts "$TAG" live-notes.md',
+        '        run: |',
+        '          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"',
+        '          node scripts/promote.ts "$TAG" live-notes.md',
       ),
     );
     expect(stepsOf(job).at(-1)?.trimEnd()).toBe(stepNamed('deploy-prod', 'Move main and mark the release latest'));
+  });
+});
+
+// shyden-labs/repo-template#244 AC2: the smoke after the PROD deploy runs inside the deploy job,
+// after the deploy and before main moves, so a failed smoke fails the run and main stays where
+// it was; a second job in production would ask for approval again.
+describe('the smoke after the production deploy', () => {
+  const REHEARSING = "(github.event_name == 'pull_request' || inputs.rehearsal)";
+
+  it('runs between the deploy and moving main', () => {
+    const names = stepsOf(jobs()['deploy-prod'] ?? '')
+      .map((step) => /name: (.*)\n/.exec(step)?.[1])
+      .filter((name) => name !== undefined);
+    expect(names.slice(names.indexOf('Deploy to production'))).toEqual(
+      lines(
+        'Deploy to production',
+        'Serve the rehearsal site',
+        'Check production is healthy',
+        "Act as the project's App",
+        'Move main and mark the release latest',
+      ).split('\n'),
+    );
+    expect(stepNamed('deploy-prod', 'Deploy to production')).toContain('        id: deploy\n');
+  });
+
+  it('checks the address the deploy wrote, or the rehearsal site when rehearsing', () => {
+    expect(stepNamed('deploy-prod', 'Check production is healthy')).toBe(
+      lines(
+        '      - name: Check production is healthy',
+        '        timeout-minutes: 15',
+        '        env:',
+        '          NODE_VERSION: ${{ steps.node.outputs.version }}',
+        `          SMOKE_ADDRESS: \${{ ${REHEARSING} && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}`,
+        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}`,
+        '        run: |',
+        '          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \\',
+        "            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'",
+      ),
+    );
+    expect(stepNamed('deploy-prod', 'Serve the rehearsal site')).toContain(lines(`        if: \${{ ${REHEARSING} }}`));
+  });
+
+  // Shyden 2026-12-06: one approval, the safest way. The packages the smoke downloads run only in a throwaway
+  // container that reads the checkout and cannot change it, so nothing they leave behind outlives the step.
+  it('runs every downloaded package in a throwaway container, never on the runner', () => {
+    const names = stepsOf(jobs()['deploy-prod'] ?? '').map((step) => /name: (.*)\n/.exec(step)?.[1]);
+    expect(names).not.toContain('Install');
+    expect(names).not.toContain('Install the browser');
   });
 });
 
@@ -189,5 +242,17 @@ describe('the docs', () => {
     expect(readme).toContain(
       "In the `production` environment, make ShydenMcM the only required reviewer, let only `main` deploy to it, and set the App's client id as the variable `APP_CLIENT_ID` and its private key as the secret `APP_PRIVATE_KEY`. List every check a release needs in `release-checks.json`, adding your end-to-end (`e2e-test`) and device (`devices`) checks.",
     );
+  });
+});
+
+// shyden-labs/repo-template#244: the README says where the smoke runs after TEST and PROD deploys.
+describe('the docs on the smoke', () => {
+  const readme = readFileSync('README.md', 'utf8').replaceAll(/\s+/g, ' ');
+
+  it('README says the TEST and PROD deploys run the smoke, and where', () => {
+    expect(readme).toContain(
+      '`deploy-test.yml` calls the same workflow as its job `smoke-test`, with no pass, and makes the pre-release only when it passes. `deploy-prod.yml` runs the same checks as steps of its deploy job, after the deploy and before `main` moves, so a failed smoke leaves `main` where it was and asks for no second approval. Its packages run in a throwaway container that cannot change the checkout, and the App token that moves `main` is made only after the smoke passes.',
+    );
+    expect(readme).not.toContain('TEST and production deploys will call the same workflow');
   });
 });
