@@ -90,6 +90,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 - Create: `scripts/repo-setup.ts`, `tests/unit/repo-setup.test.ts`.
 - Delete: `scripts/branch-rules-setup.ts` and its tests (replaced).
+- Modify: README's script table and setup step, which name `branch-rules-setup.ts`, to name `repo-setup.ts`.
 
 **Interfaces:**
 
