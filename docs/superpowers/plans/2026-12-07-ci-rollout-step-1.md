@@ -17,7 +17,7 @@ previews, TEST, PROD) are not in this step: they need a real hosted product and 
 pilot's own plan.
 
 **Tech Stack:** GitHub Actions (reusable workflows), Node 26 / TypeScript / Vitest (setup script and fixtures),
-actionlint, zizmor, `actions/dependency-review-action`, `amannn/action-semantic-pull-request`,
+`@actions/languageservice` (run by our `scripts/workflow-lint` script, bundled with esbuild), shellcheck, zizmor, `actions/dependency-review-action`, `amannn/action-semantic-pull-request`,
 `dependabot/fetch-metadata`, Codecov (`codecov/codecov-action`, OIDC), SonarCloud
 (`SonarSource/sonarqube-scan-action`), `actions/attest`, `actions/create-github-app-token`, husky and
 lint-staged.
@@ -29,7 +29,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 - Every service free; every repository public.
 - Third-party actions pinned to full commit SHAs with a `# vX.Y.Z` comment. Entry workflows call
-  reusable workflows by local path (`./.github/workflows/<name>.yml`); no workflow calls another repository's.
+  reusable workflows by self-repository path (`$/.github/workflows/<name>.yml`, GitHub's recommended form; never `./`); no workflow calls another repository's.
 - Every `actions/checkout` sets `persist-credentials: false` (zizmor's `artipacked` audit).
 - Every job declares only the permissions it uses; a job holding a secret or write permission restores no
   cache; secrets passed explicitly, never `secrets: inherit`.
@@ -130,7 +130,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `release-checks.json`, `tests/fixtures/smoke-site/`, and these unit tests: every test of a deleted script (`changelog`,
   `develop-history`, `npm-audit`, `pre-push`, `prod-gate`, `promote`, `smoke*`, `sonar-verdict`,
   `dev-pass-*`), the tests that read workflow files (`ci-download-cache`, `deploy-*`, `install-script-approvals`,
-  `no-push-workflows`, `supply-chain`, `workflow-honesty` with its helper; actionlint and zizmor replace them),
+  `no-push-workflows`, `supply-chain`, `workflow-honesty` with its helper; the workflow checks of Task 4 replace them),
   those that pin documentation wording (`readme-setup`, `release-cut-removed`, `release-process-doc`,
   `static-checks`), and `licences` with its helper (dependency review replaces it). Kept: `npm-ci` (with `scripts/npm-ci.ts`: it fails an install on any npm warning, Shyden's warnings rule,
   and npm has no such option, so no standard tool replaces it; projects copy it with the CI), `board-*`, `cli`,
@@ -164,7 +164,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   per Shyden),
   `pr-title` (`amannn/action-semantic-pull-request` with `subjectPattern` refusing a subject that starts with
   `#` and digits; the action reads the real pull request, so it takes no title input).
-- Produces (harness): in `self-test.yml`, for each scenario a caller job using `./.github/workflows/checks.yml`
+- Produces (harness): in `self-test.yml`, for each scenario a caller job using `$/.github/workflows/checks.yml`
   with `working-directory: tests/fixtures/ci/<scenario>` and an `assert-<scenario>` job with `if: always()`
   that fails unless `needs.<caller>.result == '<expected>'` (`success` for `pass`, `failure` for each
   `fail-*`). Each `fail-*` fixture is the `pass` fixture with exactly one thing broken, and `pass` must
@@ -198,17 +198,32 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 ### Task 4: Workflow linting
 
-**Files:** Create `.github/workflows/workflow-lint.yml` (reusable); call it from `pull-request.yml`; extend
-`self-test.yml`.
+**Files:** Create `scripts/workflow-lint/` (the runner script and its unit tests), `.github/workflows/workflow-lint.yml`
+(reusable); call it from `pull-request.yml`; extend `self-test.yml`.
 
 **Interfaces:**
 
-- Produces: `workflow-lint.yml` (`workflow_call`, input `path` default `.github/workflows`): runs actionlint and
-  zizmor (`zizmorcore/zizmor-action`) over that path.
+- Produces: the runner script, run as `node scripts/workflow-lint/dist/lint.cjs <files>` after an esbuild bundle
+  (the library imports JSON without import attributes, which Node 26 refuses unbundled; measured 2026-12-07). For
+  each workflow and action file it calls `validate` from `@actions/languageservice` with a `fileProvider` reading
+  the repository (resolves `$/` and `./` reusable workflows) and an `actionsMetadataProvider` reading a remote
+  action's `action.yml`, failing on every diagnostic, warnings included; then it sends each bash or sh `run:`
+  script, with every `${{ }}` replaced by a placeholder, to shellcheck, reporting file, job, step and the line in
+  the file. Exit 1 on any finding, naming each.
+- Produces: `workflow-lint.yml` (`workflow_call`, input `path` default `.github/workflows`): installs shellcheck
+  from its release archive at a pinned version with its SHA-256 checked (the runner image ships 0.9.0), runs the
+  script, and runs zizmor (`zizmorcore/zizmor-action`) over that path.
+- Known gap (measured): GitHub's checker does not flag `matrix.*` in a job with no matrix. Not measured: runner
+  labels and path globs.
 
+- [ ] **Step 0 (unit, red first):** unit tests for the runner script, shellcheck's process and the network
+      stood in by mocks (no unit test starts a process or connects out): an unknown key, an unknown context, a
+      bad cron, an unknown `needs:` job, an undeclared input to a `$/` reusable workflow, an unknown input to a
+      remote action, a shellcheck finding mapped to its line in the file, a clean workflow giving exit 0. Watch
+      each fail, then write the script.
 - [ ] **Step 1: Write the failing self-test:** scenarios `lint-pass` and `lint-fail` (a fixture workflow under
       `tests/fixtures/ci/workflows-bad/` with an unpinned action and an injectable
-      `${{ github.event.pull_request.title }}` in `run:`), asserted as in Task 3.
+      `${{ github.event.pull_request.title }}` in `run:`, an unknown context and an unquoted `$VAR` in a `run:`), asserted as in Task 3.
 - [ ] **Step 2: Push** with a stub. Expected: the asserts FAIL by name.
 - [ ] **Step 3: Implement** `workflow-lint.yml` and call it from `pull-request.yml`.
 - [ ] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean. Merge as
@@ -255,7 +270,7 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
   `gh pr merge --auto --squash` for `version-update:semver-patch` and `semver-minor`.
 - [ ] **Step 1 (red, measured on the live repository):** record an open Dependabot patch or minor pull request
       on repo-template that stays unmerged with every check green, and one behind its base that stays
-      behind. (The design replaced tests that read workflow files with actionlint and zizmor, so the proof is
+      behind. (The design replaced tests that read workflow files with the workflow checks of Task 4, so the proof is
       the behaviour itself.)
 - [ ] **Step 2: Implement** the workflow and its call; zizmor clean (Task 4).
 - [ ] **Step 3: Push.** Expected: every check PASSES. Merge as `feat: Dependabot automation (Refs shyden-labs/repo-template#292)`.

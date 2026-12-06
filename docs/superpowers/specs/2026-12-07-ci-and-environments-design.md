@@ -328,10 +328,15 @@ merge themselves when every required check is green; majors get a session's revi
 
 ### Checking the CI itself
 
-The template's workflows and each project's copy are checked on each pull request by actionlint (correctness,
-expressions, shell) and zizmor (security: injection, permissions, unpinned actions, risky triggers),
-the two complementary open-source linters (used together in WordPress's standards; zizmor is on the
-Thoughtworks Radar). They replace our own tests that read workflow files. Every required check runs on every pull
+The template's workflows and each project's copy are checked on each pull request by three tools.
+GitHub's own workflow checker, `@actions/languageservice` (MIT; the engine of GitHub's VS Code extension),
+checks correctness: keys, `${{ }}` expressions and contexts, `needs:`, cron, and the inputs passed to actions
+and reusable workflows. shellcheck (GPL-3.0, only run, never shipped) checks every bash or sh `run:` script.
+zizmor checks security: injection, permissions, unpinned actions, risky triggers. GitHub's checker is a library
+with no command line, so a small script of ours runs it and feeds the scripts to shellcheck. No industry
+standard set exists; actionlint was dropped on 2026-12-07 (no upstream commit since 2026-04-19, and it rejects
+the `$/` form). Workflows call actions and reusable workflows in their own repository with `$/`, GitHub's
+recommended form (changelog, 2026-07-30). They replace our own tests that read workflow files. Every required check runs on every pull
 request, documentation-only changes included, so a required check never sits skipped or pending. The
 only conditional job is Dependabot's auto-merge, which runs for Dependabot alone and is not required.
 
@@ -434,7 +439,7 @@ The design replaces parts of Shyden's global rules (`~/.claude/CLAUDE.md`), rewr
 his approval: the release-process rule itself (rewritten on 2026-12-06 and now
 redone by this design), the DEV pass rule (shyden-labs/repo-template#207's pattern; Cloudflare Access
 replaces it), the docs-only CI fast path (every job now runs on every pull request), the per-repository
-supply-chain test (actionlint and zizmor replace it), Dependabot's `target-branch: develop`, the pre-push
+supply-chain test (the workflow checks above replace it), Dependabot's `target-branch: develop`, the pre-push
 checks (now a pre-commit format and lint), the daily outcome check opening an issue (now Healthchecks.io
 email), and every wording that still names `develop`.
 
