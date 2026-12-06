@@ -122,7 +122,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           if [ "$PULL_REQUEST" = true ]; then
-            git tag -f v0.0.1 origin/develop~1
+            git tag -f v0.0.1 origin/develop
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
