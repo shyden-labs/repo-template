@@ -94,14 +94,15 @@ async function embedPass(request: Request, env: DoorEnv, signin: (request: Reque
   if (answer.status >= 300 && answer.status < 400) return reply(502);
   if (answer.status !== 200) return reply(answer.status);
   const body = await answer.text();
-  if (!isJson(body)) return reply(502);
+  if (!holdsPass(body)) return reply(502);
   return new Response(body, { status: 200, headers: { 'cache-control': 'no-store', 'content-type': 'application/json' } });
 }
 
-function isJson(text: string): boolean {
+/** True only for the sign-in's own answer, `{"pass": "<string>"}` (issue shyden-labs/repo-template#241). */
+function holdsPass(text: string): boolean {
   try {
-    JSON.parse(text);
-    return true;
+    const answer: unknown = JSON.parse(text);
+    return typeof answer === 'object' && answer !== null && 'pass' in answer && typeof answer.pass === 'string';
   } catch {
     return false;
   }

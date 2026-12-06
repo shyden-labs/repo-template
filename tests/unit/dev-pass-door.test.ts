@@ -400,6 +400,20 @@ describe('getting an embed pass for page code', () => {
     expect(await response.text()).toBe('');
   });
 
+  // Issue shyden-labs/repo-template#241: the sign-in always answers {"pass": "..."}; any other JSON is not an embed
+  // pass, so page code is never handed it. Cases found by shyden.co.uk's copy (shyden-labs/shyden.co.uk#1373).
+  it.each([
+    ['an error object', '{"error":"expired"}'],
+    ['a pass that is not a string', '{"pass":42}'],
+    ['an array', '[]'],
+    ['null', 'null'],
+  ])('answers 502 with no body when the sign-in answers 200 with %s', async (_case, body) => {
+    signin.mockResolvedValue(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }));
+    const response = await ask();
+    expect(response.status).toBe(502);
+    expect(await response.text()).toBe('');
+  });
+
   it('is not found on a door with no sign-in to ask, and is never forwarded', async () => {
     const response = await door(
       new Request(url(`/__devpass/embed?for=${API_HOST}`), {
