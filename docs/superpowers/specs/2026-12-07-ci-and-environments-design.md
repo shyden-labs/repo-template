@@ -231,14 +231,18 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 
 ### The other kinds
 
-- **Library (playwright-devices):** no DEV, TEST, candidate or soak. Pull request checks as above; the tag
-  from release-please's merged release pull request is published to npm with trusted publishing (OIDC, no
+- **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the tag from
+  release-please's merged release pull request is published to npm with trusted publishing (OIDC, no
   token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
-  `production` environment.
+  `production` environment, and only after the gate finds every check green and the full real-device run
+  with his sign-off posted on the tag's commit (his rule: no release without every device tested and
+  signed off; this library drives those device runs).
 - **Browser extension (steadyhand):** DEV is the built extension attached to each pull request to load
   unpacked; TEST and PROD are Chrome Web Store channels (its test channel is decided at steadyhand's
-  turn); the same attested build is promoted. The Chrome Web Store API credential sits in `test` and
-  `production`; the store's review time counts toward the soak.
+  turn); the same attested build is promoted, through the same PROD gate as a web app (checks, the full
+  device run over every desktop browser the extension supports with Shyden's sign-off, the soak). The
+  Chrome Web Store API credential sits in `test` and `production`; the store's review time counts toward
+  the soak.
 - **Mobile (ShyTalk's native app, when its work starts):** built in GitHub Actions on free runners for
   public repositories; DEV builds to Play internal testing and TestFlight internal; TEST is the store beta
   track with a build pointing at ShyTalk's TEST backend (Shyden's choice: there is no standard for a
