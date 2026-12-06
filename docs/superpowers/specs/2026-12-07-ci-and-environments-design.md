@@ -260,7 +260,8 @@ Dependabot: grouped weekly updates against `main`, security updates as published
 merge themselves when every required check is green; majors get a session's review.
 
 - Switching auto-merge on follows GitHub's documented pattern ("Automate Dependabot with Actions"):
-  `dependabot/fetch-metadata` reads the update type, then `gh pr merge --auto` with the job's own token
+  `dependabot/fetch-metadata` reads the update type, then `gh pr merge --auto --squash` (squash, as the ruleset allows only squash; GitHub's example uses
+  `--merge`) with the job's own token
   (contents and pull-request write). It runs none of the pull request's code.
 - Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`. So on each
   push to `main`, a job holding the App token brings any Dependabot pull request that is behind up to date
@@ -299,7 +300,9 @@ machine-wide queue stays for unit-test runs.
   semver tags, in the kinds above. Its required checks are those that apply to it (actionlint, zizmor,
   dependency review, CodeQL, the title's type) plus a self-test: a caller workflow in the same repository
   runs the reusable workflows against a fixture site it serves locally, on every pull request.
-- Each project keeps only small caller workflows plus its own build, deploy and seed commands. Dependabot
+- Each project keeps only small caller workflows plus its own build, deploy and seed commands. Callers
+  reference the shared workflows by full commit SHA with a version comment, like any action (zizmor flags
+  unpinned references), and Dependabot updates both. Dependabot
   moves each project to new versions of `shyden-labs/ci`, so a new version reaches a project only through
   that project's own pull request, after its full checks pass: a broken version stops there.
 - `shyden-labs/ci` releases itself with release-please (semver tags, its own App key in its own `release`
