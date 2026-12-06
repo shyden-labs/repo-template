@@ -112,7 +112,7 @@ Chosen: pilot then one by one.
   second ruleset on `hotfix/*` has the same rules except deletion, since a hotfix branch is deleted once its
   fix is released.
 - Each required check is pinned to the app that posts it: GitHub Actions (integration id 15368) for our
-  jobs, Codecov's app for its patch status, SonarCloud's app for its gate; CodeQL is required through the
+  jobs, Codecov's app for its patch status, SonarCloud's app for its gate; CodeQL is required through each
   ruleset's code-scanning rule. A check posted by any other app does not count.
 - Every merge to `main` is green (the squashed commit passes every check on a clean install). Commits on a
   ticket branch may be red (tests written first).
@@ -258,7 +258,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   Chrome Web Store API credential sits in `test` and `production`; the store's review time counts toward
   the soak.
 - **Starter (repo-template):** hosts nothing, so no DEV, TEST, soak or PROD and no device run (it has no
-  product to put on a device). Pull request checks as above plus its self-test; release-please's merged
+  product to put on a device). Pull request checks 1 to 5 above plus its self-test (it has no DEV for
+  end-to-end tests); release-please's merged
   release pull request makes a normal (not pre-) release, which is what projects copy the CI from.
 - **Mobile (ShyTalk's native app, when its work starts):** built in GitHub Actions on free runners for
   public repositories; DEV builds to Play internal testing and TestFlight internal; TEST is the store beta
