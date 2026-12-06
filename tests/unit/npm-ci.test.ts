@@ -1,30 +1,49 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { readdirSync, readFileSync } from 'node:fs';
 import { main, warnings } from '../../scripts/npm-ci.ts';
 import { withoutYamlComments } from './source-text.ts';
 
 // npm is stood in: a unit test starts no process.
-vi.mock('node:child_process', () => ({ spawnSync: vi.fn() }));
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../../scripts/tools.ts', () => ({ toolPath: (name: string) => `/fixed/${name}` }));
-const spawn = vi.mocked(spawnSync);
+const started = vi.mocked(spawn);
 
 /**
  * Every dependency install in CI fails on any warning npm prints (issue shyden-labs/repo-template#140;
  * global rule: warnings are build failures). `scripts/npm-ci.ts` runs `npm ci`,
- * passes its output through, and fails naming each warning line, or naming
- * npm's exit when the install itself failed.
+ * streams its output to the log as it arrives (issue shyden-labs/repo-template#276: a stall names
+ * its last download), and fails naming each warning line, or naming npm's exit when the install
+ * itself failed.
  */
 
-const result = (over: Partial<SpawnSyncReturns<string>>): SpawnSyncReturns<string> => ({
-  pid: 1,
-  output: [],
-  stdout: '',
-  stderr: '',
-  status: 0,
-  signal: null,
-  ...over,
-});
+/** A stand-in npm: two output streams and the events a child process sends. */
+class FakeNpm extends EventEmitter {
+  readonly stdout = new PassThrough();
+  readonly stderr = new PassThrough();
+}
+
+/** Starts main with a fake npm; `act` drives it, and the result is main's settled promise. */
+async function run(act: (npm: FakeNpm) => void): Promise<number> {
+  const npm = new FakeNpm();
+  started.mockReturnValue(npm as never);
+  const done = main();
+  act(npm);
+  return done;
+}
+
+/** npm writes each chunk, then exits. */
+const finish =
+  (chunks: { out?: string[]; err?: string[] }, code: number | null = 0, signal: string | null = null) =>
+  (npm: FakeNpm) => {
+    for (const chunk of chunks.out ?? []) npm.stdout.write(chunk);
+    for (const chunk of chunks.err ?? []) npm.stderr.write(chunk);
+    npm.stdout.end();
+    npm.stderr.end();
+    setImmediate(() => npm.emit('close', code, signal));
+  };
 
 describe('warnings', () => {
   it.each([
@@ -50,7 +69,7 @@ describe('main', () => {
   const err = vi.spyOn(process.stderr, 'write');
 
   beforeEach(() => {
-    spawn.mockReset();
+    started.mockReset();
     out.mockReset().mockReturnValue(true);
     err.mockReset().mockReturnValue(true);
   });
@@ -60,37 +79,55 @@ describe('main', () => {
     err.mockRestore();
   });
 
-  it('runs npm ci with its output captured, and passes a clean install', () => {
-    spawn.mockReturnValue(result({ stdout: 'added 212 packages\n' }));
-    expect(main()).toBe(0);
-    expect(spawn).toHaveBeenCalledWith('/fixed/npm', ['ci'], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'] });
-    expect(out).toHaveBeenCalledWith('added 212 packages\n');
+  it('runs npm ci logging each finished download, and passes a clean install', async () => {
+    await expect(run(finish({ out: ['added 212 packages\n'] }))).resolves.toBe(0);
+    expect(started).toHaveBeenCalledWith('/fixed/npm', ['ci', '--loglevel', 'http'], { stdio: ['inherit', 'pipe', 'pipe'] });
   });
 
-  it('fails a warning on stderr, naming each line', () => {
-    spawn.mockReturnValue(result({ stderr: 'npm warn deprecated a@1: gone\nnpm WARN b\n' }));
-    expect(() => main()).toThrow('npm ci printed 2 warning(s):\nnpm warn deprecated a@1: gone\nnpm WARN b');
-    expect(err).toHaveBeenCalledWith('npm warn deprecated a@1: gone\nnpm WARN b\n');
+  it('passes each chunk to the log the moment it arrives, before npm exits', async () => {
+    const npm = new FakeNpm();
+    started.mockReturnValue(npm as never);
+    const done = main();
+    npm.stderr.write('npm http fetch GET 200 https://registry.npmjs.org/a 12ms\n');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(err).toHaveBeenCalledWith('npm http fetch GET 200 https://registry.npmjs.org/a 12ms\n');
+    npm.stdout.write('added 1 package\n');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(out).toHaveBeenCalledWith('added 1 package\n');
+    finish({})(npm);
+    await expect(done).resolves.toBe(0);
   });
 
-  it('fails a warning on stdout', () => {
-    spawn.mockReturnValue(result({ stdout: 'npm warn x\n' }));
-    expect(() => main()).toThrow('npm ci printed 1 warning(s):\nnpm warn x');
+  it('does not count npm http lines as warnings', async () => {
+    await expect(run(finish({ err: ['npm http cache a@https://registry.npmjs.org/a 0ms (cache hit)\n'] }))).resolves.toBe(0);
   });
 
-  it('fails closed on a failing install, naming the exit', () => {
-    spawn.mockReturnValue(result({ status: 1, stderr: 'npm error code EUSAGE\n' }));
-    expect(() => main()).toThrow('npm ci exited 1');
+  it('fails a warning on stderr, naming each line', async () => {
+    await expect(run(finish({ err: ['npm warn deprecated a@1: gone\nnpm WARN b\n'] }))).rejects.toThrow(
+      'npm ci printed 2 warning(s):\nnpm warn deprecated a@1: gone\nnpm WARN b',
+    );
   });
 
-  it('fails closed when npm is killed', () => {
-    spawn.mockReturnValue(result({ status: null, signal: 'SIGKILL' }));
-    expect(() => main()).toThrow('npm ci exited on SIGKILL');
+  it('fails a warning on stdout', async () => {
+    await expect(run(finish({ out: ['npm warn x\n'] }))).rejects.toThrow('npm ci printed 1 warning(s):\nnpm warn x');
   });
 
-  it('fails closed when npm cannot start', () => {
-    spawn.mockReturnValue(result({ status: null, error: new Error('spawn npm ENOENT') }));
-    expect(() => main()).toThrow('npm ci did not run: spawn npm ENOENT');
+  it('finds a warning split across two chunks', async () => {
+    await expect(run(finish({ err: ['npm wa', 'rn deprecated c@2: gone\n'] }))).rejects.toThrow(
+      'npm ci printed 1 warning(s):\nnpm warn deprecated c@2: gone',
+    );
+  });
+
+  it('fails closed on a failing install, naming the exit', async () => {
+    await expect(run(finish({ err: ['npm error code EUSAGE\n'] }, 1))).rejects.toThrow('npm ci exited 1');
+  });
+
+  it('fails closed when npm is killed', async () => {
+    await expect(run(finish({}, null, 'SIGKILL'))).rejects.toThrow('npm ci exited on SIGKILL');
+  });
+
+  it('fails closed when npm cannot start', async () => {
+    await expect(run((npm) => npm.emit('error', new Error('spawn npm ENOENT')))).rejects.toThrow('npm ci did not run: spawn npm ENOENT');
   });
 });
 
