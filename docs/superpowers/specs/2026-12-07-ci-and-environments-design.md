@@ -250,6 +250,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   device run over every desktop browser the extension supports with Shyden's sign-off, the soak). The
   Chrome Web Store API credential sits in `test` and `production`; the store's review time counts toward
   the soak.
+- **Starter (repo-template):** hosts nothing, so no DEV, TEST, soak or PROD and no device run (it has no
+  product to put on a device). Pull request checks as above plus its self-test; release-please's merged
+  release pull request makes a normal (not pre-) release, which is what projects copy the CI from.
 - **Mobile (ShyTalk's native app, when its work starts):** built in GitHub Actions on free runners for
   public repositories; DEV builds to Play internal testing and TestFlight internal; TEST is the store beta
   track with a build pointing at ShyTalk's TEST backend (Shyden's choice: there is no standard for a
@@ -269,10 +272,11 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   outside `production`.
 - Cloudflare Access service tokens (CI's way through Access, two request headers) are long-lived and rotate
   on the same schedule.
-- The project's App is used only by release-please, and to bring Dependabot's pull requests up to date when
+- In CI, the project's App is used only by release-please, and to bring Dependabot's pull requests up to date when
   they fall behind `main` (below), each from a job that runs no pull request's code. Its key lives in a `release`
   environment that only `main` and `hotfix/*` may use (an urgent fix's patch release runs on its
-  `hotfix/*` branch), so no pull request's job can read it.
+  `hotfix/*` branch), so no pull request's job can read it. Outside CI, a session uses the App (as for all
+  its GitHub work) to post the device sign-off status the PROD gate reads.
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
   token, also copied to Dependabot secrets.
