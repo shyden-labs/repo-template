@@ -203,7 +203,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
    check results at most 90 days (GitHub's retention, extended to checks and runs from 2026-10-01), and a
    rollback may need an older build.
 4. TEST: the attestation is verified; a Time Travel bookmark is saved and TEST's data migrated; then the
-   build is deployed and the smoke run.
+   build is deployed, the smoke run, and then the full end-to-end and integration suites run against TEST
+   (TEST is where those are performed, per Shyden's flow).
 5. Before PROD, all of: every automated check on the candidate green (end-to-end, integration, smoke); the
    full real-device run over every device with Shyden's sign-off, posted by the session through the
    project's App as a status on the tag's commit (the gate accepts it only from that App); at least 24 hours since the candidate's TEST deployment succeeded (read from GitHub's
@@ -222,7 +223,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 8. Urgent fix while `main` holds unreleased work: the fix merges to `main` first, is cherry-picked to a
    short-lived `hotfix/vX.Y.Z` branch from the live tag, where release-please makes the patch release
    through the same path; the branch is deleted after (trunkbaseddevelopment.com, "branch for release").
-   The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
+   Once released, a pull request to `main` records the hotfix version in release-please's manifest
+   (`.release-please-manifest.json`) and changelog, so `main`'s next version moves past it and never
+   collides with the hotfix's tag. The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
    24-hour soak starts again (expand-and-contract keeps the older hotfix code working on TEST's newer
    schema meanwhile).
 
