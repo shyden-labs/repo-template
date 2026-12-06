@@ -58,9 +58,11 @@ describe('desiredRuleset', () => {
   });
 
   it('requires exactly the named checks on develop, in order', () => {
+    // shyden-labs/repo-template#282 (found by shytalk-23): each check counts only when GitHub Actions
+    // (app 15368, measured on shyden-labs/repo-template#281's head) posts it, never a status another app names the same.
     expect(checksRule(desiredRuleset('develop', CHECKS, APP))?.required_status_checks).toEqual([
-      { context: 'unit' },
-      { context: 'PR Gate' },
+      { context: 'unit', integration_id: 15368 },
+      { context: 'PR Gate', integration_id: 15368 },
     ]);
   });
 
@@ -73,8 +75,8 @@ describe('desiredRuleset', () => {
   // shyden-labs/repo-template#232: the release cut is gone; main moves by the App's fast-forward.
   it('requires exactly the named checks on main, in order', () => {
     expect(checksRule(desiredRuleset('main-merges', CHECKS, APP))?.required_status_checks).toEqual([
-      { context: 'unit' },
-      { context: 'PR Gate' },
+      { context: 'unit', integration_id: 15368 },
+      { context: 'PR Gate', integration_id: 15368 },
     ]);
   });
 
@@ -303,10 +305,25 @@ describe('auditBranchRules', () => {
     type: 'required_status_checks',
     parameters: {
       strict_required_status_checks_policy: strict,
-      required_status_checks: contexts.map((context) => ({ context })),
+      required_status_checks: contexts.map((context) => ({ context, integration_id: 15368 })),
       ...(unenforcedOnCreate === 'omitted' ? {} : { do_not_enforce_on_create: unenforcedOnCreate }),
     },
   });
+  it.each([
+    ['develop' as const, undefined, 'develop: build-and-test counts when any app posts it, not GitHub Actions (15368) alone'],
+    ['main' as const, 99, 'main: build-and-test counts when app 99 posts it, not GitHub Actions (15368) alone'],
+  ])('names a %s check that another app could satisfy', (branch, app, problem) => {
+    const loose: Rule = {
+      type: 'required_status_checks',
+      parameters: {
+        strict_required_status_checks_policy: branch === 'develop',
+        required_status_checks: [{ context: 'build-and-test', ...(app === undefined ? {} : { integration_id: app }) }],
+        do_not_enforce_on_create: branch === 'main',
+      },
+    };
+    expect(auditBranchRules(branch, [good[0], branch === 'main' ? mainPullRequests : good[1], loose])).toEqual([problem]);
+  });
+
   const MAIN_ENFORCED_ON_CREATE = 'main: a required-checks rule is enforced when main is created, so a new main can never be made';
 
   it.each([false, 'omitted' as const])(
@@ -435,7 +452,7 @@ describe('main', () => {
       type: 'required_status_checks',
       parameters: {
         strict_required_status_checks_policy: false,
-        required_status_checks: [{ context: 'build-and-test' }],
+        required_status_checks: [{ context: 'build-and-test', integration_id: 15368 }],
         do_not_enforce_on_create: true,
       },
     },
