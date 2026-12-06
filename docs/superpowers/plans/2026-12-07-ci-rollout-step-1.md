@@ -243,7 +243,7 @@ from a branch other than the default),
 
 **Files:** Create `.github/workflows/dependabot-automerge.yml` and `.github/workflows/dependabot-update.yml`
 (reusable); call `dependabot-automerge.yml` from `pull-request.yml` and `dependabot-update.yml` from
-`on-push.yml`; modify `.github/dependabot.yml` (drop `target-branch`).
+`on-push.yml` (on pushes to `main` only; a hotfix push moves nothing Dependabot's pull requests are based on); modify `.github/dependabot.yml` (drop `target-branch`).
 
 **Interfaces:**
 
