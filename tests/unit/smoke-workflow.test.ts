@@ -68,6 +68,7 @@ describe('smoke.yml', () => {
       '- uses: actions/setup-node@<sha>',
       '- name: Mint the DEV pass',
       '- name: Install',
+      '- name: Read whether a check needs the browser',
       '- name: Install the browser',
       '- name: Serve the rehearsal site',
       '- name: Check the deployed environment is healthy',
@@ -102,6 +103,18 @@ describe('smoke.yml', () => {
     );
   });
 
+  it('reads the same checks file the smoke runs, through its own parser, before installing the browser', () => {
+    expect(stepNamed('Read whether a check needs the browser')).toBe(
+      [
+        '      - name: Read whether a check needs the browser',
+        '        id: browser',
+        '        env:',
+        '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || smoke-checks.json }}',
+        '        run: node scripts/smoke-needs-browser.ts',
+      ].join('\n'),
+    );
+  });
+
   it('downloads Node, the packages and the browser fresh, each under its own time limit', () => {
     expect(steps().filter((step) => step.includes('timeout-minutes: 5') || step.includes('timeout-minutes: 10')).length).toBe(4);
     expect(stepNamed('Install')).toBe(
@@ -110,6 +123,8 @@ describe('smoke.yml', () => {
     expect(stepNamed('Install the browser')).toBe(
       [
         '      - name: Install the browser',
+        // shyden-labs/repo-template#254: only a ready check opens the browser, so only then is it installed.
+        '        if: ${{ steps.browser.outputs.browser == true }}',
         '        timeout-minutes: 5',
         '        run: node_modules/.bin/playwright install --with-deps --only-shell chromium',
       ].join('\n'),
@@ -230,7 +245,12 @@ describe('nothing before a merge is named smoke', () => {
   });
 
   it('names no script smoke but the after-deploy step and its parts', () => {
-    expect(readdirSync('scripts').filter((f) => /smoke/i.test(f))).toEqual(['smoke-browser.ts', 'smoke-pass.ts', 'smoke.ts']);
+    expect(readdirSync('scripts').filter((f) => /smoke/i.test(f))).toEqual([
+      'smoke-browser.ts',
+      'smoke-needs-browser.ts',
+      'smoke-pass.ts',
+      'smoke.ts',
+    ]);
   });
 
   it('runs no smoke in a git hook', () => {
@@ -258,6 +278,14 @@ describe('the docs', () => {
     expect(section).toContain('`selector`');
     expect(section).toContain("For another product's embedded piece, use the `selector` form");
     expect(section).toContain('`shydesk-support[data-state="ready"]`');
+  });
+
+  // shyden-labs/repo-template#254 AC4.
+  it('README says the browser is installed only for ready checks', () => {
+    const section = readme.split('## After each deploy ')[1]?.split(' ## ')[0] ?? '';
+    expect(section).toContain(
+      'The browser is installed only when a `ready` check is declared, so a smoke of `page` and `signin` checks alone skips that download.',
+    );
   });
 
   it('the release process says the smoke runs after the DEV deploy and fails it', () => {

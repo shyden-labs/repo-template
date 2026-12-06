@@ -76,8 +76,15 @@ jobs:
       - name: Install
         timeout-minutes: 10
         run: node scripts/npm-ci.ts
+      # Only a ready check opens a browser (shyden-labs/repo-template#254), read through the smoke's own parser.
+      - name: Read whether a check needs the browser
+        id: browser
+        env:
+          SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+        run: node scripts/smoke-needs-browser.ts
       # Headless Chromium for the ready checks, at the version package.json pins.
       - name: Install the browser
+        if: ${{ steps.browser.outputs.browser == 'true' }}
         timeout-minutes: 5
         run: node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Serve the rehearsal site
