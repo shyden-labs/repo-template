@@ -106,7 +106,8 @@ Chosen: pilot then one by one.
 ### Branches and merges
 
 - One branch, `main`, the default. Each ticket's branch comes off `main`.
-- Pull requests are squash-merged; the squash commit takes the pull request's title (repository setting).
+- Pull requests are squash-merged; the squash commit takes the pull request's title and body (repository
+  settings).
 - `main` ruleset, identical in all seven: pull request required; required checks pass and the branch is up
   to date with `main`; squash only; no force push or deletion; signed commits; no bypass for anyone. A
   second ruleset on `hotfix/*` has the same rules except deletion, since a hotfix branch is deleted once its
@@ -237,9 +238,11 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 8. Urgent fix while `main` holds unreleased work: the fix merges to `main` first, is cherry-picked to a
    short-lived `hotfix/vX.Y.Z` branch from the live tag, where release-please makes the patch release
    through the same path; the branch is deleted after (trunkbaseddevelopment.com, "branch for release").
-   Once released, a pull request to `main` records the hotfix version in release-please's manifest
-   (`.release-please-manifest.json`) and changelog, so `main`'s next version moves past it and never
-   collides with the hotfix's tag. The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
+   Once released, if `main`'s next version would not be above the hotfix's, a pull request to `main`
+   carries `Release-As: <next version>` in its body, release-please's documented override (its README), so
+   the next release moves past the hotfix's tag. Editing the manifest would not work: release-please reads
+   the manifest at its last merged release pull request (its manifest-releaser docs). The pull request's
+   body reaches the commit because squash merges take it as the commit message (repository setting). The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
    24-hour soak starts again (expand-and-contract keeps the older hotfix code working on TEST's newer
    schema meanwhile).
 
@@ -393,7 +396,7 @@ them), and tests that read documentation wording.
   if the delegation measure fails).
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the two rulesets (`main`, `hotfix/*`), squash-only merging with the pull request's
-  title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
+  title and body, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
   protection; then deleting `develop` once the project's first release on the new process has gone live.
 - Dependabot secrets (only what Dependabot's pull requests need): the DEV Cloudflare token, CI's Access
   service token, SonarCloud's token, Codecov's upload token.

@@ -79,11 +79,10 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       and record both.
 - [x] **Step 2:** Release assets do not expire (recorded 2026-12-07).
 - [x] **Step 3:** Healthchecks count: up to 19 of 20 free; open-source plan gives 100 (recorded 2026-12-07).
-- [ ] **Step 4:** In Task 5, record how release-please names tags with `include-component-in-tag: false` and
-      whether its manifest update after a hotfix moves the next version on, using a throwaway
-      `hotfix/v0.1.0` release before repo-template's first real release; afterwards delete that release, its tag
-      and branch (`gh release delete v0.1.0 --cleanup-tag`), and reset the manifest, so the first real release
-      starts clean.
+- [x] **Step 4:** release-please's docs, read 2026-12-07: `include-component-in-tag: false` names tags
+      `v<release-version>` (docs/manifest-releaser.md); the next version comes from the manifest at the last
+      merged release pull request, so a hotfix's version is passed with a `Release-As: x.y.z` commit body (its
+      README), not a manifest edit (design updated). The first real hotfix confirms it live.
 
 ### Task 2: The repository-setup script
 
@@ -95,7 +94,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 **Interfaces:**
 
 - Produces: `desiredRulesets(input: { checks: RequiredCheck[] }): RulesetBody[]` (two: `main`, and
-  `hotfix/*` without the deletion rule);
+  `hotfix/*` without the deletion rule; `RulesetBody` is the body of GitHub's "create a repository ruleset"
+  REST call);
   `type RequiredCheck = { context: string; integrationId: number }`;
   `auditRulesets(rulesets: RulesetBody[], input: { checks: RequiredCheck[] }): string[]` (empty when they match);
   `main(args: string[]): number` run as
@@ -107,7 +107,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `non_fast_forward`; `required_signatures`; `bypass_actors: []`; `code_scanning` rule for CodeQL; and
       `auditRulesets` returning `'a required check counts from any app: build'` for a check with no
       `integration_id`. Repository settings: `allow_squash_merge: true`, `allow_merge_commit: false`,
-      `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`, `allow_auto_merge: true`,
+      `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`,
+      `squash_merge_commit_message: 'PR_BODY'` (so a `Release-As` line reaches the commit), `allow_auto_merge: true`,
       `delete_branch_on_merge: true`.
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
 - [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets` and `main` in `scripts/repo-setup.ts`, carrying
@@ -233,7 +234,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
 - [ ] **Step 3: Implement** `release.yml`, `build-release.yml` and `on-main.yml`.
 - [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: releases and attested release builds
-      (Refs shyden-labs/repo-template#292)`. Task 1 Step 4 runs once `main` exists (Task 8).
+      (Refs shyden-labs/repo-template#292)`.
 
 ### Task 6: Dependabot automation
 
@@ -292,7 +293,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
 - [ ] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
       request to `main`.
-- [ ] **Step 3:** Run Task 1 Step 4; then merge release-please's release pull request when every check is
+- [ ] **Step 3:** Merge release-please's release pull request when every check is
       green.
 - [ ] **Step 4: Verify:** `gh release list --limit 1` shows the first release (its version is whatever release-please
       computes from the manifest's starting version; record it); its tag is recorded on
