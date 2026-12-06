@@ -288,7 +288,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   they fall behind `main` (below), each from a job that runs no pull request's code. Its key is a repository secret
   (not an environment, since nothing is deployed with it). Forks and Dependabot's pull requests never
   receive repository secrets, so only branches the project's own sessions push could read it, and those
-  sessions already hold the same key to act as the App. Outside CI, a session uses the App (as for all
+  sessions already hold the same key to act as the App. zizmor's `secrets-outside-env` audit would advise an
+  environment here, but since zizmor 1.24.0 it reports only under its "auditor" persona, and Shyden's rule
+  keeps environments for the places we deploy to. Outside CI, a session uses the App (as for all
   its GitHub work) to post the device sign-off status the PROD gate reads.
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
@@ -302,7 +304,10 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 
 ### Dependencies
 
-Dependabot: grouped weekly updates against `main`, security updates as published. Patch and minor updates
+Dependabot: grouped weekly updates against `main`, security updates as published. Every updater sets a
+`cooldown` of 7 days (zizmor's `dependabot-cooldown` audit and its default; a hijacked release is usually
+taken down within days), which delays version updates only: "The `cooldown` option is only available for
+*version* updates, not *security* updates" (GitHub's Dependabot options reference). Patch and minor updates
 merge themselves when every required check is green; majors get a session's review.
 
 - Switching auto-merge on follows GitHub's documented pattern ("Automate Dependabot with Actions"):
@@ -424,6 +429,10 @@ them), and tests that read documentation wording.
 - D1 Time Travel's window on the free plan (7 or 30 days; the docs disagree).
 - That a Worker's kept bundle deploys unchanged to TEST and PROD with `wrangler deploy --no-bundle`
   (static assets included).
+- That a deploy job in a local reusable workflow, given `environment: test` or `prod`, can read that
+  environment's secrets without `secrets: inherit` (zizmor's docs say, as of March 2026, environment secrets
+  "do not interact correctly with reusable workflows unless the caller workflow uses `secrets: inherit`").
+  If not, deploy jobs live in the entry workflow instead of a reusable one.
 - Measured 2026-12-07: Healthchecks.io checks across all projects number up to 19, against 20 free (100 on
   its free open-source plan); GitHub's release docs give release assets no expiry (2 GiB per file, 1000 per
   release).

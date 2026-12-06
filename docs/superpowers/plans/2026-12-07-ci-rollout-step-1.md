@@ -258,7 +258,8 @@ from a branch other than the default),
 
 **Files:** Create `.github/workflows/dependabot-automerge.yml` and `.github/workflows/dependabot-update.yml`
 (reusable); call `dependabot-automerge.yml` from `pull-request.yml` and `dependabot-update.yml` from
-`on-push.yml` (on pushes to `main` only; a hotfix push moves nothing Dependabot's pull requests are based on); modify `.github/dependabot.yml` (drop `target-branch`).
+`on-push.yml` (on pushes to `main` only; a hotfix push moves nothing Dependabot's pull requests are based on); modify `.github/dependabot.yml` (drop `target-branch`; add `cooldown: default-days: 7` to every updater, which
+zizmor's default `dependabot-cooldown` audit requires and which leaves security updates unaffected).
 
 **Interfaces:**
 
