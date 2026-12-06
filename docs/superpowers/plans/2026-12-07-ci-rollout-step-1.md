@@ -140,6 +140,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `file-story`, `tools`, `unit-refusal`, `warnings-fail`, `lint-config`, `issue-refs`, `repo-basics`,
   `story-form`, `dependabot-groups` and `source-text` (each enforces a standing rule or tests kept code).
   `branch-rules-setup`'s test goes in Task 2).
+- Modify: README: each row and step naming a file deleted here is removed in the same pull request (Task 10
+  writes the new setup steps).
 - Modify: `package.json`: the `playwright` devDependency is removed (only the deleted smoke runner used it;
   repo-template hosts nothing, so it has no `@smoke` tests); `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
   a `build` script is added as `tsc --noEmit -p .` (repo-template's TypeScript runs by type stripping, so
