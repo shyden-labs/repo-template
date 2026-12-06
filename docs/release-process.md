@@ -80,5 +80,4 @@ a version tag.
 
 The workflows and scripts that carry out these steps are built under issues
 shyden-labs/repo-template#232 to shyden-labs/repo-template#236, and every
-project adopts them under shyden-labs/repo-template#237. Until those land,
-`docs/release-cut.md` describes the release cut that is being replaced.
+project adopts them under shyden-labs/repo-template#237.

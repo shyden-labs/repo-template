@@ -17,8 +17,7 @@ import { jobsOf } from './workflow-honesty.ts';
  * cache. A cache key is a name, not a lock: any job in the same cache scope
  * can write any key, and a dependency's install script in one job could plant
  * a binary that would then run beside the token in another. The Sonar scan
- * and the release-cut judge download fresh (the scan action checks its
- * scanner's signature).
+ * downloads fresh (the scan action checks its scanner's signature).
  */
 
 const WORKFLOWS = '.github/workflows';
@@ -41,7 +40,6 @@ const CACHING_JOBS = [
 
 /** The jobs that hold a secret or a write permission, and so restore nothing. */
 const TRUSTED_JOBS = [
-  ['check-release-cut.yml', 'judge-release-cut'],
   ['ci.yml', 'sonarcloud'],
   ['deploy-dev.yml', 'deploy-dev'],
   ['deploy-prod.yml', 'deploy-prod'],
@@ -127,10 +125,7 @@ describe('a caching job', () => {
 });
 
 describe('a trusted job', () => {
-  it.each([
-    ['check-release-cut.yml', 'judge-release-cut'],
-    ['sonarcloud.yml', 'sonarcloud'],
-  ])('%s %s sets Node up in 5 minutes', (file, id) => {
+  it.each([['sonarcloud.yml', 'sonarcloud']])('%s %s sets Node up in 5 minutes', (file, id) => {
     const steps = stepsOf(jobsIn(file)[id] ?? '');
     expect(steps.find((s) => s.includes('actions/setup-node@'))).toContain('        timeout-minutes: 5\n');
   });
