@@ -60,7 +60,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - [ ] **Step 2 (Shyden):** install Codecov's GitHub App on repo-template; store `CODECOV_TOKEN` and
       `SONAR_TOKEN` as Dependabot secrets in repo-template.
 - [ ] **Step 3 (Shyden):** create the free Healthchecks.io account (email alerts) and apply for its
-      open-source plan (Business plan free for open-source projects, per its pricing page).
+      open-source plan (Business plan free for open-source projects, per its pricing page); create one daily
+      check for repo-template and store its ping address as the repository secret `HEALTHCHECK_DAILY_URL`.
 - [ ] **Step 4 (verify):** `gh api repos/shyden-labs/repo-template/environments -q '.environments[].name'`
       lists `release`.
 
@@ -86,22 +87,23 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 
 **Interfaces:**
 
-- Produces: `desiredRuleset(input: { checks: RequiredCheck[] }): RulesetBody`;
+- Produces: `desiredRulesets(input: { checks: RequiredCheck[] }): RulesetBody[]` (two: `main`, and
+  `hotfix/*` without the deletion rule);
   `type RequiredCheck = { context: string; integrationId: number }`;
-  `auditRuleset(rules: Rule[], input: { checks: RequiredCheck[] }): string[]` (empty when it matches);
+  `auditRulesets(rulesets: RulesetBody[], input: { checks: RequiredCheck[] }): string[]` (empty when they match);
   `main(args: string[]): number` run as
   `node scripts/repo-setup.ts <owner/repo> --check <context>=<integrationId>...` by Shyden (admin).
 
-- [ ] **Step 1: Write the failing tests**, one per rule of the design's ruleset: targets `refs/heads/main`
-      and `refs/heads/hotfix/*`; `pull_request` with `allowed_merge_methods: ['squash']`;
+- [ ] **Step 1: Write the failing tests**, one per rule of the design's rulesets: one targets `refs/heads/main`
+      with every rule below, the other `refs/heads/hotfix/*` with every rule except `deletion`; `pull_request` with `allowed_merge_methods: ['squash']`;
       `required_status_checks` strict, each check carrying its `integration_id`; `deletion`;
       `non_fast_forward`; `required_signatures`; `bypass_actors: []`; `code_scanning` rule for CodeQL; and
-      `auditRuleset` returning `'a required check counts from any app: build'` for a check with no
+      `auditRulesets` returning `'a required check counts from any app: build'` for a check with no
       `integration_id`. Repository settings: `allow_squash_merge: true`, `allow_merge_commit: false`,
       `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`, `allow_auto_merge: true`,
       `delete_branch_on_merge: true`.
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
-- [ ] **Step 3: Implement** `desiredRuleset`, `auditRuleset` and `main` in `scripts/repo-setup.ts`, carrying
+- [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets` and `main` in `scripts/repo-setup.ts`, carrying
       over the read-back and hidden-bypass refusal from `scripts/branch-rules-setup.ts`, then delete that file
       and its tests.
 - [ ] **Step 4: Run** the tests. Expected: PASS; mutate one rule, see its test fail, restore.
@@ -125,7 +127,9 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 
 - Produces: `checks.yml` with `on: workflow_call` inputs `working-directory` (default `.`),
   `node-version-file` (default `package.json`), `codecov` (boolean, default `true`); secret
-  `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`); jobs `verify` (install,
+  `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); jobs
+  `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`; its gate is a
+  required check), `verify` (install,
   build, format, lint, typecheck, unit with coverage, Codecov upload with `use_oidc` except for Dependabot),
   `dependency-review` (`fail-on-severity: low`, `deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only,
   GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0`, unknown licences refused),
@@ -177,17 +181,18 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   `true`; secrets `app-client-id`, `app-private-key`; `environment: release`): mints the App token
   (`actions/create-github-app-token`), runs `googleapis/release-please-action` with
   `include-component-in-tag: false`, and outputs `release_created`, `tag_name`.
-- Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`): checks out the tag,
+- Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
+  (`release` default, or `artifact` for the self-test)): checks out the tag,
   runs the build, attests it (`actions/attest-build-provenance`), and uploads it as a release asset with its
   SHA-256 (no cache restore; `id-token`, `attestations` and `contents: write` permissions).
 - repo-template is a starter kit, not a product: its releases are not pre-releases (`prerelease: false`), and
   it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
 
 - [ ] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
-      `tests/fixtures/ci/pass` to a tarball, then an assert job that runs `gh attestation verify --signer-workflow
-      shyden-labs/repo-template/.github/workflows/build-release.yml` on the
-      uploaded asset against `shyden-labs/repo-template` and checks its SHA-256 matches; run against a
-      throwaway pre-release tag `v0.0.0-selftest` created and deleted by the job.
+      `tests/fixtures/ci/pass` to a tarball with `upload: artifact` (a self-test input: a workflow artifact
+      instead of a release asset, so a pull request job creates no tag or release), then an assert job that
+      runs `gh attestation verify --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml`
+      on it and checks its SHA-256 matches. The release-asset path is proven by Task 8's real release.
 - [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
 - [ ] **Step 3: Implement** `release.yml`, `build-release.yml` and `on-main.yml`.
 - [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: releases and attested release builds
@@ -215,12 +220,14 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - [ ] **Step 3: Implement** both workflows and their calls.
 - [ ] **Step 4: Push.** Expected: PASS. Merge as `feat: Dependabot automation (Refs shyden-labs/repo-template#292)`. The live path (a
       Dependabot pull request auto-merging green, and one left behind `main` brought up to date) is proven
-      after Task 8 and its run links recorded on shyden-labs/repo-template#292.
+      after Task 8 and its run links recorded on shyden-labs/repo-template#292, with the token permissions
+      Dependabot's pull request jobs actually received (read from the run log's "GITHUB_TOKEN Permissions").
 
 ### Task 7: Heartbeats and token expiry
 
 **Files:** Create `.github/workflows/token-expiry.yml` (reusable), `.github/actions/heartbeat/action.yml`
-(composite); extend `self-test.yml`.
+(composite), `.github/workflows/daily.yml` (repo-template's caller: `schedule` once a day plus
+`workflow_dispatch`, running `token-expiry.yml` with secret `HEALTHCHECK_DAILY_URL`); extend `self-test.yml`.
 
 **Interfaces:**
 
@@ -234,7 +241,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
       within 30 days, passed as an input override) expects failure naming the variable.
 - [ ] **Step 2: Push** with stubs. Expected: FAIL by name.
 - [ ] **Step 3: Implement** both.
-- [ ] **Step 4: Push.** Expected: PASS. Merge as `feat: heartbeats and token expiry (Refs shyden-labs/repo-template#292)`.
+- [ ] **Step 4: Push.** Expected: PASS. After merging, dispatch `daily.yml` once and read its check as up on
+      Healthchecks.io. Merge as `feat: heartbeats and token expiry (Refs shyden-labs/repo-template#292)`.
 
 ### Task 8: One `main`, and repo-template's first release
 
@@ -262,9 +270,10 @@ Done 2026-12-07 (ledger): `~/.claude/hooks/merge-only-into-develop.py` allows `m
 `package.json` (`prepare: husky`), README (setup steps, and which files a project copies at its turn, per the design),
 repo-template's `CLAUDE.md` where it names `develop`.
 
-- [ ] **Step 1:** Stage one unformatted file and commit. Expected: the pre-commit hook FAILS naming it, before
-      the hook's formatting fix is applied.
-- [ ] **Step 2:** Add the hook and config. Expected: the same commit formats the file and succeeds.
+- [ ] **Step 1 (red):** on a scratch branch with no hook, commit one unformatted file. Expected: it is committed
+      unformatted (`npx prettier --check` on it FAILS). Drop the scratch branch.
+- [ ] **Step 2:** Add the hook and config, then commit the same unformatted change. Expected: the hook formats
+      it, and `npx prettier --check` on the committed file PASSES.
 - [ ] **Step 3: Run** `npm run test:unit`, `npm run lint`. Expected: PASS. Merge as
       `feat: pre-commit formatting and the new setup docs (Refs shyden-labs/repo-template#292)`.
 

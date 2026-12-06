@@ -107,8 +107,10 @@ Chosen: pilot then one by one.
 
 - One branch, `main`, the default. Each ticket's branch comes off `main`.
 - Pull requests are squash-merged; the squash commit takes the pull request's title (repository setting).
-- `main` ruleset (also covering `hotfix/*` branches), identical in all seven: pull request required; required checks pass and the branch is
-  up to date with its base branch (`main`, or the `hotfix/*` branch a fix targets); squash only; no force push or deletion; signed commits; no bypass for anyone.
+- `main` ruleset, identical in all seven: pull request required; required checks pass and the branch is up
+  to date with `main`; squash only; no force push or deletion; signed commits; no bypass for anyone. A
+  second ruleset on `hotfix/*` has the same rules except deletion, since a hotfix branch is deleted once its
+  fix is released.
 - Each required check is pinned to the app that posts it: GitHub Actions (integration id 15368) for our
   jobs, Codecov's app for its patch status, SonarCloud's app for its gate; CodeQL is required through the
   ruleset's code-scanning rule. A check posted by any other app does not count.
@@ -383,7 +385,7 @@ them), and tests that read documentation wording.
   paths), with CI's Access service token (or the front door,
   if the delegation measure fails).
 - Each environment's scoped Cloudflare token.
-- Running the repository setup (admin rights): the ruleset, squash-only merging with the pull request's
+- Running the repository setup (admin rights): the two rulesets (`main`, `hotfix/*`), squash-only merging with the pull request's
   title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
   protection; then deleting `develop` once the project's first release on the new process has gone live.
 - Dependabot secrets (only what Dependabot's pull requests need): the DEV Cloudflare token, CI's Access
