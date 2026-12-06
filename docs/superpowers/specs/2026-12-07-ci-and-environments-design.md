@@ -208,6 +208,9 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
    --prerelease --generate-notes --target main`), acting as the project's App from the laptop as it does
    for all its GitHub work. A tag made with a CI job's own token would start no workflows (GitHub docs); a
    tag made by the App does, so the release's build starts with no key in CI.
+   The build runs on the workflow trigger `release` with type `published`, which GitHub documents as firing
+   for a published release or pre-release (that it fires for a release the App creates is checked on the
+   pilot's first candidate).
 3. The tag's reusable workflow builds the release once (for a Worker: the bundled output, later deployed
    unchanged with `wrangler deploy --no-bundle`, since TEST and PROD are Workers in different accounts and
    cannot share a deployed version), attests its provenance (GitHub artifact
@@ -225,7 +228,7 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
    project's App as a status on the tag's commit (the gate accepts it only from that App); at least 24 hours since the candidate's TEST deployment succeeded (read from GitHub's
    deployment record) with no open issue labelled `blocking`. Testers report through the project's
    support form; a session files each report as an issue and labels the blocking ones. A failed candidate is never promoted: the fix is a new ticket merged to
-   `main`, and the next release pull request makes the next version.
+   `main`, and the next release takes the next version.
 6. PROD: a session starts the promotion; the gate checks the above; Shyden approves; the attestation is
    verified again; a Time Travel bookmark is saved and PROD's data migrated; then the same build goes live
    and the smoke runs. The GitHub release is then marked latest and
