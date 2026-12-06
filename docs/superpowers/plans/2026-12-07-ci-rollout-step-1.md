@@ -184,7 +184,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
 
 - [ ] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
-      `tests/fixtures/ci/pass` to a tarball, then an assert job that runs `gh attestation verify` on the
+      `tests/fixtures/ci/pass` to a tarball, then an assert job that runs `gh attestation verify --signer-workflow
+      shyden-labs/repo-template/.github/workflows/build-release.yml` on the
       uploaded asset against `shyden-labs/repo-template` and checks its SHA-256 matches; run against a
       throwaway pre-release tag `v0.0.0-selftest` created and deleted by the job.
 - [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.

@@ -12,7 +12,7 @@ Shyden: "the entire ci process needs to be redone before moving on with anything
 everything adheres to industry standards where possible", "keep it reliable and free", and "remove all
 existing workflows and start over". Two days of churn came from a home-grown process (two long-lived
 branches, back-merges, an App moving `main`, a release cut, our own change-log and DEV-gate code). The
-aim is one standard process, kept in one place, that every project runs the same way, so CI stops
+aim is one standard process, written once in repo-template and copied into every project, so CI stops
 consuming the work it exists to support.
 
 ## Goals
@@ -92,8 +92,9 @@ public-beta standard: Chrome/Firefox channels, store beta tracks). TEST is publi
 (both standard). The queue needs every required check to report on its merged commit, undocumented for
 Codecov and SonarCloud, and personal repositories cannot have one. Chosen: up to date, in all seven.
 
-**Shared CI.** Each project's own copy taken from repo-template (how GitHub template repositories work:
-the new repository gets the files, with no link back) against reusable workflows called across
+**Shared CI.** Each project's own copy taken from repo-template (how GitHub template repositories work: a
+repository created from a template "starts with a single commit", with "unrelated histories", GitHub
+docs) against reusable workflows called across
 repositories and updated by Dependabot. Chosen: the copy (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template"). A later template fix reaches a
 project only when its session copies it in.
 
@@ -202,7 +203,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 3. The tag's reusable workflow builds the release once (for a Worker: the bundled output, later deployed
    unchanged with `wrangler deploy --no-bundle`, since TEST and PROD are Workers in different accounts and
    cannot share a deployed version), attests its provenance (GitHub artifact
-   attestations; SLSA Build Level 3 when built in a reusable workflow), and keeps the build as an asset of
+   attestations, built in the project's own reusable build workflow and verified with `gh attestation
+   verify --signer-workflow` naming that workflow; GitHub's docs reach SLSA v1.0 Build Level 3 with a
+   reusable workflow but do not say whether one in the same repository counts, so no SLSA level is claimed), and keeps the build as an asset of
    its GitHub release, not as a workflow artifact: public repositories keep workflow artifacts, runs and
    check results at most 90 days (GitHub's retention, extended to checks and runs from 2026-10-01), and a
    rollback may need an older build.
@@ -333,8 +336,9 @@ machine-wide queue stays for unit-test runs.
   repo-template. A template fix reaches a project when its session copies it in through an ordinary pull
   request, after that project's full checks pass.
 - repo-template releases itself with release-please (semver tags, its App key in its `release`
-  environment), under the same ruleset, so each project can record which template release its copy came
-  from.
+  environment), under the same ruleset. Each pull request that copies the CI into a project names the template release it
+  came from. When a template release changes the CI, the repo-template session tells every project's
+  session which files changed and why, so each copies the fix in at once rather than drifting.
 
 ### Start over (Shyden, 2026-12-07)
 
@@ -402,13 +406,14 @@ them), and tests that read documentation wording.
 - D1 Time Travel's window on the free plan (7 or 30 days; the docs disagree).
 - That a Worker's kept bundle deploys unchanged to TEST and PROD with `wrangler deploy --no-bundle`
   (static assets included).
-- The number of Healthchecks.io checks across all projects (about 19 expected, against 20 free).
-- That GitHub release assets are kept with no expiry (believed; not found in GitHub's docs this session).
+- Measured 2026-12-07: Healthchecks.io checks across all projects number up to 19, against 20 free (100 on
+  its free open-source plan); GitHub's release docs give release assets no expiry (2 GiB per file, 1000 per
+  release).
 
 ## Global rules to rewrite on approval
 
-The design replaces parts of Shyden's global rules (`~/.claude/CLAUDE.md`), each rewritten for his
-approval once the design is approved: the release-process rule itself (rewritten on 2026-12-06 and now
+The design replaces parts of Shyden's global rules (`~/.claude/CLAUDE.md`), rewritten on 2026-12-07 after
+his approval: the release-process rule itself (rewritten on 2026-12-06 and now
 redone by this design), the DEV pass rule (shyden-labs/repo-template#207's pattern; Cloudflare Access
 replaces it), the docs-only CI fast path (every job now runs on every pull request), the per-repository
 supply-chain test (actionlint and zizmor replace it), Dependabot's `target-branch: develop`, the pre-push
