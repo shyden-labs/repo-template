@@ -21,7 +21,8 @@ consuming the work it exists to support.
   candidate to a public TEST, then promoted unchanged to PROD with Shyden's one approval.
 - Industry-standard parts throughout, each with its source; free services only.
 - The CI lives once (shared reusable workflows) and reaches every project by version, not by copying.
-- Every merge to `main` is green; nothing reaches PROD that TEST did not prove, byte for byte.
+- Every merge to `main` is green; nothing reaches PROD that TEST did not prove, byte for byte (ShyTalk's
+  future app: the store build of the same commit as the tested beta build, see The other kinds).
 - Nothing we rely on stops silently.
 
 ## Non-goals
@@ -35,7 +36,8 @@ consuming the work it exists to support.
 
 - A second home-grown mechanism where a standard tool exists.
 - Any project drifting from the shared workflows by hand edits.
-- A build reaching PROD that is not the one TEST tested, or with unverified provenance.
+- A build reaching PROD that is not the one TEST tested (for ShyTalk's future app, not built from the same
+  commit), or with unverified provenance.
 - Long-lived credentials where the provider supports OIDC.
 - A paid plan or service added by CI.
 
@@ -60,8 +62,10 @@ No project uses Firebase as a backend and no native app exists today (measured o
   keys into fields.
 - Shyden lives in Indonesia, which blocks `workers.dev` (the design assumes `pages.dev` too): nothing a
   person opens is on those hosts. Server-to-server calls to them are fine.
-- GitHub Free/Team, not Enterprise: no organization-required workflows. All seven repositories are public
-  (measured), which required reviewers and artifact attestations need on these plans.
+- No GitHub Enterprise feature is used (the organization's plan is not readable by the App, so the design
+  does not depend on it): no organization-required workflows. All seven repositories are public
+  (measured), which required reviewers, artifact attestations, CodeQL and dependency review need on
+  non-Enterprise plans.
 - Two owners: `shyden-labs` and `ShydenMcM` (steadyhand).
 - Cloudflare, per product: a production account that owns the product's domain, and a non-prod account
   for DEV and TEST (ShyTalk's confirmed as its own by its session; whether shyden.co.uk, Yawelo Idle and
