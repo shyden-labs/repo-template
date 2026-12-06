@@ -127,10 +127,12 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - Delete (start over): every other file in `.github/workflows/`; `.githooks/`; the CI-only scripts and their
   tests (`changelog.ts`, `develop-history.ts`, `npm-audit.ts`, `npm-ci.ts`, `pre-push.ts`, `prod-gate.ts`,
   `promote.ts`, `smoke*.ts`, `sonar-verdict.ts`, `scripts/dev-pass/`, `docs/dev-pass.md`,
-  `tests/unit/fixtures/dev-pass-rsa-test-keys.json`, `smoke-checks.json`,
+  `tests/unit/fixtures/dev-pass-rsa-test-keys.json`, `types/playwright-dom.d.ts` (it serves only the smoke
+  runner), `smoke-checks.json`,
   `release-checks.json`, `tests/fixtures/smoke-site/`, and each `tests/unit/*` test that only reads those or
   workflow or documentation text).
-- Modify: `package.json`: `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
+- Modify: `package.json`: the `playwright` devDependency is removed (only the deleted smoke runner used it;
+  repo-template hosts nothing, so it has no `@smoke` tests); `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
   a `build` script is added as `tsc --noEmit -p .` (repo-template's TypeScript runs by type stripping, so
   compiling it is its build).
 
@@ -299,7 +301,8 @@ Done 2026-12-07 (ledger): `~/.claude/hooks/merge-only-into-develop.py` allows `m
 
 **Files:** Create `.husky/pre-commit` (`npx lint-staged`), `lint-staged` config in `package.json`; modify
 `package.json` (`prepare: husky`), README (setup steps, and which files a project copies at its turn, per the design),
-repo-template's `CLAUDE.md` where it names `develop`.
+repo-template's `CLAUDE.md` where it names `develop`; `docs/release-process.md`, `docs/static-checks.md` and
+`docs/sonarcloud.md` rewritten to the design's process, checks and SonarCloud job (each describes the old one).
 
 - [ ] **Step 1 (red):** on a scratch branch with no hook, commit one unformatted file. Expected: it is committed
       unformatted (`npx prettier --check` on it FAILS). Drop the scratch branch.
