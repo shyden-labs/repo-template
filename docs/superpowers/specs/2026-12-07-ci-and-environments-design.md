@@ -290,8 +290,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 - Every download is cached and still takes newer versions, and a job holding a secret or write
   permission restores nothing from a cache (Shyden's rule; a poisoned cache written by a pull request's
   job would otherwise run beside the secret).
-- Secrets reach reusable workflows explicitly, never with `secrets: inherit` (same-organization only, and it
-  exposes every secret). Third-party actions pinned to full commit SHAs; every job granted only the
+- Secrets reach reusable workflows explicitly, never with `secrets: inherit` (it exposes every
+  secret). Third-party actions pinned to full commit SHAs; every job granted only the
   permissions it uses.
 
 ### Dependencies
@@ -348,7 +348,7 @@ machine-wide queue stays for unit-test runs.
   repo-template. A template fix reaches a project when its session copies it in through an ordinary pull
   request, after that project's full checks pass.
 - repo-template releases itself with release-please (semver tags, its App key in its `release`
-  environment), under the same ruleset. Each pull request that copies the CI into a project names the template release it
+  environment), under the same rulesets. Each pull request that copies the CI into a project names the template release it
   came from. When a template release changes the CI, the repo-template session tells every project's
   session which files changed and why, so each copies the fix in at once rather than drifting.
 
