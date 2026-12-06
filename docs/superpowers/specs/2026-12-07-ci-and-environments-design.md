@@ -101,7 +101,7 @@ Chosen: pilot then one by one.
 - One branch, `main`, the default. Each ticket's branch comes off `main`.
 - Pull requests are squash-merged; the squash commit takes the pull request's title (repository setting).
 - `main` ruleset (also covering `hotfix/*` branches), identical in all seven: pull request required; required checks pass and the branch is
-  up to date with `main`; squash only; no force push or deletion; signed commits; no bypass for anyone.
+  up to date with its base branch (`main`, or the `hotfix/*` branch a fix targets); squash only; no force push or deletion; signed commits; no bypass for anyone.
 - Each required check is pinned to the app that posts it: GitHub Actions (integration id 15368) for our
   jobs, Codecov's app for its patch status, SonarCloud's app for its gate; CodeQL is required through the
   ruleset's code-scanning rule. A check posted by any other app does not count.
@@ -196,7 +196,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
    its GitHub release, not as a workflow artifact: public repositories keep workflow artifacts, runs and
    check results at most 90 days (GitHub's retention, extended to checks and runs from 2026-10-01), and a
    rollback may need an older build.
-4. TEST: the attestation is verified, the build deployed, TEST's data migrated, the smoke run.
+4. TEST: the attestation is verified; a Time Travel bookmark is saved and TEST's data migrated; then the
+   build is deployed and the smoke run.
 5. Before PROD, all of: every automated check on the candidate green (end-to-end, integration, smoke); the
    full real-device run over every device with Shyden's sign-off, posted by the session through the
    project's App as a status on the tag's commit (the gate accepts it only from that App); at least 24 hours since the candidate's TEST deployment succeeded (read from GitHub's
@@ -204,7 +205,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
    support form; a session files each report as an issue and labels the blocking ones. A failed candidate is never promoted: the fix is a new ticket merged to
    `main`, and the next release pull request makes the next version.
 6. PROD: a session starts the promotion; the gate checks the above; Shyden approves; the attestation is
-   verified again; the same build goes live; the smoke runs. The GitHub release is then marked latest and
+   verified again; a Time Travel bookmark is saved and PROD's data migrated; then the same build goes live
+   and the smoke runs. The GitHub release is then marked latest and
    no longer a pre-release, with user-facing release notes drafted by the session from the Story lines of
    every ticket since the last release that went live (a failed candidate's tickets included) and checked
    before PROD.
