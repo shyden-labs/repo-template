@@ -173,6 +173,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   `secrets: inherit` (same-organization only, and it exposes every secret).
 - Dependabot's pull requests get only GitHub's Dependabot secrets, holding what a DEV preview and the
   scans need.
+- Cloudflare Access service tokens (CI's way through Access, sent as two request headers) are long-lived,
+  so they rotate on the same schedule as the Cloudflare tokens.
 - Third-party actions pinned to full commit SHAs; every job granted only the permissions it uses.
 
 ### Dependencies
@@ -181,7 +183,8 @@ Dependabot: grouped weekly updates against `main`, security updates as published
 updates merge themselves when every required check is green; majors get a session's review. Putting a
 pull request in the merge queue needs the App token (the job's own token cannot), so it is done by a
 separate workflow started by `workflow_run` once the checks finish, which never runs the pull request's
-code; the App key never sits in a Dependabot secret, where an updated dependency's install script could
+code and reads only GitHub's own data about it (its author and Dependabot's update type), never files
+or artifacts its run produced (GitHub's guidance: a `workflow_run` job holds secrets); the App key never sits in a Dependabot secret, where an updated dependency's install script could
 read it (GitHub Security Lab's "preventing pwn requests" pattern).
 
 ### The laptop
@@ -248,6 +251,8 @@ scripts, the pre-push checks, and tests that read documentation wording.
 - Each non-prod Cloudflare account's current D1 and Worker counts, to set each project's preview cap.
 - That each project's site can take its settings at deploy time; list the changes per project.
 - Store review times for ShyTalk's beta track, to set expectations for the soak.
+- That release-please's release pull request passes through GitHub's merge queue and still tags the
+  release (squash merges are documented to work; the merge queue is not documented either way).
 
 ## Calls made in writing this up (not decided with Shyden; correct any)
 
