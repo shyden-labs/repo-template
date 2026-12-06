@@ -157,8 +157,10 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); inputs `codecov` and `sonar` (booleans, default `true`; the self-test passes
   `false`, so fixtures never upload to the real projects), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
   the self-test passes a fixture branch's two commits); jobs
-  `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`; its gate is a
-  required check), `verify` (`npm ci`, then `npm run build`, `format:check`, `lint`, `typecheck`,
+  `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`: inputs
+  `sonar-organization` and `sonar-project-key`; it needs `verify` and takes its `coverage/lcov.info` as a
+  workflow artifact for `sonar.javascript.lcov.reportPaths`, carrying over the old workflow's source, test and
+  exclusion settings; the gate is SonarCloud's own required check, so no step of ours reads it), `verify` (`npm ci`, then `npm run build`, `format:check`, `lint`, `typecheck`,
   `test:coverage`, each a step that fails the job, Codecov upload with `use_oidc` except for Dependabot),
   `dependency-review` (`fail-on-severity: low`, `deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only,
   GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0`: a block list, every other licence allowed,
