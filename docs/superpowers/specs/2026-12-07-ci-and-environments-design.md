@@ -321,18 +321,19 @@ machine-wide queue stays for unit-test runs.
 
 ### Where the CI lives
 
-- A new public repository, `shyden-labs/ci` (Apache-2.0), holds the reusable workflows, versioned with
-  semver tags, in the kinds above. Its required checks are those that apply to it (actionlint, zizmor,
-  dependency review, CodeQL, the title's type) plus a self-test: a caller workflow in the same repository
-  runs the reusable workflows against a fixture site it serves locally, on every pull request.
-- Each project keeps only small caller workflows plus its own build, deploy and seed commands. Callers
-  reference the shared workflows by full commit SHA with a version comment, like any action (zizmor flags
-  unpinned references), and Dependabot updates both. Dependabot
-  moves each project to new versions of `shyden-labs/ci`, so a new version reaches a project only through
-  that project's own pull request, after its full checks pass: a broken version stops there.
-- `shyden-labs/ci` releases itself with release-please (semver tags, its own App key in its own `release`
+- repo-template holds the CI (Shyden, 2026-12-07: "the point of the repo template is to make a template
+  for repositories, this includes the CI"): its reusable workflows, in the kinds above, versioned with
+  semver tags, and the small caller workflows that run them on repo-template itself. Its required checks
+  are those that apply to it (actionlint, zizmor, dependency review, CodeQL, the title's type, its unit
+  tests) plus a self-test: a workflow in repo-template runs each reusable workflow against passing and
+  failing fixture projects, on every pull request.
+- Each project keeps only small caller workflows, copied from repo-template, plus its own build, deploy and
+  seed commands. Callers reference repo-template's workflows by full commit SHA with a version comment,
+  like any action (zizmor flags unpinned references), and Dependabot updates them. A new version reaches a
+  project only through that project's own Dependabot pull request, after its full checks pass: a broken
+  version stops there.
+- repo-template releases itself with release-please (semver tags, its own App key in its `release`
   environment), under the same ruleset.
-- repo-template becomes the starter that calls the shared workflows.
 
 ### Start over (Shyden, 2026-12-07)
 
@@ -356,8 +357,8 @@ them), and tests that read documentation wording.
 
 ## Rollout
 
-1. Build `shyden-labs/ci`, proven by its own self-test against its fixture site; then switch repo-template
-   to the shared callers (it hosts nothing, so neither can prove a real deploy).
+1. Build the shared workflows in repo-template, proven by its self-test against its fixtures, and switch
+   repo-template's own CI to them (it hosts nothing, so it cannot prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
    deploys, delegation and Access are proven here.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
@@ -383,7 +384,7 @@ them), and tests that read documentation wording.
 - Recording each Cloudflare token's and Access service token's expiry date as a repository variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
-- Storing each project's (and `shyden-labs/ci`'s) App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
+- Storing each project's App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
   job that brings Dependabot's pull requests up to date (contents and pull-request write, no bypass).
 - For playwright-devices: the trusted publisher on npmjs.com. For steadyhand, at its turn: the Chrome Web
   Store account. For ShyTalk's app, when it starts: store API access.
@@ -423,5 +424,5 @@ email), and every wording that still names `develop`.
 
 ## Left to the builder
 
-The workflow file layout in `shyden-labs/ci`, which Playwright tests each project tags `@smoke`, the seed-data format, the release-notes template, and the order of work inside each step,
+The workflow file layout in repo-template, which Playwright tests each project tags `@smoke`, the seed-data format, the release-notes template, and the order of work inside each step,
 provided every choice above holds and each new part is tested first.
