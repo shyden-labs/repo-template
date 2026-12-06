@@ -28,7 +28,9 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 ## Global Constraints
 
 - Every service free; every repository public.
-- Third-party actions pinned to full commit SHAs with a `# vX.Y.Z` comment. Entry workflows call
+- Every workflow locked in `.github/workflows/actions.lock` (`gh actions-lock`; rerun after any `uses:`
+  change), naming each action by its exact version tag; actions in `.github/actions/` pinned to full commit
+  SHAs with a `# vX.Y.Z` comment (design, Credentials; subject to Shyden's approval). Entry workflows call
   reusable workflows by self-repository path (`$/.github/workflows/<name>.yml`, GitHub's recommended form; never `./`); no workflow calls another repository's.
 - Every `actions/checkout` sets `persist-credentials: false` (zizmor's `artipacked` audit).
 - Every job declares only the permissions it uses; a job holding a secret or write permission restores no
@@ -96,6 +98,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   REST call);
   `type RequiredCheck = { context: string; integrationId: number }`;
   `auditRulesets(rulesets: RulesetBody[], input: { checks: RequiredCheck[] }): string[]` (empty when they match);
+  `desiredSettings()` returning the repository settings below plus immutable releases on (GitHub's
+  `PUT /repos/{owner}/{repo}/immutable-releases`, read back with its `GET`);
   `main(args: string[]): number` run as
   `node scripts/repo-setup.ts <owner/repo> --check <context>=<integrationId>...` by Shyden (admin).
 
@@ -106,7 +110,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `auditRulesets` returning `'a required check counts from any app: build'` for a check with no
       `integration_id`. Repository settings: `allow_squash_merge: true`, `allow_merge_commit: false`,
       `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`, `allow_auto_merge: true`,
-      `delete_branch_on_merge: true`.
+      `delete_branch_on_merge: true`, immutable releases enabled. (The "Require lockfile" policy is set by
+      Shyden in the repository's Actions settings until its API is measured.)
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
 - [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets` and `main` in `scripts/repo-setup.ts`, carrying
       over the read-back and hidden-bypass refusal from `scripts/branch-rules-setup.ts`, then delete that file
@@ -160,7 +165,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   exclusion settings; the gate is SonarCloud's own required check, so no step of ours reads it), `verify` (`node scripts/npm-ci.ts`, then `npm run build`, `format:check`, `lint`, `typecheck`,
   `test:coverage`, each a step that fails the job, Codecov upload with `use_oidc` except for Dependabot),
   `dependency-review` (`fail-on-severity: low`, `deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only,
-  GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0`: a block list, every other licence allowed,
+  GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0` plus the deprecated `GPL-2.0, GPL-2.0+,
+  GPL-3.0, GPL-3.0+, AGPL-3.0`, which packages still declare: a block list, every other licence allowed,
   per Shyden),
   `pr-title` (`amannn/action-semantic-pull-request` with `subjectPattern` refusing a subject that starts with
   `#` and digits; the action reads the real pull request, so it takes no title input).
@@ -173,7 +179,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - [ ] **Step 1: Write the failing self-test:** `self-test.yml` with scenarios `pass`, `fail-lint`,
       `fail-typecheck`, `fail-format`, `fail-unit`, `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
       the two commits of fixture branches `fixtures/licence-gpl` and `fixtures/licence-unknown`, whose head adds
-      a GPL-3.0 package or one with no licence, so neither package enters `main`; both run with
+      a package declaring the deprecated `GPL-3.0` (the form npm packages commonly use) or one with no licence, so neither package enters `main`; both run with
       `working-directory: tests/fixtures/ci/pass`, so only the licence can fail them), with an empty `checks.yml`
       stub. If the unknown scenario passes once `checks.yml` exists, record that the action lets undetected
       licences through and raise it on shyden-labs/repo-template#292.
@@ -199,35 +205,52 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 ### Task 4: Workflow linting
 
 **Files:** Create `scripts/workflow-lint/` (the runner script and its unit tests), `.github/workflows/workflow-lint.yml`
-(reusable); call it from `pull-request.yml`; extend `self-test.yml`.
+(reusable), `.github/workflows/actions.lock`; call it from `pull-request.yml`; extend `self-test.yml`; add
+`@actions/languageservice`, `yaml` and `esbuild` (all MIT) as devDependencies and an npm script
+`workflow-lint` that bundles the runner to `scripts/workflow-lint/dist/` (git-ignored, never committed) and
+runs it; `vitest.config.ts` gains `server.deps.inline: [/@actions\//]` so the unit tests can load the
+library (unprocessed, Vitest 5.1.2 hits the same import-attribute error as Node; processed, a test loading it
+passed in 168 ms, measured 2026-12-07).
 
 **Interfaces:**
 
-- Produces: the runner script, run as `node scripts/workflow-lint/dist/lint.cjs <files>` after an esbuild bundle
+- Produces: the runner script, run by `npm run workflow-lint -- <files>`, as an esbuild bundle
   (the library imports JSON without import attributes, which Node 26 refuses unbundled; measured 2026-12-07). For
   each workflow and action file it calls `validate` from `@actions/languageservice` with a `fileProvider` reading
   the repository (resolves `$/` and `./` reusable workflows) and an `actionsMetadataProvider` reading a remote
-  action's `action.yml`, failing on every diagnostic, warnings included; then it sends each bash or sh `run:`
+  action's `action.yml` (a failed read fails the run naming the action, never skips its inputs), failing on
+  every diagnostic, warnings included; then it sends each bash or sh `run:`
   script, with every `${{ }}` replaced by a placeholder, to shellcheck, reporting file, job, step and the line in
   the file. Exit 1 on any finding, naming each.
-- Produces: `workflow-lint.yml` (`workflow_call`, input `path` default `.github/workflows`): installs shellcheck
-  from its release archive at a pinned version with its SHA-256 checked (the runner image ships 0.9.0), runs the
-  script, and runs zizmor (`zizmorcore/zizmor-action`) over that path.
+- Produces: `workflow-lint.yml` (`workflow_call`, input `paths` default `.github/workflows .github/actions`;
+  the self-test passes a fixture file instead): installs shellcheck from its release archive at a pinned version with its SHA-256
+  checked (the runner image ships 0.9.0), runs the script on `paths`, runs zizmor on `paths`
+  (`zizmorcore/zizmor-action` with `inputs` set to them, `advanced-security: false` and `annotations: true`,
+  so a finding fails the job; its default never fails); a listed path that does not exist is left out, and
+  the job fails if none exists; and it runs GitHub's lockfile check on the repository
+  (`github/gh-actions-lock` `verify`, with `--fail-on-warning`).
 - Known gap (measured): GitHub's checker does not flag `matrix.*` in a job with no matrix. Not measured: runner
   labels and path globs.
 
 - [ ] **Step 0 (unit, red first):** unit tests for the runner script, shellcheck's process and the network
       stood in by mocks (no unit test starts a process or connects out): an unknown key, an unknown context, a
       bad cron, an unknown `needs:` job, an undeclared input to a `$/` reusable workflow, an unknown input to a
-      remote action, a shellcheck finding mapped to its line in the file, a clean workflow giving exit 0. Watch
+      remote action, a remote action whose `action.yml` cannot be read (fails naming it), a composite action
+      under `.github/actions/` with a bad `run:`, a shellcheck finding mapped to its line in the file, a clean workflow giving exit 0. Watch
       each fail, then write the script.
-- [ ] **Step 1: Write the failing self-test:** scenarios `lint-pass` and `lint-fail` (a fixture workflow under
-      `tests/fixtures/ci/workflows-bad/` with an unpinned action and an injectable
-      `${{ github.event.pull_request.title }}` in `run:`, an unknown context and an unquoted `$VAR` in a `run:`), asserted as in Task 3.
+- [ ] **Step 1: Write the failing self-test:** scenarios `lint-pass` and `lint-fail` (a fixture workflow,
+      `tests/fixtures/ci/workflows-bad/bad.yml`, kept outside any `.github/` folder so neither CodeQL nor the
+      repository's own lint treats it as a live workflow, with an unpinned action and an injectable
+      `${{ github.event.pull_request.title }}` in `run:`, an unknown context and an unquoted `$VAR` in a `run:`),
+      asserted as in Task 3.
 - [ ] **Step 2: Push** with a stub. Expected: the asserts FAIL by name.
-- [ ] **Step 3: Implement** `workflow-lint.yml` and call it from `pull-request.yml`.
-- [ ] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean. Merge as
-      `feat: workflow linting (Refs shyden-labs/repo-template#292)`.
+- [ ] **Step 3: Implement** `workflow-lint.yml` and call it from `pull-request.yml`; run `gh actions-lock` to
+      lock every workflow, including `workflow-lint.yml` itself, and review the diff.
+- [ ] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean; code scanning
+      shows no alert from `tests/fixtures/`.
+- [ ] **Step 5 (lockfile, red then green, on real input):** push a commit that adds a `uses:` without
+      relocking. Expected: the lockfile check FAILS by name. Run `gh actions-lock`, push. Expected: PASSES.
+      Merge as `feat: workflow linting (Refs shyden-labs/repo-template#292)`.
 
 ### Task 5: The build-once release asset
 
@@ -241,8 +264,10 @@ which calls `build-release.yml` and deploys TEST, is built in the shyden.co.uk p
 - Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
   (`release` default, or `artifact` for the self-test)): checks out the tag,
   runs the build, attests it (`actions/attest`; `attest-build-provenance` is now a wrapper on it, and its README says new
-  workflows use `actions/attest`), and uploads it as a release asset with its
-  SHA-256 (no cache restore; `id-token`, `attestations` and `contents: write` permissions).
+  workflows use `actions/attest`), and with `release` creates the pre-release with the build and its SHA-256
+  attached (`gh release create "$TAG" --verify-tag --prerelease --generate-notes <files>`: draft, attach,
+  publish, GitHub's order for immutable releases) (no cache restore; `id-token`, `attestations` and
+  `contents: write` permissions). Each web project's entry workflow runs it on `push: tags: v*`.
 - repo-template is a starter kit, not a product: its releases are not pre-releases, and it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
 
 - [ ] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
@@ -308,13 +333,15 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
       all deleted in Task 3. So first replace those required checks with the new jobs (as Task 3 Step 7 did for
       `develop`), then merge a pull request from `develop` into `main` with a merge commit, make
       `main` the default branch,
-      confirm CodeQL default setup and secret scanning with push protection are on, and run
+      confirm CodeQL default setup and secret scanning with push protection are on, turn on the "Require
+      lockfile" policy in Actions settings and record whether a Free organization repository offers it, and run
       `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
 - [ ] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
       request to `main`.
 - [ ] **Step 3:** A session creates repo-template's first release on `main`'s head, as the App:
-      `gh release create v1.0.0 --target main --generate-notes` (a starter release is not a pre-release).
+      `gh release create v1.0.0 --target main --generate-notes` (a starter release is not a pre-release and
+      has no asset, so immutable releases need no draft step).
 - [ ] **Step 4: Verify:** `gh release view v1.0.0` shows it; its tag is recorded on shyden-labs/repo-template#292
       as the release each project copies from.
 - [ ] **Step 5:** Once that first release exists (the design's point for deleting `develop`), Shyden deletes

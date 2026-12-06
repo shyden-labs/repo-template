@@ -73,7 +73,9 @@ No project uses Firebase as a backend and no native app exists today (measured o
   domain must be in the account that owns the domain; custom domains take no wildcards. The free
   certificate covers one subdomain level. Cloudflare has no OIDC for API tokens yet
   (cloudflare/workers-sdk#11434).
-- Free plans by choice: Cloudflare free (10 D1 databases and 100 Workers per account), SonarCloud free (its
+- Free plans by choice (free, not all open source: GitHub, Cloudflare, SonarCloud and Codecov are hosted
+  services under their own terms; every tool CI runs is open source except CodeQL, whose command line is
+  free for public repositories under GitHub's CodeQL terms while its queries are MIT): Cloudflare free (10 D1 databases and 100 Workers per account), SonarCloud free (its
   standard gate only; custom gates are Team/Enterprise), Codecov free for public repositories, GitHub
   Actions free for public repositories. The only fees are store fees that shipping requires anyway
   (ShyTalk's existing store apps; Chrome Web Store's one-time $5 registration when steadyhand publishes).
@@ -124,7 +126,8 @@ Chosen: pilot then one by one.
    Google Testing Blog 2020 calls 90-99% per change reasonable). SonarCloud runs its free standard
    "Sonar way" gate for everything else. Overall coverage is reported, not gated.
 3. Dependency review (`actions/dependency-review-action`): no new dependency with a known vulnerability,
-   and Shyden's licence rule as a block list (`deny-licenses`: GPL, AGPL and SSPL; every other licence is
+   and Shyden's licence rule as a block list (`deny-licenses`: GPL, AGPL and SSPL, in their current SPDX
+   identifiers and the deprecated ones packages still declare, such as `GPL-3.0`; every other licence is
    allowed) (Shyden, 2026-12-07: "only block things that should be blocked. blacklist, not whitelist"). The action's README marks `deny-licenses` deprecated for possible removal in its
    next major version (actions/dependency-review-action#938); it works in the current one, and the
    Dependabot pull request for that next major version is held for a session's review, which keeps the
@@ -137,6 +140,8 @@ Chosen: pilot then one by one.
    refuses that form).
 6. End-to-end and integration tests: web apps against the ticket's own DEV; the library and the extension
    in the pull request itself (Playwright loads the built extension in Chromium).
+7. The workflow checks: GitHub's workflow checker, shellcheck, zizmor and the lockfile check (see Checking
+   the CI itself).
 
 Dependabot's pull requests run the same checks, with GitHub's Dependabot secrets holding only what a DEV
 preview and the scans need.
@@ -203,23 +208,24 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
 
 1. Each change's title says its kind (Conventional Commits), so the next version follows semantic
    versioning's rules: a breaking change raises the major number, a feature the minor, a fix the patch.
-2. When Shyden says a release is near, a session creates the GitHub release `vX.Y.Z` on `main`'s latest
-   commit as a pre-release, with GitHub's automatically generated release notes (`gh release create
-   --prerelease --generate-notes --target main`), acting as the project's App from the laptop as it does
-   for all its GitHub work. A tag made with a CI job's own token would start no workflows (GitHub docs); a
-   tag made by the App does, so the release's build starts with no key in CI.
-   The build runs on the workflow trigger `release` with type `published`, which GitHub documents as firing
-   for a published release or pre-release (that it fires for a release the App creates is checked on the
-   pilot's first candidate).
+2. When Shyden says a release is near, a session pushes the tag `vX.Y.Z` on `main`'s latest commit, acting
+   as the project's App from the laptop as it does for all its GitHub work. A tag pushed with a CI job's own
+   token would start no workflows (GitHub docs); one pushed by the App does, so the release's build starts
+   on `push: tags: v*` with no key in CI.
 3. The tag's reusable workflow builds the release once (for a Worker: the bundled output, later deployed
    unchanged with `wrangler deploy --no-bundle`, since TEST and PROD are Workers in different accounts and
-   cannot share a deployed version), attests its provenance (GitHub artifact
-   attestations, built in the project's own reusable build workflow and verified with `gh attestation
-   verify --signer-workflow` naming that workflow; GitHub's docs reach SLSA v1.0 Build Level 3 with a
-   reusable workflow but do not say whether one in the same repository counts, so no SLSA level is claimed), and keeps the build as an asset of
-   its GitHub release, not as a workflow artifact: public repositories keep workflow artifacts, runs and
-   check results at most 90 days (GitHub's retention, extended to checks and runs from 2026-10-01), and a
-   rollback may need an older build.
+   cannot share a deployed version), attests its provenance (GitHub artifact attestations, built in the
+   project's own reusable build workflow and verified with `gh attestation verify --signer-workflow` naming
+   that workflow; GitHub's docs reach SLSA v1.0 Build Level 3 with a reusable workflow but do not say whether
+   one in the same repository counts, so no SLSA level is claimed), then creates the GitHub pre-release with
+   the build attached and GitHub's generated notes (`gh release create --verify-tag --prerelease
+   --generate-notes <asset>`, which drafts, uploads, then publishes). Every repository has GitHub's immutable
+   releases on (free): a published release's assets and tag can never change and GitHub adds a release
+   attestation, while its title, notes, pre-release and latest marks stay editable; GitHub's documented order
+   for it is draft, attach, publish, which that command follows. The build is kept as a release asset, not a
+   workflow artifact: public repositories keep workflow artifacts, runs and check results at most 90 days
+   (GitHub's retention, extended to checks and runs from 2026-10-01), and a rollback may need an older build.
+   A release made with the job's own token starts no other workflow, so the same run goes on to TEST.
 4. TEST: the attestation is verified; a Time Travel bookmark is saved and TEST's data migrated; then the
    build is deployed, the smoke run, and then the full end-to-end and integration suites run against TEST
    (TEST is where those are performed, per Shyden's flow).
@@ -249,7 +255,10 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
 
 - **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the release tag is published to npm with trusted publishing (OIDC, no
   token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
-  `prod` environment, and only after the gate finds every check green and the full real-device run
+  `prod` environment, from a job in the entry workflow itself, never a reusable one (npm matches the
+  workflow filename registered on npmjs.com, and a report on npm/documentation#1755 found only the
+  caller's filename works; PyPI documents reusable workflows as unsupported, so every registry publish
+  follows this rule), and only after the gate finds every check green and the full real-device run
   with his sign-off posted on the tag's commit (his rule: no release without every device tested and
   signed off; this library drives those device runs).
 - **Browser extension (steadyhand):** DEV is the built extension attached to each pull request to load
@@ -259,7 +268,7 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
   Chrome Web Store API credential sits in `test` and `prod`; the store's review time counts toward
   the soak.
 - **Starter (repo-template):** hosts nothing, so no DEV, TEST, soak or PROD and no device run (it has no
-  product to put on a device). Pull request checks 1 to 5 above plus its self-test (it has no DEV for
+  product to put on a device). Pull request checks 1 to 5 and 7 above plus its self-test (it has no DEV for
   end-to-end tests); a session's tag makes a normal (not pre-)
   release, which is what projects copy the CI from.
 - **Mobile (ShyTalk's native app, when its work starts):** built in GitHub Actions on free runners for
@@ -271,6 +280,16 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
   Apple's production push service. Two store credentials, each the narrowest the store offers: an
   upload-only one in `dev` for the internal tracks (Play Console's per-app testing-track permission; App
   Store Connect's Developer role), and the full one only in `prod`.
+
+### What every project provides, and new kinds
+
+Every project today is Node and TypeScript (the web apps, the library, the extension, and the planned
+React Native app), so the shared checks call one contract of npm scripts: `build`, `format:check`, `lint`,
+`typecheck` and `test:coverage`, each failing on any finding. A project in another language, or a kind not
+listed above, does not bend its build into npm scripts: its checks job is written into repo-template first,
+with a passing and a failing fixture in the self-test, before that project's turn, as the mobile kind will
+be. A package registry is published to with its trusted publishing where it offers one (npm does; another
+registry's support is checked at its project's turn), from the entry workflow.
 
 ### Credentials
 
@@ -292,8 +311,14 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
   permission restores nothing from a cache (Shyden's rule; a poisoned cache written by a pull request's
   job would otherwise run beside the secret).
 - Secrets reach reusable workflows explicitly, never with `secrets: inherit` (it exposes every
-  secret). Third-party actions pinned to full commit SHAs; every job granted only the
-  permissions it uses.
+  secret). Every workflow is locked in GitHub's workflow lockfile, `.github/workflows/actions.lock` (generally available on Free plans since 2026-10-28; made with
+  GitHub's `gh actions-lock`, MIT), which also locks the actions each action uses, which a pin cannot reach;
+  Dependabot updates the reference and the lockfile in the same pull request, and the repository's "Require
+  lockfile" policy refuses an unlocked workflow. Workflows name each action by its exact version tag
+  (`@v4.1.0`), GitHub's documented form with a lockfile: the lock, checked by the runner at job start, holds
+  the commit, and `gh actions-lock` rewrites SHA references to tags (github/gh-actions-lock#264), so the
+  SHA-pin rule and the lockfile cannot both hold; zizmor's pinning audits stand down for locked workflows (its
+  docs). Actions in `.github/actions/`, which a lockfile cannot cover, keep full-SHA pins. Every job is granted only the permissions it uses.
 
 ### Dependencies
 
@@ -333,7 +358,12 @@ GitHub's own workflow checker, `@actions/languageservice` (MIT; the engine of Gi
 checks correctness: keys, `${{ }}` expressions and contexts, `needs:`, cron, and the inputs passed to actions
 and reusable workflows. shellcheck (GPL-3.0, only run, never shipped) checks every bash or sh `run:` script.
 zizmor checks security: injection, permissions, unpinned actions, risky triggers. GitHub's checker is a library
-with no command line, so a small script of ours runs it and feeds the scripts to shellcheck. No industry
+with no command line, so a small script of ours runs it and feeds the scripts to shellcheck. All three cover
+workflows and the repository's own actions (`.github/actions/`). zizmor's action runs with
+`advanced-security: false` and `annotations: true`: its default uploads findings to code scanning and never
+fails the job (its README), which would leave a required check green over a finding; this way a finding
+fails the job and still shows on the pull request's lines. GitHub's lockfile verify action
+(`github/gh-actions-lock`, `verify`) checks the lockfile against the workflows on every pull request. No industry
 standard set exists; actionlint was dropped on 2026-12-07 (no upstream commit since 2026-04-19, and it rejects
 the `$/` form). Workflows call actions and reusable workflows in their own repository with `$/`, GitHub's
 recommended form (changelog, 2026-07-30). They replace our own tests that read workflow files. Every required check runs on every pull
@@ -401,8 +431,8 @@ them), and tests that read documentation wording.
   if the delegation measure fails).
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the two rulesets (`main`, `hotfix/*`), squash-only merging with the pull request's
-  title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
-  protection; then deleting `develop` once the project's first release on the new process has gone live.
+  title, auto-merge allowed, merged branches deleted, immutable releases on, the "Require lockfile"
+  policy on, CodeQL default setup, secret scanning with push protection; then deleting `develop` once the project's first release on the new process has gone live.
 - Dependabot secrets (only what Dependabot's pull requests need): the DEV Cloudflare token, CI's Access
   service token, SonarCloud's token, Codecov's upload token.
 - A free Healthchecks.io account (email alerts), its free open-source plan applied for, and each check's
@@ -429,6 +459,8 @@ them), and tests that read documentation wording.
   environment's secrets without `secrets: inherit` (zizmor's docs say, as of March 2026, environment secrets
   "do not interact correctly with reusable workflows unless the caller workflow uses `secrets: inherit`").
   If not, deploy jobs live in the entry workflow instead of a reusable one.
+- That the "Require lockfile" policy can be set on a Free organization's repository and on a personal one
+  (steadyhand); the announcement names repository administrators but not the plans each level needs.
 - Measured 2026-12-07: Healthchecks.io checks across all projects number up to 19, against 20 free (100 on
   its free open-source plan); GitHub's release docs give release assets no expiry (2 GiB per file, 1000 per
   release).
@@ -450,6 +482,10 @@ email), and every wording that still names `develop`.
 - Preview addresses are `<pr>.dev.<domain>` (`<pr>-dev.<domain>` only under the front-door fallback).
 - DEV main's database is seeded once and migrated on each deploy, like TEST's.
 - The library and extension have no per-ticket DEV; their end-to-end tests run in the pull request.
+
+## For Shyden's approval
+
+- The lockfile replaces his full-SHA pin rule in workflows (exact version tags plus the lock), above.
 
 ## Left to the builder
 
