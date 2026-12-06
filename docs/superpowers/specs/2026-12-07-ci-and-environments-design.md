@@ -286,8 +286,9 @@ merge themselves when every required check is green; majors get a session's revi
   silently disabling a scheduled workflow after 60 days without repository activity (GitHub docs).
 - Scheduled jobs: the preview sweep, the token-expiry check, and each rebuilt job below.
 - Token expiry: reading a production token's expiry means using it, which would wait for Shyden's approval
-  every day. So when he creates a token he records its expiry date as a plain (non-secret) GitHub variable
-  beside it; a daily job reads those dates and fails, which emails him through its check, a month before
+  every day. So when he creates a token he records its expiry date as a plain (non-secret) repository variable
+  (not an environment variable, which only jobs using that environment can read, and a `production` job
+  would wait for his approval); a daily job reads those dates and fails, which emails him through its check, a month before
   one passes (shyden.co.uk's `access-expiry` job does this today for one token).
 
 ### Checking the CI itself
@@ -364,7 +365,7 @@ them), and tests that read documentation wording.
   service token, SonarCloud's token, Codecov's upload token.
 - A free Healthchecks.io account (email alerts), its free open-source plan applied for, and each check's
   ping address stored as a repository secret (the App cannot write secrets).
-- Recording each Cloudflare token's and Access service token's expiry date as a GitHub variable.
+- Recording each Cloudflare token's and Access service token's expiry date as a repository variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
 - Storing each project's (and `shyden-labs/ci`'s) App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
