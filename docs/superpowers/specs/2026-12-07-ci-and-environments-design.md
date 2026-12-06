@@ -51,7 +51,7 @@ consuming the work it exists to support.
 | ShyTalk | Web app on Cloudflare Workers (Astro, better-auth, migrations). A native app (React Native + Expo, shipped as updates to the existing store apps `com.shyden.shytalk`) is planned, not started; Firebase only for its future Android push | Web app now; mobile later |
 | playwright-devices | Library published to npm | Library |
 | steadyhand | Becoming a Chrome extension (Python packages kept as reference only); nothing released | Browser extension |
-| repo-template | The starter; hosts only a rehearsal site | Starter |
+| repo-template | The starter and the CI's source; its rehearsal site is removed in the start-over, so it hosts nothing | Starter |
 
 No project uses Firebase as a backend and no native app exists today (measured on each `develop`).
 
@@ -92,7 +92,7 @@ public-beta standard: Chrome/Firefox channels, store beta tracks). TEST is publi
 (both standard). The queue needs every required check to report on its merged commit, undocumented for
 Codecov and SonarCloud, and personal repositories cannot have one. Chosen: up to date, in all seven.
 
-**Shared CI.** Each project's own copy taken from repo-template (how GitHub template repositories work: a
+**Where each project's CI comes from.** Each project's own copy taken from repo-template (how GitHub template repositories work: a
 repository created from a template "starts with a single commit", with "unrelated histories", GitHub
 docs) against reusable workflows called across
 repositories and updated by Dependabot. Chosen: the copy (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template"). A later template fix reaches a
