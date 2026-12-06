@@ -6,11 +6,11 @@ import { jobsOf } from './workflow-honesty.ts';
 import { judge, main, realDeps, type Deps } from '../../scripts/develop-history.ts';
 
 /**
- * develop takes squashed tickets, and one kind of merge commit alone: main merged back in, so a
- * security fix released from main returns to develop (shyden-labs/repo-template#236 AC2; Shyden
- * 2026-11-29, global CLAUDE.md "One release process, every project"). Each commit a push brings to
- * develop is judged: a merge commit passes only with two parents, the second on main. git is stood
- * in: a unit test starts no process.
+ * develop takes squashed tickets, and one kind of merge commit alone: one that brings in commits
+ * from main that develop lacked, so main's history stays inside develop and a release can keep
+ * fast-forwarding main (shyden-labs/repo-template#236; Shyden 2026-12-06: every branch takes main
+ * in, and whatever reaches develop from main lands as a merge commit, the git-flow standard). Each
+ * commit a push brings to develop is judged. git is stood in: a unit test starts no process.
  */
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
@@ -29,22 +29,24 @@ describe('judge', () => {
     expect(judge([[A, B]], () => false)).toEqual([]);
   });
 
-  it('passes a merge commit whose second parent is on main', () => {
-    expect(judge([[A, B, M]], (sha) => sha === M)).toEqual([]);
+  it('passes a merge commit whose merged side brings in commits from main that develop lacked', () => {
+    expect(judge([[A, B, M]], (first, second) => first === B && second === M)).toEqual([]);
   });
 
-  it('names a merge commit whose second parent is not on main', () => {
+  it('names a merge commit that brings nothing from main, such as a ticket merged unsquashed', () => {
     expect(judge([[A, B, C]], () => false)).toEqual([
-      `${A.slice(0, 7)} merges ${C.slice(0, 7)}, which main does not hold: develop takes a merge from main alone`,
+      `${A.slice(0, 7)} merges ${C.slice(0, 7)}, which brings nothing from main: develop takes a merge commit only when it brings in main`,
     ]);
   });
 
   it('names a merge of more than two parents', () => {
-    expect(judge([[A, B, M, D]], () => true)).toEqual([`${A.slice(0, 7)} has 3 parents: develop takes a merge from main alone`]);
+    expect(judge([[A, B, M, D]], () => true)).toEqual([
+      `${A.slice(0, 7)} has 3 parents: develop takes a merge commit only when it brings in main`,
+    ]);
   });
 });
 
-function deps({ list = `${A} ${B}\n`, onMain = [] as string[] } = {}) {
+function deps({ list = `${A} ${B}\n`, bringing = [] as string[] } = {}) {
   const calls: string[][] = [];
   const lines: string[] = [];
   const d: Deps = {
@@ -52,9 +54,9 @@ function deps({ list = `${A} ${B}\n`, onMain = [] as string[] } = {}) {
       calls.push(args);
       return list;
     },
-    onMain: (sha) => {
-      calls.push(['on-main', sha]);
-      return onMain.includes(sha);
+    bringsFromMain: (first, second) => {
+      calls.push(['brings-from-main', first, second]);
+      return bringing.includes(second);
     },
     log: (line) => lines.push(line),
   };
@@ -66,7 +68,7 @@ describe('main', () => {
     const { d, calls, lines } = deps();
     expect(main([B, A], d)).toBe(0);
     expect(calls).toEqual([['rev-list', '--parents', `${B}..${A}`]]);
-    expect(lines).toEqual(['Commits judged on develop: 1. None is a merge from anywhere but main.']);
+    expect(lines).toEqual(['Commits judged on develop: 1. Every merge commit brings in main.']);
   });
 
   it("judges only the pushed commit when there is no earlier one, as on a branch's first push", () => {
@@ -76,10 +78,10 @@ describe('main', () => {
   });
 
   it('fails naming each wrong merge', () => {
-    const { d, lines } = deps({ list: `${A} ${B} ${C}\n${B} ${D} ${M}\n`, onMain: [M] });
+    const { d, lines } = deps({ list: `${A} ${B} ${C}\n${B} ${D} ${M}\n`, bringing: [M] });
     expect(main([D, A], d)).toBe(1);
     expect(lines).toEqual([
-      `::error title=develop took a merge from outside main::${A.slice(0, 7)} merges ${C.slice(0, 7)}, which main does not hold: develop takes a merge from main alone`,
+      `::error title=develop took a merge that does not bring in main::${A.slice(0, 7)} merges ${C.slice(0, 7)}, which brings nothing from main: develop takes a merge commit only when it brings in main`,
     ]);
   });
 
@@ -99,24 +101,32 @@ describe('realDeps', () => {
     expect(exec).toHaveBeenCalledWith('/fixed/git', ['rev-list', 'x'], OPTIONS);
   });
 
-  it('reads a commit as on main when origin/main holds it', () => {
-    exec.mockReturnValue('');
-    expect(realDeps().onMain(M)).toBe(true);
-    expect(exec).toHaveBeenCalledWith('/fixed/git', ['merge-base', '--is-ancestor', M, 'origin/main'], OPTIONS);
+  // The main commits the merged side holds are those up to its merge base with origin/main; it
+  // brings in main when any of them is missing from the first parent.
+  it('reads a merge as bringing in main when main commits it holds are missing from develop', () => {
+    exec.mockReturnValueOnce(`${M}\n`).mockReturnValueOnce('2\n');
+    expect(realDeps().bringsFromMain(B, C)).toBe(true);
+    expect(exec).toHaveBeenNthCalledWith(1, '/fixed/git', ['merge-base', C, 'origin/main'], OPTIONS);
+    expect(exec).toHaveBeenNthCalledWith(2, '/fixed/git', ['rev-list', '--count', M, `^${B}`], OPTIONS);
   });
 
-  it('reads a commit as not on main from git exiting 1', () => {
-    exec.mockImplementation(() => {
+  it('reads a merge as bringing nothing when develop already holds every main commit it has', () => {
+    exec.mockReturnValueOnce(`${M}\n`).mockReturnValueOnce('0\n');
+    expect(realDeps().bringsFromMain(B, C)).toBe(false);
+  });
+
+  it('reads a merge as bringing nothing when its side shares no history with main, from git exiting 1', () => {
+    exec.mockImplementationOnce(() => {
       throw Object.assign(new Error('Command failed'), { status: 1 });
     });
-    expect(realDeps().onMain(C)).toBe(false);
+    expect(realDeps().bringsFromMain(B, C)).toBe(false);
   });
 
   it('lets any other git failure through', () => {
     exec.mockImplementation(() => {
       throw Object.assign(new Error('fatal: bad object'), { status: 128 });
     });
-    expect(() => realDeps().onMain(C)).toThrow('fatal: bad object');
+    expect(() => realDeps().bringsFromMain(B, C)).toThrow('fatal: bad object');
   });
 
   it('prints a line', () => {
@@ -135,7 +145,7 @@ describe('ci.yml', () => {
     expect(job).toContain(
       withoutYamlQuotes(
         [
-          '      - name: Refuse a merge from anywhere but main',
+          '      - name: Refuse a merge commit that does not bring in main',
           "        if: ${{ github.event_name == 'push' }}",
           '        env:',
           '          BEFORE: ${{ github.event.before }}',

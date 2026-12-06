@@ -18,10 +18,13 @@ a version tag.
 ## Steps
 
 1. **A ticket gets its own branch off develop.** One branch per ticket. Tests
-   are written first and seen failing, then the code. Before each push the
-   pre-push hook first checks that the branch already contains `origin/main`,
-   and stops before running any check if it does not. Then it waits its turn
-   in the machine-wide queue and runs format, lint and typecheck.
+   are written first and seen failing, then the code. Every branch takes
+   `main` in, by a merge and never a rebase (shyden-labs/repo-template#236): before each push
+   the pre-push hook merges `origin/main` into a branch that lacks it and stops,
+   so the next push runs every check on the merged code; a conflict stops it
+   naming the files. Then it waits its turn in the machine-wide queue and runs
+   format, lint and typecheck. CI fails any pull request whose branch lacks
+   `origin/main`.
 2. **Its pull request is squash-merged into develop when every check is
    green.** CI runs the full suite, coverage and SonarCloud on the pull
    request. A session merges it without asking once every check has passed on
@@ -61,8 +64,12 @@ a version tag.
 10. **Security fixes from Dependabot land on main first.** GitHub opens
     Dependabot's security pull requests only against the default branch.
     Each one is released from `main` the same way: tag, TEST, every check,
-    Shyden's approval. `main` is then merged back into `develop`, the only
-    merge commit `develop` takes. Routine version updates target `develop`.
+    Shyden's approval. `main` then reaches `develop` through the next branch
+    that takes it in, whose pull request lands as a merge commit, never a
+    squash, so `main`'s history stays inside `develop` and the next release can
+    still fast-forward `main` (the git-flow standard). That is the only merge
+    commit `develop` takes: CI refuses one that brings nothing from `main`.
+    Routine version updates target `develop`.
 11. **A rollback redeploys the previous good tag.** When fixing forward is too
     slow, Shyden approves a production deploy of the last good tag, through
     the same job, with no checks re-run since that tag already passed them.
