@@ -296,8 +296,10 @@ from a branch other than the default),
 
 ### Task 8: One `main`, and repo-template's first release
 
-- [ ] **Step 1 (Shyden):** merge a pull request from `develop` into `main` with a merge commit (`main`'s current
-      ruleset requires a pull request and takes merge commits only, so a direct push would be refused), make
+- [ ] **Step 1 (Shyden):** `main`'s live ruleset (read 2026-12-07) requires a pull request, takes merge commits
+      only, has no bypass, and requires `build-and-test`, `coverage`, `sonarcloud / sonarcloud` and `release-cut`,
+      all deleted in Task 3. So first replace those required checks with the new jobs (as Task 3 Step 7 did for
+      `develop`), then merge a pull request from `develop` into `main` with a merge commit, make
       `main` the default branch,
       confirm CodeQL default setup and secret scanning with push protection are on, and run
       `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
