@@ -30,6 +30,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - Every service free; every repository public.
 - Third-party actions pinned to full commit SHAs with a `# vX.Y.Z` comment. Entry workflows call
   reusable workflows by local path (`./.github/workflows/<name>.yml`); no workflow calls another repository's.
+- Every `actions/checkout` sets `persist-credentials: false` (zizmor's `artipacked` audit).
 - Every job declares only the permissions it uses; a job holding a secret or write permission restores no
   cache; secrets passed explicitly, never `secrets: inherit`.
 - Every required job runs on every pull request (no path filters, no skip-and-succeed); the only conditional
@@ -156,7 +157,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 - Produces: `checks.yml` with `on: workflow_call` inputs `working-directory` (default `.`),
   `node-version-file` (default `package.json`); secrets
-  `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); inputs `codecov` and `sonar` (booleans, default `true`; the self-test passes
+  `codecov-token` (optional, used only when `github.event.pull_request.user.login == 'dependabot[bot]'` (zizmor's `bot-conditions`: `github.actor` is spoofable)), `sonar-token` (required); inputs `codecov` and `sonar` (booleans, default `true`; the self-test passes
   `false`, so fixtures never upload to the real projects), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
   the self-test passes a fixture branch's two commits); jobs
   `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`: inputs
@@ -263,7 +264,7 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
 
 **Interfaces:**
 
-- Produces: `dependabot-automerge.yml` (`workflow_call`, runs only when `github.actor == 'dependabot[bot]'`,
+- Produces: `dependabot-automerge.yml` (`workflow_call`, runs only when `github.event.pull_request.user.login == 'dependabot[bot]'` (zizmor's `bot-conditions`: `github.actor` is spoofable),
   permissions `contents: write`, `pull-requests: write`): `dependabot/fetch-metadata`, then
   `gh pr merge --auto --squash` for `version-update:semver-patch` and `semver-minor`.
 - Produces: `dependabot-update.yml` (`workflow_call`, secrets `app-client-id`, `app-private-key`): lists open Dependabot pull requests whose base moved and calls the "update a

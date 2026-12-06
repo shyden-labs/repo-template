@@ -313,7 +313,9 @@ merge themselves when every required check is green; majors get a session's revi
 - Switching auto-merge on follows GitHub's documented pattern ("Automate Dependabot with Actions"):
   `dependabot/fetch-metadata` reads the update type, then `gh pr merge --auto --squash` (squash, as the ruleset allows only squash; GitHub's example uses
   `--merge`) with the job's own token
-  (contents and pull-request write). It runs none of the pull request's code.
+  (contents and pull-request write). It runs none of the pull request's code, runs on `pull_request` (not
+  `pull_request_target`, per GitHub's guide), and recognises Dependabot by the pull request's author
+  (`github.event.pull_request.user.login`), since `github.actor` can be spoofed (zizmor's `bot-conditions`).
 - Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`. So on each
   push to `main`, a job holding the App token brings any Dependabot pull request that is behind up to date
   (a branch update with the job's own token would start no checks). It runs no pull request's code and
