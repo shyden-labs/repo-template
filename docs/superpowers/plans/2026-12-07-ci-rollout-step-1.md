@@ -191,7 +191,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - [ ] **Step 7 (Shyden):** `develop`'s existing ruleset requires the old CI's checks (`build-and-test` among
       them), which this pull request deletes, so it could never merge. Shyden replaces those required checks
       with the new jobs (`verify`, `dependency-review`, `pr-title`, `sonarcloud` and each `assert-*`, pinned to
-      GitHub Actions); read the ruleset back. Then merge as `feat: reusable pull-request checks replace the old CI (Refs shyden-labs/repo-template#292)`.
+      GitHub Actions), each named exactly as the pull request's check runs report it (a called workflow's job
+      reports as `<calling job> / <job>`, as the old `sonarcloud / sonarcloud` does); read the ruleset back. Then merge as `feat: reusable pull-request checks replace the old CI (Refs shyden-labs/repo-template#292)`.
 
 ### Task 4: Workflow linting
 
