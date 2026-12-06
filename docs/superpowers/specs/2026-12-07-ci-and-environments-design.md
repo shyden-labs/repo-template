@@ -31,7 +31,8 @@ project runs the same way, so CI stops consuming the work it exists to support.
 
 - A second home-grown mechanism where a standard tool exists.
 - Any project drifting from the shared workflows by hand edits.
-- A build reaching PROD that is not the one TEST tested, or with unverified provenance.
+- A build reaching PROD that is not the one TEST tested (ShyTalk's app: not built from the same commit
+  as the tested beta build), or with unverified provenance.
 - Long-lived credentials where the provider supports OIDC.
 
 ## Constraints
@@ -92,9 +93,9 @@ preview and the scans need.
 
 | Environment | What it is | Who reaches it | Data | Deployed by |
 | --- | --- | --- | --- | --- |
-| DEV, per ticket | `dev-<pr>.<domain>`, one per open pull request; ShyTalk: an internal-track build | Cloudflare Access (people); Access service tokens (CI) | Fresh D1 per preview from schema + seed, deleted with the preview; ShyTalk: shared DEV Firebase project with seeded test accounts | Every push to the ticket's branch; torn down on merge or close |
+| DEV, per ticket | `dev-<pr>.<domain>`, one per open pull request; ShyTalk: a build on Play internal testing and TestFlight internal (store-installed, so Firebase App Check accepts it) | Cloudflare Access (people); Access service tokens (CI) | Fresh D1 per preview from schema + seed, deleted with the preview; ShyTalk: shared DEV Firebase project with seeded test accounts | Every push to the ticket's branch; torn down on merge or close |
 | DEV, main | `dev.<domain>`, persistent integration of `main` | Cloudflare Access | Persistent DEV database, migrated each deploy | Every merge to `main` |
-| TEST | `test.<domain>`, the public beta; ShyTalk: the store beta track | Public, with its sign-up switch | Persistent, migrated by each candidate exactly as PROD will be; never copied from PROD; ShyTalk's beta uses the production backend | A release-candidate tag `vX.Y.Z-rc.N` |
+| TEST | `test.<domain>`, the public beta; ShyTalk: the store beta track, its beta build pointing at ShyTalk's TEST backend | Public, with its sign-up switch | Persistent, migrated by each candidate exactly as PROD will be; never copied from PROD, for every project, ShyTalk included | A release-candidate tag `vX.Y.Z-rc.N` |
 | PROD | The live product; ShyTalk: the store | Public | Production | A release tag `vX.Y.Z`, after Shyden's approval |
 
 - GitHub environments: `dev` (any branch), `test` (only `-rc` tags), `production` (release tags, Shyden
@@ -102,6 +103,14 @@ preview and the scans need.
   itself, since tag patterns cannot exclude them.
 - Settings differ by environment at deploy time, never baked into a build (twelve-factor config), so
   one build serves TEST and PROD.
+- The one exception is ShyTalk's app, whose backend address is built in. There is no industry standard
+  for which backend a mobile beta uses (Apple's forums leave it open; a security guide and Telegram keep
+  testers on a separate test backend), so Shyden chose (2026-12-07): the beta uses ShyTalk's TEST
+  backend. The app is built per environment from the same commit (Android product flavors, iOS build
+  configurations, the usual mobile practice): the beta build points at TEST, the store build at PROD,
+  both attested. The store build is checked on the internal track against PROD (smoke) before Shyden
+  approves, since it is not byte-identical to the tested beta build. TestFlight builds use Apple's
+  production push service, so ShyTalk's TEST backend sends pushes with production push credentials.
 - ShyTalk's DEV app reaches its DEV backend through Firebase App Check and normal sign-in with DEV
   accounts. ShyDesk's embed: public static widget files, and a DEV API accepting only listed DEV origins
   with the DEV embed key. Every human-facing DEV page is behind Cloudflare Access. The DEV pass is retired.
@@ -116,8 +125,8 @@ preview and the scans need.
 3. The tag's reusable workflow builds the release **once**, attests its provenance (GitHub artifact
    attestations; SLSA Build Level 3 when built from a reusable workflow), and keeps the build.
 4. TEST: the attestation is verified, the build deployed, TEST's data migrated, the smoke run. ShyTalk:
-   the candidate goes to the store beta track (TestFlight external, Play open/closed testing; store
-   review may delay it by hours).
+   the candidate's beta build goes to the store beta track (TestFlight external, Play open/closed
+   testing; store review may delay it by hours).
 5. Before PROD, all of: every automated check on the candidate green (end-to-end, integration, smoke);
    the full real-device run over every device with Shyden's sign-off; at least 24 hours on TEST with no
    open bug labelled blocking. A fix means a new ticket merged to `main` and the next candidate (`rc.2`).
@@ -186,6 +195,10 @@ scripts, the pre-push checks, and tests that read documentation wording.
 - Confirming Dependabot alerts and security updates are on.
 
 ## To measure before building
+
+- That release-please produces hand-cut `vX.Y.Z-rc.N` candidates (its `prerelease-type` setting; no
+  confirmed example found). Measured in a throwaway repository; if not, use git-cliff, which also works
+  from Conventional Commits and computes the next version on demand.
 
 - Cloudflare D1's database limit on the plan in use, against the most pull requests open at once
   (cap concurrent previews if needed).
