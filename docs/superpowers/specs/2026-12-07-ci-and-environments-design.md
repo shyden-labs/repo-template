@@ -106,8 +106,7 @@ Chosen: pilot then one by one.
 ### Branches and merges
 
 - One branch, `main`, the default. Each ticket's branch comes off `main`.
-- Pull requests are squash-merged; the squash commit takes the pull request's title and body (repository
-  settings).
+- Pull requests are squash-merged; the squash commit takes the pull request's title (repository setting).
 - `main` ruleset, identical in all seven: pull request required; required checks pass and the branch is up
   to date with `main`; squash only; no force push or deletion; signed commits; no bypass for anyone. A
   second ruleset on `hotfix/*` has the same rules except deletion, since a hotfix branch is deleted once its
@@ -200,15 +199,15 @@ Around all environments:
 
 ### Releases
 
-release-please's standard flow (Conventional Commits; semantic versioning):
+A release is a version tag on `main`, the standard tag-triggered release, with no key in CI (Shyden, 2026-12-07: "we shouldn't need a key to make a release. we can just tag a release from main"):
 
-1. release-please keeps a release pull request open on `main` with the next version and the
-   `CHANGELOG.md` entries. It runs with the project's App token, because a pull request or tag created with
-   the job's own token starts no workflows (GitHub docs), so neither its checks nor the TEST deploy would
-   run. The App holds contents and pull-request write, and no rule bypass.
-2. When Shyden says a release is near, a session merges the release pull request once its checks pass.
-   That merge cuts the candidate: release-please tags `vX.Y.Z` and creates the GitHub release as a
-   pre-release.
+1. Each change's title says its kind (Conventional Commits), so the next version follows semantic
+   versioning's rules: a breaking change raises the major number, a feature the minor, a fix the patch.
+2. When Shyden says a release is near, a session creates the GitHub release `vX.Y.Z` on `main`'s latest
+   commit as a pre-release, with GitHub's automatically generated release notes (`gh release create
+   --prerelease --generate-notes --target main`), acting as the project's App from the laptop as it does
+   for all its GitHub work. A tag made with a CI job's own token would start no workflows (GitHub docs); a
+   tag made by the App does, so the release's build starts with no key in CI.
 3. The tag's reusable workflow builds the release once (for a Worker: the bundled output, later deployed
    unchanged with `wrangler deploy --no-bundle`, since TEST and PROD are Workers in different accounts and
    cannot share a deployed version), attests its provenance (GitHub artifact
@@ -237,20 +236,15 @@ release-please's standard flow (Conventional Commits; semantic versioning):
    Shyden's approval (it is a PROD deploy), and he is notified. Every schema change is backward-compatible
    (expand-and-contract), so the previous build runs on the new schema.
 8. Urgent fix while `main` holds unreleased work: the fix merges to `main` first, is cherry-picked to a
-   short-lived `hotfix/vX.Y.Z` branch from the live tag, where release-please makes the patch release
-   through the same path; the branch is deleted after (trunkbaseddevelopment.com, "branch for release").
-   Once released, if `main`'s next version would not be above the hotfix's, a pull request to `main`
-   carries `Release-As: <next version>` in its body, release-please's documented override (its README), so
-   the next release moves past the hotfix's tag. Editing the manifest would not work: release-please reads
-   the manifest at its last merged release pull request (its manifest-releaser docs). The pull request's
-   body reaches the commit because squash merges take it as the commit message (repository setting). The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
+   short-lived `hotfix/vX.Y.Z` branch from the live tag, where a session tags the patch release (one
+   above the live version) through the same path; the branch is deleted after (trunkbaseddevelopment.com, "branch for release").
+   The next release from `main` takes a version above the hotfix's, which the session reads from the tags. The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
    24-hour soak starts again (expand-and-contract keeps the older hotfix code working on TEST's newer
    schema meanwhile).
 
 ### The other kinds
 
-- **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the tag from
-  release-please's merged release pull request is published to npm with trusted publishing (OIDC, no
+- **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the release tag is published to npm with trusted publishing (OIDC, no
   token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
   `prod` environment, and only after the gate finds every check green and the full real-device run
   with his sign-off posted on the tag's commit (his rule: no release without every device tested and
@@ -263,8 +257,8 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   the soak.
 - **Starter (repo-template):** hosts nothing, so no DEV, TEST, soak or PROD and no device run (it has no
   product to put on a device). Pull request checks 1 to 5 above plus its self-test (it has no DEV for
-  end-to-end tests); release-please's merged
-  release pull request makes a normal (not pre-) release, which is what projects copy the CI from.
+  end-to-end tests); a session's tag makes a normal (not pre-)
+  release, which is what projects copy the CI from.
 - **Mobile (ShyTalk's native app, when its work starts):** built in GitHub Actions on free runners for
   public repositories; DEV builds to Play internal testing and TestFlight internal; TEST is the store beta
   track with a build pointing at ShyTalk's TEST backend (Shyden's choice: there is no standard for a
@@ -284,14 +278,10 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   outside `prod`.
 - Cloudflare Access service tokens (CI's way through Access, two request headers) are long-lived and rotate
   on the same schedule.
-- In CI, the project's App is used only by release-please, and to bring Dependabot's pull requests up to date when
-  they fall behind `main` (below), each from a job that runs no pull request's code. Its key is a repository secret
-  (not an environment, since nothing is deployed with it). Forks and Dependabot's pull requests never
-  receive repository secrets, so only branches the project's own sessions push could read it, and those
-  sessions already hold the same key to act as the App. zizmor's `secrets-outside-env` audit would advise an
-  environment here, but since zizmor 1.24.0 it reports only under its "auditor" persona, and Shyden's rule
-  keeps environments for the places we deploy to. Outside CI, a session uses the App (as for all
-  its GitHub work) to post the device sign-off status the PROD gate reads.
+- No CI job holds the project's App key. Sessions act as the App from the laptop, as for all their GitHub
+  work: they tag releases, bring Dependabot's pull requests up to date, and post the device sign-off
+  status the PROD gate reads. The only keys in CI are the deploy keys in `dev`, `test` and `prod` and the
+  analysis tokens.
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
   token, also copied to Dependabot secrets.
@@ -316,10 +306,9 @@ merge themselves when every required check is green; majors get a session's revi
   (contents and pull-request write). It runs none of the pull request's code, runs on `pull_request` (not
   `pull_request_target`, per GitHub's guide), and recognises Dependabot by the pull request's author
   (`github.event.pull_request.user.login`), since `github.actor` can be spoofed (zizmor's `bot-conditions`).
-- Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`. So on each
-  push to `main`, a job holding the App token brings any Dependabot pull request that is behind up to date
-  (a branch update with the job's own token would start no checks). It runs no pull request's code and
-  reads only GitHub's own data about it. The App key never sits in a Dependabot secret.
+- Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`, and an
+  update made by a CI job's own token would start no checks. So a session brings any Dependabot pull
+  request that is behind up to date (`gh pr update-branch`, as the App), which starts its checks.
 
 ### Nothing stops silently
 
@@ -360,8 +349,7 @@ machine-wide queue stays for unit-test runs.
   and seed commands (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template"). The copy is the project's own from then on: nothing in it calls
   repo-template. A template fix reaches a project when its session copies it in through an ordinary pull
   request, after that project's full checks pass.
-- repo-template releases itself with release-please (semver tags, its App key as a repository
-  secret), under the same rulesets. Each pull request that copies the CI into a project names the template release it
+- repo-template releases the same way (a session's semver tag on `main`), under the same rulesets. Each pull request that copies the CI into a project names the template release it
   came from. When a template release changes the CI, the repo-template session tells every project's
   session which files changed and why, so each copies the fix in at once rather than drifting.
 
@@ -405,7 +393,7 @@ them), and tests that read documentation wording.
   if the delegation measure fails).
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the two rulesets (`main`, `hotfix/*`), squash-only merging with the pull request's
-  title and body, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
+  title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
   protection; then deleting `develop` once the project's first release on the new process has gone live.
 - Dependabot secrets (only what Dependabot's pull requests need): the DEV Cloudflare token, CI's Access
   service token, SonarCloud's token, Codecov's upload token.
@@ -414,8 +402,6 @@ them), and tests that read documentation wording.
 - Recording each Cloudflare token's and Access service token's expiry date as a repository variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
-- Storing each project's App key as a repository secret for release-please and the
-  job that brings Dependabot's pull requests up to date (contents and pull-request write, no bypass).
 - For playwright-devices: the trusted publisher on npmjs.com. For steadyhand, at its turn: the Chrome Web
   Store account. For ShyTalk's app, when it starts: store API access.
 
@@ -451,7 +437,7 @@ email), and every wording that still names `develop`.
 
 ## Calls made in writing this up (not decided with Shyden; correct any)
 
-- A session merges release-please's release pull request once Shyden says, and starts each promotion.
+- A session tags each release once Shyden says, and starts each promotion.
 - The tester bug label that holds a release is `blocking`.
 - Preview addresses are `<pr>.dev.<domain>` (`<pr>-dev.<domain>` only under the front-door fallback).
 - DEV main's database is seeded once and migrated on each deploy, like TEST's.

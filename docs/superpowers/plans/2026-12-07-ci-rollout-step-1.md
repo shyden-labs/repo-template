@@ -17,7 +17,7 @@ previews, TEST, PROD) are not in this step: they need a real hosted product and 
 pilot's own plan.
 
 **Tech Stack:** GitHub Actions (reusable workflows), Node 26 / TypeScript / Vitest (setup script and fixtures),
-release-please, actionlint, zizmor, `actions/dependency-review-action`, `amannn/action-semantic-pull-request`,
+actionlint, zizmor, `actions/dependency-review-action`, `amannn/action-semantic-pull-request`,
 `dependabot/fetch-metadata`, Codecov (`codecov/codecov-action`, OIDC), SonarCloud
 (`SonarSource/sonarqube-scan-action`), `actions/attest`, `actions/create-github-app-token`, husky and
 lint-staged.
@@ -50,7 +50,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
    must reject it. Pinned in Task 3.
 4. **A forbidden or undetected licence arriving through a dependency.** Dependency review must fail. Pinned in
    Task 3 (fixture branch adds a GPL dependency; another adds one with no detectable licence).
-5. **A Dependabot branch behind `main`.** The update job must bring it up to date with the App token and start
+5. **A Dependabot branch behind `main`.** A session's `gh pr update-branch` must bring it up to date and start
    its checks. Pinned in Task 6.
 
 ---
@@ -59,17 +59,14 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 **Files:** none (account and repository settings). repo-template already has its App; no new repository.
 
-- [ ] **Step 1 (Shyden):** in repo-template, store the App's key and client id as repository secrets
-      `APP_PRIVATE_KEY` and `APP_CLIENT_ID` (environments are only DEV, TEST and PROD, per Shyden).
-- [ ] **Step 2 (Shyden):** install Codecov's GitHub App on repo-template; store `CODECOV_TOKEN` and
+- [ ] **Step 1 (Shyden):** install Codecov's GitHub App on repo-template; store `CODECOV_TOKEN` and
       `SONAR_TOKEN` as Dependabot secrets in repo-template.
-- [ ] **Step 3 (Shyden):** create the free Healthchecks.io account (email alerts) and apply for its
+- [ ] **Step 2 (Shyden):** create the free Healthchecks.io account (email alerts) and apply for its
       open-source plan (Business plan free for open-source projects, per its pricing page); create one daily
       check for repo-template and store its ping address as the repository secret `HEALTHCHECK_DAILY_URL`;
       record the expiry dates of `SONAR_TOKEN` and `CODECOV_TOKEN` as repository variables `SONAR_TOKEN_EXPIRES`
       and `CODECOV_TOKEN_EXPIRES`.
-- [ ] **Step 4 (verify):** `gh secret list -R shyden-labs/repo-template` lists `APP_PRIVATE_KEY`,
-      `APP_CLIENT_ID` and `HEALTHCHECK_DAILY_URL`, and `gh secret list --app dependabot` lists `CODECOV_TOKEN` and
+- [ ] **Step 3 (verify):** `gh secret list -R shyden-labs/repo-template` lists `HEALTHCHECK_DAILY_URL`, and `gh secret list --app dependabot` lists `CODECOV_TOKEN` and
       `SONAR_TOKEN` (names only; values are never read).
 
 ### Task 1: Measure-first trials for step 1
@@ -81,10 +78,8 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       and record both.
 - [x] **Step 2:** Release assets do not expire (recorded 2026-12-07).
 - [x] **Step 3:** Healthchecks count: up to 19 of 20 free; open-source plan gives 100 (recorded 2026-12-07).
-- [x] **Step 4:** release-please's docs, read 2026-12-07: `include-component-in-tag: false` names tags
-      `v<release-version>` (docs/manifest-releaser.md); the next version comes from the manifest at the last
-      merged release pull request, so a hotfix's version is passed with a `Release-As: x.y.z` commit body (its
-      README), not a manifest edit (design updated). The first real hotfix confirms it live.
+- [x] **Step 4:** Replaced: releases are a session's tag on `main` (Shyden, 2026-12-07: "we shouldn't need a key
+      to make a release. we can just tag a release from main"), so no release-please behaviour is measured.
 
 ### Task 2: The repository-setup script
 
@@ -110,8 +105,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `non_fast_forward`; `required_signatures`; `bypass_actors: []`; `code_scanning` rule for CodeQL; and
       `auditRulesets` returning `'a required check counts from any app: build'` for a check with no
       `integration_id`. Repository settings: `allow_squash_merge: true`, `allow_merge_commit: false`,
-      `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`,
-      `squash_merge_commit_message: 'PR_BODY'` (so a `Release-As` line reaches the commit), `allow_auto_merge: true`,
+      `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`, `allow_auto_merge: true`,
       `delete_branch_on_merge: true`.
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
 - [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets` and `main` in `scripts/repo-setup.ts`, carrying
@@ -220,27 +214,21 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - [ ] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean. Merge as
       `feat: workflow linting (Refs shyden-labs/repo-template#292)`.
 
-### Task 5: Releases and the build-once release asset
+### Task 5: The build-once release asset
 
-**Files:** Create `.github/workflows/release.yml` (reusable), `.github/workflows/build-release.yml` (reusable),
-`.github/workflows/on-push.yml` (repo-template's caller of `release.yml` on push to `main` and to
-`hotfix/*`, passing the pushed branch as release-please's `target-branch`, the action's input for releasing
-from a branch other than the default),
-`release-please-config.json`, `.release-please-manifest.json`; extend `self-test.yml`.
+**Files:** Create `.github/workflows/build-release.yml` (reusable); extend `self-test.yml`. No release tool:
+a release is a session's tag on `main` (design, Releases), and repo-template's own release is a tag with
+nothing to build, so it has no release workflow of its own. Each web project's tag-triggered entry workflow,
+which calls `build-release.yml` and deploys TEST, is built in the shyden.co.uk pilot.
 
 **Interfaces:**
 
-- Produces: `release.yml` (`workflow_call`, inputs `release-type` default `node`, `prerelease` boolean default
-  `true`, `target-branch` (the branch pushed); secrets `app-client-id`, `app-private-key`; no environment, as it deploys nothing): mints the App token
-  (`actions/create-github-app-token`), runs `googleapis/release-please-action` with
-  `include-component-in-tag: false`, and outputs `release_created`, `tag_name`.
 - Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
   (`release` default, or `artifact` for the self-test)): checks out the tag,
   runs the build, attests it (`actions/attest`; `attest-build-provenance` is now a wrapper on it, and its README says new
   workflows use `actions/attest`), and uploads it as a release asset with its
   SHA-256 (no cache restore; `id-token`, `attestations` and `contents: write` permissions).
-- repo-template is a starter kit, not a product: its releases are not pre-releases (`prerelease: false`), and
-  it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
+- repo-template is a starter kit, not a product: its releases are not pre-releases, and it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
 
 - [ ] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
       `tests/fixtures/ci/pass` to a tarball with `upload: artifact` (a self-test input: a workflow artifact
@@ -251,15 +239,13 @@ from a branch other than the default),
       `attestations: write` on Dependabot's pull requests too; Task 6's permission reading confirms it, and a
       shortfall is raised on shyden-labs/repo-template#292.
 - [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
-- [ ] **Step 3: Implement** `release.yml`, `build-release.yml` and `on-push.yml`.
-- [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: releases and attested release builds
+- [ ] **Step 3: Implement** `build-release.yml`.
+- [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: attested release builds
       (Refs shyden-labs/repo-template#292)`.
 
 ### Task 6: Dependabot automation
 
-**Files:** Create `.github/workflows/dependabot-automerge.yml` and `.github/workflows/dependabot-update.yml`
-(reusable); call `dependabot-automerge.yml` from `pull-request.yml` and `dependabot-update.yml` from
-`on-push.yml` (on pushes to `main` only; a hotfix push moves nothing Dependabot's pull requests are based on); modify `.github/dependabot.yml` (drop `target-branch`; add `cooldown: default-days: 7` to every updater, which
+**Files:** Create `.github/workflows/dependabot-automerge.yml` (reusable); call it from `pull-request.yml`; modify `.github/dependabot.yml` (drop `target-branch`; add `cooldown: default-days: 7` to every updater, which
 zizmor's default `dependabot-cooldown` audit requires and which leaves security updates unaffected).
 
 **Interfaces:**
@@ -267,17 +253,14 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
 - Produces: `dependabot-automerge.yml` (`workflow_call`, runs only when `github.event.pull_request.user.login == 'dependabot[bot]'` (zizmor's `bot-conditions`: `github.actor` is spoofable),
   permissions `contents: write`, `pull-requests: write`): `dependabot/fetch-metadata`, then
   `gh pr merge --auto --squash` for `version-update:semver-patch` and `semver-minor`.
-- Produces: `dependabot-update.yml` (`workflow_call`, secrets `app-client-id`, `app-private-key`): lists open Dependabot pull requests whose base moved and calls the "update a
-  pull request branch" API with the App token. It checks out nothing.
-
 - [ ] **Step 1 (red, measured on the live repository):** record an open Dependabot patch or minor pull request
       on repo-template that stays unmerged with every check green, and one behind its base that stays
       behind. (The design replaced tests that read workflow files with actionlint and zizmor, so the proof is
       the behaviour itself.)
-- [ ] **Step 2: Implement** both workflows and their calls; zizmor clean (Task 4).
+- [ ] **Step 2: Implement** the workflow and its call; zizmor clean (Task 4).
 - [ ] **Step 3: Push.** Expected: every check PASSES. Merge as `feat: Dependabot automation (Refs shyden-labs/repo-template#292)`.
 - [ ] **Step 4 (green, live):** after Task 8, a Dependabot patch or minor pull request auto-merges green, and
-      one left behind `main` is brought up to date and rechecked; run links recorded on
+      one left behind `main` is brought up to date by a session (`gh pr update-branch`, as the App) and rechecked; run links recorded on
       shyden-labs/repo-template#292, with the token permissions
       Dependabot's pull request jobs actually received (read from the run log's "GITHUB_TOKEN Permissions").
 
@@ -315,11 +298,10 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
 - [ ] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
       request to `main`.
-- [ ] **Step 3:** Merge release-please's release pull request when every check is
-      green.
-- [ ] **Step 4: Verify:** `gh release list --limit 1` shows the first release (its version is whatever release-please
-      computes from the manifest's starting version; record it); its tag is recorded on
-      shyden-labs/repo-template#292 as the release each project copies from.
+- [ ] **Step 3:** A session creates repo-template's first release on `main`'s head, as the App:
+      `gh release create v1.0.0 --target main --generate-notes` (a starter release is not a pre-release).
+- [ ] **Step 4: Verify:** `gh release view v1.0.0` shows it; its tag is recorded on shyden-labs/repo-template#292
+      as the release each project copies from.
 - [ ] **Step 5:** Once that first release exists (the design's point for deleting `develop`), Shyden deletes
       `develop` and its old ruleset.
 
