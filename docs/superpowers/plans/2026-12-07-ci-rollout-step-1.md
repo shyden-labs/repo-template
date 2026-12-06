@@ -4,14 +4,15 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for
 > tracking.
 
-**Goal:** Build the shared CI as reusable workflows in repo-template, proven by its own self-test, replacing
+**Goal:** Build the CI in repo-template, proven by its own self-test, for each project to copy, replacing
 repo-template's existing CI, and switch repo-template to one `main` branch with its first release.
 
-**Architecture:** repo-template holds versioned reusable workflows (`workflow_call`), the thin callers that
-run them on repo-template itself, and one TypeScript repository-setup script (Shyden, 2026-12-07: "the point
-of the repo template is to make a template for repositories, this includes the CI"). A self-test workflow
-calls each reusable workflow against a passing and a failing fixture project and asserts both outcomes. Other
-projects later copy the callers and pin them to a repo-template release's commit SHA. Deploy workflows (DEV
+**Architecture:** repo-template holds the CI workflows (the pull-request, release and other entry workflows
+call local reusable workflows inside the repository) and one TypeScript repository-setup script (Shyden,
+2026-12-07: "the point of the repo template is to make a template for repositories, this includes the CI").
+A self-test workflow runs each reusable workflow against a passing and a failing fixture project and asserts
+both outcomes. Each other project later gets its own copy of these files at its rollout turn ("each project
+will get it's own copy, taken from the template"); nothing calls repo-template across repositories. Deploy workflows (DEV
 previews, TEST, PROD) are not in this step: they need a real hosted product and are built in the shyden.co.uk
 pilot's own plan.
 
@@ -25,9 +26,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 ## Global Constraints
 
 - Every service free; every repository public.
-- Third-party actions pinned to full commit SHAs with a `# vX.Y.Z` comment. repo-template's own callers use
-  local paths (`./.github/workflows/<name>.yml`); other projects' callers pin repo-template the same way as an
-  action.
+- Third-party actions pinned to full commit SHAs with a `# vX.Y.Z` comment. Entry workflows call
+  reusable workflows by local path (`./.github/workflows/<name>.yml`); no workflow calls another repository's.
 - Every job declares only the permissions it uses; a job holding a secret or write permission restores no
   cache; secrets passed explicitly, never `secrets: inherit`.
 - Every job runs on every pull request (no path filters, no skip-and-succeed).
@@ -245,8 +245,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
       request to `main`.
 - [ ] **Step 3:** Run Task 1 Step 4; then merge release-please's release pull request when every check is
       green.
-- [ ] **Step 4: Verify:** `gh release view v1.0.0` shows the release; its tag's SHA is recorded on
-      shyden-labs/repo-template#292 for other projects' callers to pin.
+- [ ] **Step 4: Verify:** `gh release view v1.0.0` shows the release; its tag is recorded on
+      shyden-labs/repo-template#292 as the release each project copies from.
 - [ ] **Step 5:** Once `main` has run green for a week, Shyden deletes `develop`.
 
 ### Task 9: The merge hook for one `main`
@@ -257,7 +257,7 @@ Done 2026-12-07 (ledger): `~/.claude/hooks/merge-only-into-develop.py` allows `m
 ### Task 10: The local hook and the docs
 
 **Files:** Create `.husky/pre-commit` (`npx lint-staged`), `lint-staged` config in `package.json`; modify
-`package.json` (`prepare: husky`), README (setup steps and the callers other projects copy, per the design),
+`package.json` (`prepare: husky`), README (setup steps, and which files a project copies at its turn, per the design),
 repo-template's `CLAUDE.md` where it names `develop`.
 
 - [ ] **Step 1:** Stage one unformatted file and commit. Expected: the pre-commit hook FAILS naming it, before
@@ -270,6 +270,6 @@ repo-template's `CLAUDE.md` where it names `develop`.
 
 - [ ] **Step 1:** Comment on shyden-labs/repo-template#292 with every result (Task 1 measurements, run links,
       the release tag and SHA); close it only when every acceptance criterion is proven.
-- [ ] **Step 2:** Tell every session the tag and SHA to adopt at its turn, and tell shyden-co-uk-7d its pilot
+- [ ] **Step 2:** Tell every session the release whose CI it copies at its turn, and tell shyden-co-uk-7d its pilot
       plan starts (DEV previews, TEST, PROD, delegation, Access, D1, Time Travel, `--no-bundle`, and the
       remaining measure-first trials).

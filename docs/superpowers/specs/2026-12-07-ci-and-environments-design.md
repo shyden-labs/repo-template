@@ -20,7 +20,8 @@ consuming the work it exists to support.
 - One release flow for every project: a ticket is tried on its own DEV, merged to `main`, released as a
   candidate to a public TEST, then promoted unchanged to PROD with Shyden's one approval.
 - Industry-standard parts throughout, each with its source; free services only.
-- The CI lives once (shared reusable workflows) and reaches every project by version, not by copying.
+- The CI is written once, in repo-template, proven there by its self-test, and each project gets its own
+  copy from it (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template").
 - Every merge to `main` is green; nothing reaches PROD that TEST did not prove, byte for byte (ShyTalk's
   future app: the store build of the same commit as the tested beta build, see The other kinds).
 - Nothing we rely on stops silently.
@@ -35,7 +36,6 @@ consuming the work it exists to support.
 ## Anti-goals (failure even if it works)
 
 - A second home-grown mechanism where a standard tool exists.
-- Any project drifting from the shared workflows by hand edits.
 - A build reaching PROD that is not the one TEST tested (for ShyTalk's future app, not built from the same
   commit), or with unverified provenance.
 - Long-lived credentials where the provider supports OIDC.
@@ -92,8 +92,10 @@ public-beta standard: Chrome/Firefox channels, store beta tracks). TEST is publi
 (both standard). The queue needs every required check to report on its merged commit, undocumented for
 Codecov and SonarCloud, and personal repositories cannot have one. Chosen: up to date, in all seven.
 
-**Shared CI.** Copying from repo-template (today; it drifts) against reusable workflows in one public
-repository, versioned, updated by Dependabot (GitHub's standard without Enterprise). Chosen: reusable.
+**Shared CI.** Each project's own copy taken from repo-template (how GitHub template repositories work:
+the new repository gets the files, with no link back) against reusable workflows called across
+repositories and updated by Dependabot. Chosen: the copy (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template"). A later template fix reaches a
+project only when its session copies it in.
 
 **Rollout.** Big bang, pilot-then-all, or pilot then one repository at a time (standard staged rollout).
 Chosen: pilot then one by one.
@@ -307,7 +309,7 @@ merge themselves when every required check is green; majors get a session's revi
 
 ### Checking the CI itself
 
-The shared workflows and every caller are checked on each pull request by actionlint (correctness,
+The template's workflows and each project's copy are checked on each pull request by actionlint (correctness,
 expressions, shell) and zizmor (security: injection, permissions, unpinned actions, risky triggers),
 the two complementary open-source linters (used together in WordPress's standards; zizmor is on the
 Thoughtworks Radar). They replace our own tests that read workflow files. Every job runs on every pull
@@ -322,25 +324,24 @@ machine-wide queue stays for unit-test runs.
 ### Where the CI lives
 
 - repo-template holds the CI (Shyden, 2026-12-07: "the point of the repo template is to make a template
-  for repositories, this includes the CI"): its reusable workflows, in the kinds above, versioned with
-  semver tags, and the small caller workflows that run them on repo-template itself. Its required checks
-  are those that apply to it (actionlint, zizmor, dependency review, CodeQL, the title's type, its unit
-  tests) plus a self-test: a workflow in repo-template runs each reusable workflow against passing and
-  failing fixture projects, on every pull request.
-- Each project keeps only small caller workflows, copied from repo-template, plus its own build, deploy and
-  seed commands. Callers reference repo-template's workflows by full commit SHA with a version comment,
-  like any action (zizmor flags unpinned references), and Dependabot updates them. A new version reaches a
-  project only through that project's own Dependabot pull request, after its full checks pass: a broken
-  version stops there.
-- repo-template releases itself with release-please (semver tags, its own App key in its `release`
-  environment), under the same ruleset.
+  for repositories, this includes the CI"): its workflows, in the kinds above (within a repository, the
+  pull-request, release and deploy workflows may call each other as local reusable workflows), proven by a
+  self-test: a workflow in repo-template runs them against passing and failing fixture projects on every
+  pull request.
+- Each project gets its own copy of those workflows, taken from the template, plus its own build, deploy
+  and seed commands (Shyden, 2026-12-07: "each project will get it's own copy, taken from the template"). The copy is the project's own from then on: nothing in it calls
+  repo-template. A template fix reaches a project when its session copies it in through an ordinary pull
+  request, after that project's full checks pass.
+- repo-template releases itself with release-please (semver tags, its App key in its `release`
+  environment), under the same ruleset, so each project can record which template release its copy came
+  from.
 
 ### Start over (Shyden, 2026-12-07)
 
 Every project's existing CI is removed, not migrated: all 55 workflow files counted on 2026-12-07
 (repo-template 6, ShyTalk 9, Yawelo Idle 13, shyden.co.uk 14, ShyDesk 6, playwright-devices 4,
 steadyhand 3), the scripts and tests that exist only to support them, and CI git hooks. Each project then
-gets only the shared callers and its own build, deploy and seed commands.
+gets its own copy of repo-template's CI and its own build, deploy and seed commands.
 
 Seven of those workflows run on a schedule: ShyTalk `door-count-trigger`; Yawelo Idle `dependabot-daily`,
 `dev-behind-develop`, `npm-audit-daily`; shyden.co.uk `access-expiry`, `dependabot-failures`,
@@ -357,8 +358,8 @@ them), and tests that read documentation wording.
 
 ## Rollout
 
-1. Build the shared workflows in repo-template, proven by its self-test against its fixtures, and switch
-   repo-template's own CI to them (it hosts nothing, so it cannot prove a real deploy).
+1. Build the CI in repo-template, proven by its self-test against its fixtures, replacing repo-template's
+   old CI (it hosts nothing, so it cannot prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
    deploys, delegation and Access are proven here.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
