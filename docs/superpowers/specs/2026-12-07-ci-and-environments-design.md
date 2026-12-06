@@ -335,8 +335,8 @@ them), and tests that read documentation wording.
 
 ## Rollout
 
-1. Build `shyden-labs/ci` and prove the workflow logic in repo-template against its local rehearsal site
-   (repo-template hosts nothing, so it cannot prove a real deploy).
+1. Build `shyden-labs/ci`, proven by its own self-test against its fixture site; then switch repo-template
+   to the shared callers (it hosts nothing, so neither can prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
    deploys, delegation and Access are proven here.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
@@ -362,7 +362,7 @@ them), and tests that read documentation wording.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
 - Storing each project's (and `shyden-labs/ci`'s) App key in its `release` environment (`main` and `hotfix/*` only) for release-please and the
-  Dependabot merge job (contents and pull-request write, no bypass).
+  job that brings Dependabot's pull requests up to date (contents and pull-request write, no bypass).
 - For playwright-devices: the trusted publisher on npmjs.com. For steadyhand, at its turn: the Chrome Web
   Store account. For ShyTalk's app, when it starts: store API access.
 
