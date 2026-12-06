@@ -41,6 +41,9 @@ permissions: {}
 
 jobs:
   gate:
+    # The commit the gate judged: the deploy checks out exactly this one (shyden-labs/repo-template#279).
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
     permissions:
       contents: read
       checks: read
@@ -74,6 +77,7 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Refuse unless every check on the tag is green
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
@@ -92,19 +96,15 @@ jobs:
     timeout-minutes: 30
     environment: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'production-rehearsal' || 'production' }}
     steps:
-      # main takes a fast-forward from the App alone (shyden-labs/repo-template#232).
-      - name: Act as the project's App
-        id: app
-        if: ${{ !(github.event_name == 'pull_request' || inputs.rehearsal) }}
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.app.outputs.token || github.token }}
+          # Exactly the commit the gate judged, never the workflow's own ref (main's head, the last
+          # live release) (shyden-labs/repo-template#279, found by ShyTalk's review).
+          ref: ${{ needs.gate.outputs.sha }}
+          # Shyden 2026-12-06 (shyden-labs/repo-template#244): one approval per PROD deploy, the safest way. The
+          # checkout keeps no credential, and the App token is made only after the smoke.
+          token: ${{ github.token }}
+          persist-credentials: false
           fetch-depth: 0
       - id: node
         run: |
@@ -126,13 +126,24 @@ jobs:
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Refuse a tag moved since the gate
+        env:
+          JUDGED: ${{ needs.gate.outputs.sha }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          now=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [ "$now" != "$JUDGED" ]; then
+            echo "::error title=The tag moved::$TAG now names ${now:0:7}, not ${JUDGED:0:7}, the commit the gate judged: nothing was deployed"
+            exit 1
+          fi
       # Read before the deploy: once main moves, the live release is this one.
       - name: Build the change logs since the live release
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: node scripts/changelog.ts live "$TAG" live-notes.md
       - name: Deploy to production
+        id: deploy
         env:
           REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
         run: |
@@ -143,9 +154,45 @@ jobs:
           fi
           echo "::error title=deploy-prod is not filled in::Replace this step with the project's own production deploy of the tagged commit, and everything production deploys runs here, before main moves."
           exit 1
+      # The after-deploy smoke (shyden-labs/repo-template#244), here rather than in a job of its
+      # own, so it runs before main moves without asking for approval again: a failed smoke fails
+      # the run and main stays where it was. The deploy step writes `address=<the https address
+      # it deployed>` to $GITHUB_OUTPUT; a rehearsal checks the fixture site (smoke.yml).
+      - name: Serve the rehearsal site
+        if: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) }}
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/smoke-site > "$RUNNER_TEMP/rehearsal-site.log" 2>&1 &
+          if ! timeout 10 bash -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/; do sleep 0.2; done'; then
+            echo "::error title=Rehearsal site did not start::python3 http.server gave no answer on 127.0.0.1:8080 within 10 s; its log:"
+            cat "$RUNNER_TEMP/rehearsal-site.log"
+            exit 1
+          fi
+      # Every package the smoke downloads runs in a throwaway container that reads the checkout
+      # and cannot change it, so nothing it leaves behind outlives this step or meets the App token.
+      - name: Check production is healthy
+        timeout-minutes: 15
+        env:
+          NODE_VERSION: ${{ steps.node.outputs.version }}
+          SMOKE_ADDRESS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}
+          SMOKE_CHECKS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+        run: |
+          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \
+            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'
+      # main takes a fast-forward from the App alone (shyden-labs/repo-template#232).
+      - name: Act as the project's App
+        id: app
+        if: ${{ !(github.event_name == 'pull_request' || inputs.rehearsal) }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
       - name: Move main and mark the release latest
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
           TAG: ${{ steps.tag.outputs.tag }}
-        run: node scripts/promote.ts "$TAG" live-notes.md
+        run: |
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"
+          node scripts/promote.ts "$TAG" live-notes.md

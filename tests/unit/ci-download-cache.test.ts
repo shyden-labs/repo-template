@@ -49,6 +49,7 @@ const TRUSTED_JOBS = [
   ['deploy-test.yml', 'pre-release'],
   // Calls smoke.yml in the deploy's environment (shyden-labs/repo-template#243).
   ['deploy-dev.yml', 'smoke-dev'],
+  ['deploy-test.yml', 'smoke-test'],
   ['smoke.yml', 'smoke'],
   ['sonarcloud.yml', 'sonarcloud'],
 ] as const;

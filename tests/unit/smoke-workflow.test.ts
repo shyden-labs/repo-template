@@ -207,10 +207,18 @@ describe('deploy-dev.yml', () => {
 describe('nothing before a merge is named smoke', () => {
   const workflows = readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f) && f !== 'smoke.yml');
 
-  it.each(workflows)('%s uses the word only in the job that calls smoke.yml after a deploy', (file) => {
+  // The jobs that run the smoke after a deploy, or wait on it (shyden-labs/repo-template#244).
+  const AFTER_DEPLOY = new Set([
+    'deploy-dev.yml smoke-dev',
+    'deploy-test.yml smoke-test',
+    'deploy-test.yml pre-release',
+    'deploy-prod.yml deploy-prod',
+  ]);
+
+  it.each(workflows)('%s uses the word only in the jobs that run the smoke after a deploy', (file) => {
     const jobs = jobsOf(read(file));
     const named = Object.entries(jobs)
-      .filter(([id, job]) => !(file === 'deploy-dev.yml' && id === 'smoke-dev') && /smoke/i.test(job))
+      .filter(([id, job]) => !AFTER_DEPLOY.has(`${file} ${id}`) && /smoke/i.test(job))
       .map(([id]) => id);
     const outside = read(file).split(/^jobs:$/m)[0] ?? '';
     expect({ jobs: named, outside: /smoke/i.test(outside) }).toEqual({ jobs: [], outside: false });

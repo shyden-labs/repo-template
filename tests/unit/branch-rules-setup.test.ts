@@ -88,11 +88,12 @@ describe('desiredRuleset', () => {
   });
 
   // shyden-labs/repo-template#115: a red commit fixed later on a ticket's branch never lands alone on
-  // develop, and a release cut keeps develop's history whole on main.
+  // develop, and a release cut keeps develop's history whole on main. shyden-labs/repo-template#236
+  // (Shyden 2026-12-06): develop also takes the merge commit that brings main in, the git-flow standard.
   it.each([
-    ['develop' as const, ['squash']],
+    ['develop' as const, ['merge', 'squash']],
     ['main' as const, ['merge']],
-  ])('lets %s take pull requests by %j alone', (branch, methods) => {
+  ])('lets %s take pull requests by exactly %j', (branch, methods) => {
     const pr = desiredRuleset(branch, CHECKS).rules.find((r) => r.type === 'pull_request')?.parameters;
     expect(pr).toMatchObject({ allowed_merge_methods: methods });
   });
@@ -207,16 +208,20 @@ const pullRequests = (...methods: string[]): Rule => ({ type: 'pull_request', pa
 describe('auditBranchRules', () => {
   const good: [Rule, Rule, Rule] = [
     { type: 'deletion' },
-    pullRequests('squash'),
+    pullRequests('merge', 'squash'),
     { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true } },
   ];
   const mainPullRequests = pullRequests('merge');
 
   it.each([
-    ['develop' as const, ['merge', 'squash', 'rebase'], 'develop: pull requests may merge by merge, squash, rebase, not squash alone'],
-    ['develop' as const, ['merge'], 'develop: pull requests may merge by merge, not squash alone'],
-    ['main' as const, ['squash'], 'main: pull requests may merge by squash, not merge alone'],
-    ['main' as const, ['merge', 'rebase'], 'main: pull requests may merge by merge, rebase, not merge alone'],
+    [
+      'develop' as const,
+      ['merge', 'squash', 'rebase'],
+      'develop: pull requests may merge by merge, squash, rebase, not exactly merge, squash',
+    ],
+    ['develop' as const, ['squash'], 'develop: pull requests may merge by squash, not exactly merge, squash'],
+    ['main' as const, ['squash'], 'main: pull requests may merge by squash, not exactly merge'],
+    ['main' as const, ['merge', 'rebase'], 'main: pull requests may merge by merge, rebase, not exactly merge'],
   ])('names a %s whose pull requests may merge by %j', (branch, methods, problem) => {
     const checks = branch === 'develop' ? good[2] : mainChecks(false, ['release-cut']);
     expect(auditBranchRules(branch, [good[0], pullRequests(...methods), checks])).toEqual([problem]);
@@ -224,12 +229,16 @@ describe('auditBranchRules', () => {
 
   it('names a pull request rule that leaves its merge methods out, since it proves nothing', () => {
     expect(auditBranchRules('develop', [good[0], { type: 'pull_request' }, good[2]])).toEqual([
-      'develop: pull requests may merge by an unstated method, not squash alone',
+      'develop: pull requests may merge by an unstated method, not exactly merge, squash',
     ]);
   });
 
   it('passes a branch that forbids deletion and requires pull requests and strict checks', () => {
     expect(auditBranchRules('develop', good)).toEqual([]);
+  });
+
+  it('passes develop whose merge methods GitHub lists in another order', () => {
+    expect(auditBranchRules('develop', [good[0], pullRequests('squash', 'merge'), good[2]])).toEqual([]);
   });
 
   it('names a branch whose required checks are not strict', () => {
@@ -386,7 +395,7 @@ describe('main', () => {
   const CHECKS = ['build-and-test', 'coverage'];
   const strict = [
     { type: 'deletion' },
-    pullRequests('squash'),
+    pullRequests('merge', 'squash'),
     { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true } },
   ];
   const mainRules = [
@@ -420,7 +429,7 @@ describe('main', () => {
 
   const ENVS = `repos/${REPO}/environments`;
   const DEV = `${ENVS}/dev`;
-  const SUMMARY = `${REPO}: develop requires strict checks; main requires release-cut instead; both forbid deletion and require pull requests; develop takes squashes alone and main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to dev.\n`;
+  const SUMMARY = `${REPO}: develop requires strict checks; main requires release-cut instead; both forbid deletion and require pull requests; develop takes squashes and the merge commits that bring main in, main merge commits alone, with rebase merging off; merged head branches are deleted; every branch may deploy to dev.\n`;
   const LIMITED = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
   /** `dev` already open to every branch: listed so, read back the same. */
   const devSet = [{ total_count: 1, environments: [{ name: 'dev', ...ALL_BRANCHES, protection_rules: [] }] }, ALL_BRANCHES];
