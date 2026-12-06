@@ -43,6 +43,8 @@ jobs:
     # The release this run deploys, for the pre-release job.
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      # The address the deploy step wrote, for the smoke after it (shyden-labs/repo-template#244).
+      address: ${{ steps.deploy.outputs.address }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +87,7 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
         run: node scripts/changelog.ts pre "$TAG" release-notes.md
       - name: Deploy to test
+        id: deploy
         env:
           DEPLOY_REHEARSAL: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -102,11 +105,25 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
+  # The after-deploy smoke (shyden-labs/repo-template#244): a few fast checks that TEST, just
+  # deployed, is healthy. TEST has no gate, so no pass is sent. A failed smoke fails this run
+  # and the tag's status, and no pre-release is made. A pull request's rehearsal checks the
+  # fixture site instead (smoke.yml).
+  smoke-test:
+    needs: deploy-test
+    permissions:
+      contents: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      environment: ${{ github.event_name == 'pull_request' && 'test-rehearsal' || 'test' }}
+      address: ${{ needs.deploy-test.outputs.address }}
+      rehearsal: ${{ github.event_name == 'pull_request' }}
+
   # The pre-release, once TEST is deployed. Only this job may write. A skipped job is not a green
   # check (shyden-labs/repo-template#120), so it always runs: a pull request rehearses it,
   # printing what it would publish.
   pre-release:
-    needs: deploy-test
+    needs: [deploy-test, smoke-test]
     permissions:
       contents: write
     runs-on: ubuntu-26.04
