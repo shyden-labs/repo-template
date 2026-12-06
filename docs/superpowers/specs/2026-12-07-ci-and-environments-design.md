@@ -100,7 +100,7 @@ Chosen: pilot then one by one.
 
 - One branch, `main`, the default. Each ticket's branch comes off `main`.
 - Pull requests are squash-merged; the squash commit takes the pull request's title (repository setting).
-- `main` ruleset, identical in all seven: pull request required; required checks pass and the branch is
+- `main` ruleset (also covering `hotfix/*` branches), identical in all seven: pull request required; required checks pass and the branch is
   up to date with `main`; squash only; no force push or deletion; signed commits; no bypass for anyone.
 - Each required check is pinned to the app that posts it: GitHub Actions (integration id 15368) for our
   jobs, Codecov's app for its patch status, SonarCloud's app for its gate; CodeQL is required through the
@@ -171,8 +171,8 @@ Around all environments:
 - A smoke test runs after every deploy (each preview, DEV main, TEST, PROD); a failed one fails that
   deploy. Smoke tests are the project's Playwright tests tagged `@smoke`, run against the deployed address
   (the common post-deploy pattern), so there is one test runner, not a second home-grown one.
-- Database changes use Wrangler's D1 migrations (`wrangler d1 migrations apply`).
-- Database changes: before migrating TEST or PROD, the deploy saves a D1 Time Travel bookmark (Cloudflare's
+- Database changes use Wrangler's D1 migrations (`wrangler d1 migrations apply`). Before migrating TEST or
+  PROD, the deploy saves a D1 Time Travel bookmark (Cloudflare's
   point-in-time recovery; the free plan's window is 7 or 30 days depending on the doc read, so measured);
   migrations run before the new build goes live (expand-and-contract), and a failed one is restored from
   that bookmark.
@@ -189,22 +189,25 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 2. When Shyden says a release is near, a session merges the release pull request once its checks pass.
    That merge cuts the candidate: release-please tags `vX.Y.Z` and creates the GitHub release as a
    pre-release.
-3. The tag's reusable workflow builds the release once, attests its provenance (GitHub artifact
+3. The tag's reusable workflow builds the release once (for a Worker: the bundled output, later deployed
+   unchanged with `wrangler deploy --no-bundle`, since TEST and PROD are Workers in different accounts and
+   cannot share a deployed version), attests its provenance (GitHub artifact
    attestations; SLSA Build Level 3 when built in a reusable workflow), and keeps the build as an asset of
    its GitHub release, not as a workflow artifact: public repositories keep workflow artifacts, runs and
    check results at most 90 days (GitHub's retention, extended to checks and runs from 2026-10-01), and a
    rollback may need an older build.
 4. TEST: the attestation is verified, the build deployed, TEST's data migrated, the smoke run.
 5. Before PROD, all of: every automated check on the candidate green (end-to-end, integration, smoke); the
-   full real-device run over every device with Shyden's sign-off, posted by the session as a status on the
-   tag's commit; at least 24 hours since the candidate's TEST deployment succeeded (read from GitHub's
+   full real-device run over every device with Shyden's sign-off, posted by the session through the
+   project's App as a status on the tag's commit (the gate accepts it only from that App); at least 24 hours since the candidate's TEST deployment succeeded (read from GitHub's
    deployment record) with no open issue labelled `blocking`. Testers report through the project's
    support form; a session files each report as an issue and labels the blocking ones. A failed candidate is never promoted: the fix is a new ticket merged to
    `main`, and the next release pull request makes the next version.
 6. PROD: a session starts the promotion; the gate checks the above; Shyden approves; the attestation is
    verified again; the same build goes live; the smoke runs. The GitHub release is then marked latest and
-   no longer a pre-release, with user-facing release notes drafted by the session from the tickets' Story
-   lines and checked before PROD.
+   no longer a pre-release, with user-facing release notes drafted by the session from the Story lines of
+   every ticket since the last release that went live (a failed candidate's tickets included) and checked
+   before PROD.
 7. Rollback: a failed PROD smoke starts a deploy of the previous release's build, which also waits for
    Shyden's approval (it is a PROD deploy), and he is notified. Every schema change is backward-compatible
    (expand-and-contract), so the previous build runs on the new schema.
@@ -214,19 +217,23 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 
 ### The other kinds
 
-- **Library (playwright-devices):** no DEV or TEST. Pull request checks as above; a release is published
-  to npm with trusted publishing (OIDC, no token; provenance automatic, generally available since
-  2025-07-31) when Shyden approves in the `production` environment.
+- **Library (playwright-devices):** no DEV, TEST, candidate or soak. Pull request checks as above; the tag
+  from release-please's merged release pull request is published to npm with trusted publishing (OIDC, no
+  token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
+  `production` environment.
 - **Browser extension (steadyhand):** DEV is the built extension attached to each pull request to load
   unpacked; TEST and PROD are Chrome Web Store channels (its test channel is decided at steadyhand's
-  turn); the same attested build is promoted.
+  turn); the same attested build is promoted. The Chrome Web Store API credential sits in `test` and
+  `production`; the store's review time counts toward the soak.
 - **Mobile (ShyTalk's native app, when its work starts):** built in GitHub Actions on free runners for
   public repositories; DEV builds to Play internal testing and TestFlight internal; TEST is the store beta
   track with a build pointing at ShyTalk's TEST backend (Shyden's choice: there is no standard for a
   mobile beta's backend, and testers stay off production data); PROD is the store build of the same
   commit, smoke-checked against PROD on the internal track before Shyden approves. Push goes through
   Firebase Cloud Messaging (the dev project for DEV and TEST, the prod project for PROD); TestFlight uses
-  Apple's production push service. Store credentials sit only in `production`.
+  Apple's production push service. Two store credentials, each the narrowest the store offers: an
+  upload-only one in `dev` for the internal tracks (Play Console's per-app testing-track permission; App
+  Store Connect's Developer role), and the full one only in `production`.
 
 ### Credentials
 
@@ -319,8 +326,10 @@ them), and tests that read documentation wording.
 
 ## Rollout
 
-1. Build `shyden-labs/ci` and prove every web-app path in repo-template with its rehearsal site.
-2. Pilot: shyden.co.uk (live, D1), switched between its releases.
+1. Build `shyden-labs/ci` and prove the workflow logic in repo-template against its local rehearsal site
+   (repo-template hosts nothing, so it cannot prove a real deploy).
+2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
+   deploys, delegation and Access are proven here.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
    playwright-devices (library kind), then steadyhand (extension kind). The mobile kind is built when
    ShyTalk's native app work starts.
@@ -336,7 +345,8 @@ them), and tests that read documentation wording.
 - Running the repository setup (admin rights): the ruleset, squash-only merging with the pull request's
   title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
   protection; then deleting `develop` after each switch.
-- A free Healthchecks.io account (email alerts).
+- A free Healthchecks.io account (email alerts), its free open-source plan applied for, and each check's
+  ping address stored as a repository secret (the App cannot write secrets).
 - Recording each Cloudflare token's and Access service token's expiry date as a GitHub variable.
 - Confirming Dependabot alerts and security updates are on.
 - Installing Codecov's GitHub App on each repository.
@@ -355,6 +365,9 @@ them), and tests that read documentation wording.
 - That each project's site can take its settings at deploy time; list the changes per project.
 - Codecov's and SonarCloud's app ids, so their checks can be pinned.
 - D1 Time Travel's window on the free plan (7 or 30 days; the docs disagree).
+- That a Worker's kept bundle deploys unchanged to TEST and PROD with `wrangler deploy --no-bundle`
+  (static assets included).
+- The number of Healthchecks.io checks across all projects (about 19 expected, against 20 free).
 - That GitHub release assets are kept with no expiry (believed; not found in GitHub's docs this session).
 
 ## Global rules to rewrite on approval
