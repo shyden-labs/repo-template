@@ -308,7 +308,7 @@ Done 2026-12-07 (ledger): `~/.claude/hooks/merge-only-into-develop.py` allows `m
 
 **Files:** Create `.husky/pre-commit` (`npx lint-staged`), `lint-staged` config in `package.json`; modify
 `package.json` (`prepare: husky`), README (setup steps, and which files a project copies at its turn, per the design),
-repo-template's `CLAUDE.md` where it names `develop`; `.github/ISSUE_TEMPLATE/story.yml`'s done list ("merged
+`.github/ISSUE_TEMPLATE/story.yml`'s done list ("merged
 into `develop` and deployed to dev" becomes merged into `main`, its DEV preview verified first); `docs/release-process.md`, `docs/static-checks.md` and
 `docs/sonarcloud.md` rewritten to the design's process, checks and SonarCloud job (each describes the old one).
 
