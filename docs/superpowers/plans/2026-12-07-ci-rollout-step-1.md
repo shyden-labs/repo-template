@@ -184,7 +184,11 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       reference straight after `fix:`. Expected: `pr-title` FAILS by name. Retitle it correctly. Expected:
       `pr-title` PASSES.
 - [ ] **Step 6: Push.** Expected: every assert job and every job of `pull-request.yml` PASSES; read each by
-      name. Merge as `feat: reusable pull-request checks replace the old CI (Refs shyden-labs/repo-template#292)`.
+      name.
+- [ ] **Step 7 (Shyden):** `develop`'s existing ruleset requires the old CI's checks (`build-and-test` among
+      them), which this pull request deletes, so it could never merge. Shyden replaces those required checks
+      with the new jobs (`verify`, `dependency-review`, `pr-title`, `sonarcloud` and each `assert-*`, pinned to
+      GitHub Actions); read the ruleset back. Then merge as `feat: reusable pull-request checks replace the old CI (Refs shyden-labs/repo-template#292)`.
 
 ### Task 4: Workflow linting
 
