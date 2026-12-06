@@ -214,6 +214,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
 8. Urgent fix while `main` holds unreleased work: the fix merges to `main` first, is cherry-picked to a
    short-lived `hotfix/vX.Y.Z` branch from the live tag, where release-please makes the patch release
    through the same path; the branch is deleted after (trunkbaseddevelopment.com, "branch for release").
+   The hotfix replaces whatever candidate was on TEST, so that candidate is then redeployed to TEST and its
+   24-hour soak starts again (expand-and-contract keeps the older hotfix code working on TEST's newer
+   schema meanwhile).
 
 ### The other kinds
 
@@ -248,8 +251,9 @@ release-please's standard flow (Conventional Commits; semantic versioning):
   they fall behind `main` (below), each from a job that runs no pull request's code. Its key lives in a `release`
   environment that only `main` and `hotfix/*` may use (an urgent fix's patch release runs on its
   `hotfix/*` branch), so no pull request's job can read it.
-- Codecov uploads with OIDC (no Codecov token); SonarCloud's token is the one long-lived analysis token,
-  copied to Dependabot secrets.
+- Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
+  docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
+  token, also copied to Dependabot secrets.
 - Secrets reach reusable workflows explicitly, never with `secrets: inherit` (same-organization only, and it
   exposes every secret). Third-party actions pinned to full commit SHAs; every job granted only the
   permissions it uses.
@@ -351,7 +355,7 @@ them), and tests that read documentation wording.
   title, auto-merge allowed, merged branches deleted, CodeQL default setup, secret scanning with push
   protection; then deleting `develop` once the project's first release on the new process has gone live.
 - Dependabot secrets (only what Dependabot's pull requests need): the DEV Cloudflare token, CI's Access
-  service token, SonarCloud's token.
+  service token, SonarCloud's token, Codecov's upload token.
 - A free Healthchecks.io account (email alerts), its free open-source plan applied for, and each check's
   ping address stored as a repository secret (the App cannot write secrets).
 - Recording each Cloudflare token's and Access service token's expiry date as a GitHub variable.
