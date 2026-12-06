@@ -30,7 +30,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   reusable workflows by local path (`./.github/workflows/<name>.yml`); no workflow calls another repository's.
 - Every job declares only the permissions it uses; a job holding a secret or write permission restores no
   cache; secrets passed explicitly, never `secrets: inherit`.
-- Every job runs on every pull request (no path filters, no skip-and-succeed).
+- Every required job runs on every pull request (no path filters, no skip-and-succeed); the only conditional
+  job is Dependabot's auto-merge, which is not required.
 - Tests written and seen failing before the code (Shyden's rule); a workflow's "test" is a self-test case
   that fails before the workflow exists and passes after.
 - Pull request titles: Conventional Commits, ticket at the end as `(Refs #N)`, never straight after the type.
@@ -44,8 +45,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
    auto-merge job must squash. Pinned in Tasks 3 and 6.
 3. **A pull request title with a bare issue reference straight after the type** (`fix: #N …`). The title check
    must reject it. Pinned in Task 3.
-4. **A licence on the deny list arriving through a dependency.** Dependency review must fail. Pinned in Task 3
-   (failing fixture adds a GPL dependency in its lockfile diff).
+4. **A forbidden or undetected licence arriving through a dependency.** Dependency review must fail. Pinned in
+   Task 3 (fixture branch adds a GPL dependency; another adds one with no detectable licence).
 5. **A Dependabot branch behind `main`.** The update job must bring it up to date with the App token and start
    its checks. Pinned in Task 6.
 
@@ -127,12 +128,16 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 
 - Produces: `checks.yml` with `on: workflow_call` inputs `working-directory` (default `.`),
   `node-version-file` (default `package.json`), `codecov` (boolean, default `true`); secret
-  `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); jobs
+  `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); inputs `codecov` and `sonar` (booleans, default `true`; the self-test passes
+  `false`, so fixtures never upload to the real projects), `title` (default the pull request's title; the
+  self-test passes a bad one), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
+  the self-test passes a fixture branch's two commits); jobs
   `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`; its gate is a
   required check), `verify` (install,
   build, format, lint, typecheck, unit with coverage, Codecov upload with `use_oidc` except for Dependabot),
-  `dependency-review` (`fail-on-severity: low`, `deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only,
-  GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0`, unknown licences refused),
+  `dependency-review` (`fail-on-severity: low`, `allow-licenses`: the SPDX ids of every licence the
+  repositories' current dependencies use other than GPL, AGPL and SSPL, read from `npm ls --all` licences and
+  listed in `.github/dependency-review-config.yml`),
   `pr-title` (`amannn/action-semantic-pull-request` plus a step refusing a title whose subject starts with
   `#` and digits).
 - Produces (harness): in `self-test.yml`, for each scenario a caller job using `./.github/workflows/checks.yml`
@@ -141,8 +146,12 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   `fail-*`).
 
 - [ ] **Step 1: Write the failing self-test:** `self-test.yml` with scenarios `pass`, `fail-lint`,
-      `fail-typecheck`, `fail-format`, `fail-unit`, `fail-title` (a title whose subject is a bare issue
-      reference), `fail-licence` (fixture lockfile adds a GPL-3.0 package), with an empty `checks.yml` stub.
+      `fail-typecheck`, `fail-format`, `fail-unit`, `fail-title` (`title` input with a subject that is a bare issue
+      reference), `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
+      the two commits of fixture branches `fixtures/licence-gpl` and `fixtures/licence-unknown`, whose head adds
+      a GPL-3.0 package or one with no licence, so neither package enters `main`), with an empty `checks.yml`
+      stub. If the unknown scenario passes once `checks.yml` exists, record that the action lets undetected
+      licences through and raise it on shyden-labs/repo-template#292.
 - [ ] **Step 2: Push** to a draft pull request. Expected: every assert job FAILS by name.
 - [ ] **Step 3: Implement** `checks.yml` as specified in Interfaces and add `pull-request.yml`; delete the old
       CI listed above in the same branch.

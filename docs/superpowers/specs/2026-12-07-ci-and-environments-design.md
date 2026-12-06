@@ -124,7 +124,10 @@ Chosen: pilot then one by one.
    Google Testing Blog 2020 calls 90-99% per change reasonable). SonarCloud runs its free standard
    "Sonar way" gate for everything else. Overall coverage is reported, not gated.
 3. Dependency review (`actions/dependency-review-action`): no new dependency with a known vulnerability,
-   and a deny list carrying Shyden's licence rule (GPL, AGPL, SSPL, unknown).
+   and Shyden's licence rule as an allow list (`allow-licenses`: every licence except GPL, AGPL and SSPL,
+   MPL and LGPL included), since the action's `deny-licenses` is deprecated for removal (its README;
+   actions/dependency-review-action#938). A licence missing from the list fails the check and is added
+   once read as allowed. How the action treats an undetected licence is measured by the self-test.
 4. CodeQL code scanning; secret scanning with push protection.
 5. The title's Conventional Commits type (`fix:`, `feat:`, `!` for breaking), checked by the widely
    used `amannn/action-semantic-pull-request`. The ticket goes at the end as `(Refs #N)`, never right
@@ -321,8 +324,9 @@ merge themselves when every required check is green; majors get a session's revi
 The template's workflows and each project's copy are checked on each pull request by actionlint (correctness,
 expressions, shell) and zizmor (security: injection, permissions, unpinned actions, risky triggers),
 the two complementary open-source linters (used together in WordPress's standards; zizmor is on the
-Thoughtworks Radar). They replace our own tests that read workflow files. Every job runs on every pull
-request, documentation-only changes included, so a required check never sits skipped or pending.
+Thoughtworks Radar). They replace our own tests that read workflow files. Every required check runs on every pull
+request, documentation-only changes included, so a required check never sits skipped or pending. The
+only conditional job is Dependabot's auto-merge, which runs for Dependabot alone and is not required.
 
 ### The laptop
 
