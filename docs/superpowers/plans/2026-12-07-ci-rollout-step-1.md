@@ -207,13 +207,15 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 ### Task 5: Releases and the build-once release asset
 
 **Files:** Create `.github/workflows/release.yml` (reusable), `.github/workflows/build-release.yml` (reusable),
-`.github/workflows/on-main.yml` (repo-template's caller of `release.yml` on push to `main`),
+`.github/workflows/on-push.yml` (repo-template's caller of `release.yml` on push to `main` and to
+`hotfix/*`, passing the pushed branch as release-please's `target-branch`, the action's input for releasing
+from a branch other than the default),
 `release-please-config.json`, `.release-please-manifest.json`; extend `self-test.yml`.
 
 **Interfaces:**
 
 - Produces: `release.yml` (`workflow_call`, inputs `release-type` default `node`, `prerelease` boolean default
-  `true`; secrets `app-client-id`, `app-private-key`; `environment: release`): mints the App token
+  `true`, `target-branch` (the branch pushed); secrets `app-client-id`, `app-private-key`; `environment: release`): mints the App token
   (`actions/create-github-app-token`), runs `googleapis/release-please-action` with
   `include-component-in-tag: false`, and outputs `release_created`, `tag_name`.
 - Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
@@ -233,7 +235,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `attestations: write` on Dependabot's pull requests too; Task 6's permission reading confirms it, and a
       shortfall is raised on shyden-labs/repo-template#292.
 - [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
-- [ ] **Step 3: Implement** `release.yml`, `build-release.yml` and `on-main.yml`.
+- [ ] **Step 3: Implement** `release.yml`, `build-release.yml` and `on-push.yml`.
 - [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: releases and attested release builds
       (Refs shyden-labs/repo-template#292)`.
 
@@ -241,7 +243,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 **Files:** Create `.github/workflows/dependabot-automerge.yml` and `.github/workflows/dependabot-update.yml`
 (reusable); call `dependabot-automerge.yml` from `pull-request.yml` and `dependabot-update.yml` from
-`on-main.yml`; modify `.github/dependabot.yml` (drop `target-branch`).
+`on-push.yml`; modify `.github/dependabot.yml` (drop `target-branch`).
 
 **Interfaces:**
 
