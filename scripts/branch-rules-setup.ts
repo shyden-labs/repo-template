@@ -67,6 +67,13 @@ const RULESETS: RulesetName[] = ['develop', 'main', 'main-merges'];
 export const MERGE_METHOD: Record<Branch, readonly string[]> = { develop: ['merge', 'squash'], main: ['merge'] };
 
 /** The commit status `.github/workflows/check-release-cut.yml` posts on each pull request into main's head. */
+/**
+ * GitHub Actions' app id (measured on shyden-labs/repo-template#281's head: every required check came from it). A check
+ * pinned to it counts only when Actions posts it, never when another app with checks or statuses
+ * write names a status the same (shyden-labs/repo-template#282, found by shytalk-23).
+ */
+const GITHUB_ACTIONS = 15368;
+
 /** The check the old release cut required; a rule naming it would wait forever (shyden-labs/repo-template#232). */
 const RELEASE_CUT = 'release-cut';
 
@@ -96,7 +103,7 @@ export function desiredRuleset(name: RulesetName, checks: string[], appId: numbe
       type: 'required_status_checks',
       parameters: {
         strict_required_status_checks_policy: branch === 'develop',
-        required_status_checks: checks.map((context) => ({ context })),
+        required_status_checks: checks.map((context) => ({ context, integration_id: GITHUB_ACTIONS })),
         // A new main's first commit is never a pull request, so it has no checks, and
         // GitHub answers 422 when main is created unless they wait until after
         // (shyden-labs/repo-template#171). develop stays enforced from its creation.
@@ -160,7 +167,7 @@ export function planRulesets(existing: ExistingRuleset[], checks: string[], appI
 
 interface ChecksParameters {
   strict_required_status_checks_policy?: boolean;
-  required_status_checks?: { context: string }[];
+  required_status_checks?: { context: string; integration_id?: number }[];
   do_not_enforce_on_create?: boolean;
 }
 
@@ -182,6 +189,7 @@ export function auditBranchRules(branch: Branch, rules: Rule[]): string[] {
     problems.push(`${branch}: no rule requires status checks`);
   } else {
     problems.push(...(branch === 'develop' ? developCheckProblems(checks) : mainCheckProblems(checks)));
+    problems.push(...unpinnedChecks(branch, checks));
   }
   return problems;
 }
@@ -218,6 +226,17 @@ function developCheckProblems(checks: ChecksParameters[]): string[] {
     problems.push('develop: a required-checks rule is not enforced when develop is created');
   }
   return problems;
+}
+
+/** Each required check another app than GitHub Actions could satisfy. */
+function unpinnedChecks(branch: Branch, checks: ChecksParameters[]): string[] {
+  return checks
+    .flatMap((c) => c.required_status_checks ?? [])
+    .filter((check) => check.integration_id !== GITHUB_ACTIONS)
+    .map(
+      (check) =>
+        `${branch}: ${check.context} counts when ${check.integration_id === undefined ? 'any app' : `app ${check.integration_id}`} posts it, not GitHub Actions (${GITHUB_ACTIONS}) alone`,
+    );
 }
 
 const releaseCutProblem = (branch: Branch) =>
