@@ -18,10 +18,12 @@ pilot's own plan.
 
 **Tech Stack:** GitHub Actions (reusable workflows), Node 26 / TypeScript / Vitest (setup script and fixtures),
 release-please, actionlint, zizmor, `actions/dependency-review-action`, `amannn/action-semantic-pull-request`,
-`dependabot/fetch-metadata`, Codecov (`codecov/codecov-action`, OIDC), husky and lint-staged.
+`dependabot/fetch-metadata`, Codecov (`codecov/codecov-action`, OIDC), SonarCloud
+(`SonarSource/sonarqube-scan-action`), `actions/attest`, `actions/create-github-app-token`, husky and
+lint-staged.
 
-**Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md` (merged d19f587; "Where the CI
-lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
+**Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md` (merged d19f587; updated in this pull request for
+the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-labs/repo-template#292.
 
 ## Global Constraints
 
@@ -110,7 +112,7 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
       over the read-back and hidden-bypass refusal from `scripts/branch-rules-setup.ts`, then delete that file
       and its tests.
 - [ ] **Step 4: Run** the tests. Expected: PASS; mutate one rule, see its test fail, restore.
-- [ ] **Step 5: Commit** `feat: repository setup for the shared ruleset (Refs shyden-labs/repo-template#292)`.
+- [ ] **Step 5: Commit** `feat: repository setup for the rulesets (Refs shyden-labs/repo-template#292)`.
 
 ### Task 3: Reusable pull-request checks and the self-test, replacing the old CI
 
@@ -128,10 +130,11 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - Modify: `package.json`: `typecheck` drops `-p scripts/dev-pass`; `prepare` is removed (Task 10 adds husky's);
   a `build` script is added as `tsc --noEmit -p .` (repo-template's TypeScript runs by type stripping, so
   compiling it is its build).
+
 **Interfaces:**
 
 - Produces: `checks.yml` with `on: workflow_call` inputs `working-directory` (default `.`),
-  `node-version-file` (default `package.json`), `codecov` (boolean, default `true`); secret
+  `node-version-file` (default `package.json`); secrets
   `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); inputs `codecov` and `sonar` (booleans, default `true`; the self-test passes
   `false`, so fixtures never upload to the real projects), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
   the self-test passes a fixture branch's two commits); jobs
@@ -146,7 +149,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - Produces (harness): in `self-test.yml`, for each scenario a caller job using `./.github/workflows/checks.yml`
   with `working-directory: tests/fixtures/ci/<scenario>` and an `assert-<scenario>` job with `if: always()`
   that fails unless `needs.<caller>.result == '<expected>'` (`success` for `pass`, `failure` for each
-  `fail-*`).
+  `fail-*`). Each `fail-*` fixture is the `pass` fixture with exactly one thing broken, and `pass` must
+  succeed in the same run, so a `fail-*` failure can come only from its own break.
 
 - [ ] **Step 1: Write the failing self-test:** `self-test.yml` with scenarios `pass`, `fail-lint`,
       `fail-typecheck`, `fail-format`, `fail-unit`, `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
