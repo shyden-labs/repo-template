@@ -41,6 +41,9 @@ permissions: {}
 
 jobs:
   gate:
+    # The commit the gate judged: the deploy checks out exactly this one (shyden-labs/repo-template#279).
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
     permissions:
       contents: read
       checks: read
@@ -74,6 +77,7 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Refuse unless every check on the tag is green
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
@@ -94,6 +98,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Exactly the commit the gate judged, never the workflow's own ref (main's head, the last
+          # live release) (shyden-labs/repo-template#279, found by ShyTalk's review).
+          ref: ${{ needs.gate.outputs.sha }}
           # Shyden 2026-12-06 (shyden-labs/repo-template#244): one approval per PROD deploy, the safest way. The
           # checkout keeps no credential, and the App token is made only after the smoke.
           token: ${{ github.token }}
@@ -119,6 +126,16 @@ jobs:
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Refuse a tag moved since the gate
+        env:
+          JUDGED: ${{ needs.gate.outputs.sha }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          now=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [ "$now" != "$JUDGED" ]; then
+            echo "::error title=The tag moved::$TAG now names ${now:0:7}, not ${JUDGED:0:7}, the commit the gate judged: nothing was deployed"
+            exit 1
+          fi
       # Read before the deploy: once main moves, the live release is this one.
       - name: Build the change logs since the live release
         env:
