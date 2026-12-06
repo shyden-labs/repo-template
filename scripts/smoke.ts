@@ -187,6 +187,11 @@ const BROWSER_MARGIN_MS = 2_000;
  * Runs every check at once and returns each failure. One ceiling covers them all: a check
  * still running when it passes fails, and its request is aborted. Nothing is retried.
  */
+/** Whether any check opens a browser: only a `ready` check does (shyden-labs/repo-template#254). */
+export function needsBrowser(plan: Plan): boolean {
+  return plan.checks.some((check) => check.kind === 'ready');
+}
+
 export async function runChecks(plan: Plan, target: { address: URL; pass?: string | undefined }, deps: Deps): Promise<string[]> {
   const ceilingMs = plan.ceilingSeconds * 1000;
   const deadline = deps.now() + ceilingMs;
@@ -198,9 +203,8 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
       resolve('ceiling');
     }, ceilingMs);
   });
-  const needsBrowser = plan.checks.some((check) => check.kind === 'ready');
   const passFor = target.pass === undefined ? undefined : { host: target.address.host, value: target.pass };
-  const browser = needsBrowser ? deps.openBrowser(passFor) : undefined;
+  const browser = needsBrowser(plan) ? deps.openBrowser(passFor) : undefined;
   // A browser that fails to start is named by each ready check, not thrown here.
   browser?.catch(() => undefined);
   const run = (check: Check): Promise<string | undefined> => {
