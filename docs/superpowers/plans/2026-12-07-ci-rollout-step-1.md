@@ -129,8 +129,7 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
 - Produces: `checks.yml` with `on: workflow_call` inputs `working-directory` (default `.`),
   `node-version-file` (default `package.json`), `codecov` (boolean, default `true`); secret
   `codecov-token` (optional, used only when `github.actor == 'dependabot[bot]'`), `sonar-token` (required); inputs `codecov` and `sonar` (booleans, default `true`; the self-test passes
-  `false`, so fixtures never upload to the real projects), `title` (default the pull request's title; the
-  self-test passes a bad one), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
+  `false`, so fixtures never upload to the real projects), `dependency-base-ref` and `dependency-head-ref` (default the pull request's;
   the self-test passes a fixture branch's two commits); jobs
   `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`; its gate is a
   required check), `verify` (install,
@@ -138,16 +137,15 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   `dependency-review` (`fail-on-severity: low`, `allow-licenses`: the SPDX ids of every licence the
   repositories' current dependencies use other than GPL, AGPL and SSPL, read from `npm ls --all` licences and
   listed in `.github/dependency-review-config.yml`),
-  `pr-title` (`amannn/action-semantic-pull-request` plus a step refusing a title whose subject starts with
-  `#` and digits).
+  `pr-title` (`amannn/action-semantic-pull-request` with `subjectPattern` refusing a subject that starts with
+  `#` and digits; the action reads the real pull request, so it takes no title input).
 - Produces (harness): in `self-test.yml`, for each scenario a caller job using `./.github/workflows/checks.yml`
   with `working-directory: tests/fixtures/ci/<scenario>` and an `assert-<scenario>` job with `if: always()`
   that fails unless `needs.<caller>.result == '<expected>'` (`success` for `pass`, `failure` for each
   `fail-*`).
 
 - [ ] **Step 1: Write the failing self-test:** `self-test.yml` with scenarios `pass`, `fail-lint`,
-      `fail-typecheck`, `fail-format`, `fail-unit`, `fail-title` (`title` input with a subject that is a bare issue
-      reference), `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
+      `fail-typecheck`, `fail-format`, `fail-unit`, `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
       the two commits of fixture branches `fixtures/licence-gpl` and `fixtures/licence-unknown`, whose head adds
       a GPL-3.0 package or one with no licence, so neither package enters `main`), with an empty `checks.yml`
       stub. If the unknown scenario passes once `checks.yml` exists, record that the action lets undetected
@@ -157,7 +155,10 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
       CI listed above in the same branch.
 - [ ] **Step 4: Run** `npm run test:unit`, `npm run lint`, `npm run typecheck` locally. Expected: PASS with the
       remaining tests (board scripts, file-story, tools, cli, repo-setup).
-- [ ] **Step 5: Push.** Expected: every assert job and every job of `pull-request.yml` PASSES; read each by
+- [ ] **Step 5 (title, red then green, on real input):** title the draft pull request with a bare issue
+      reference straight after `fix:`. Expected: `pr-title` FAILS by name. Retitle it correctly. Expected:
+      `pr-title` PASSES.
+- [ ] **Step 6: Push.** Expected: every assert job and every job of `pull-request.yml` PASSES; read each by
       name. Merge as `feat: reusable pull-request checks replace the old CI (Refs shyden-labs/repo-template#292)`.
 
 ### Task 4: Workflow linting
@@ -192,7 +193,8 @@ lives" updated in this pull request). Ticket: shyden-labs/repo-template#292.
   `include-component-in-tag: false`, and outputs `release_created`, `tag_name`.
 - Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
   (`release` default, or `artifact` for the self-test)): checks out the tag,
-  runs the build, attests it (`actions/attest-build-provenance`), and uploads it as a release asset with its
+  runs the build, attests it (`actions/attest`; `attest-build-provenance` is now a wrapper on it, and its README says new
+  workflows use `actions/attest`), and uploads it as a release asset with its
   SHA-256 (no cache restore; `id-token`, `attestations` and `contents: write` permissions).
 - repo-template is a starter kit, not a product: its releases are not pre-releases (`prerelease: false`), and
   it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
