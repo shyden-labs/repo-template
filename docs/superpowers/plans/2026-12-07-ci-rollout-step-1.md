@@ -127,16 +127,17 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `tests/fixtures/ci/pass/` and `tests/fixtures/ci/fail-*/` (each a minimal Node package: `package.json` with
   `build`, `lint`, `typecheck`, `format:check`, `test:coverage` scripts; each `fail-*` breaks one of them).
 - Delete (start over): every other file in `.github/workflows/`; `.githooks/`; the CI-only scripts and their
-  tests (`changelog.ts`, `develop-history.ts`, `npm-audit.ts`, `npm-ci.ts`, `pre-push.ts`, `prod-gate.ts`,
+  tests (`changelog.ts`, `develop-history.ts`, `npm-audit.ts`, `pre-push.ts`, `prod-gate.ts`,
   `promote.ts`, `smoke*.ts`, `sonar-verdict.ts`, `scripts/dev-pass/`, `docs/dev-pass.md`,
   `tests/unit/fixtures/dev-pass-rsa-test-keys.json`, `types/playwright-dom.d.ts` (it serves only the smoke
   runner), `smoke-checks.json`,
   `release-checks.json`, `tests/fixtures/smoke-site/`, and these unit tests: every test of a deleted script (`changelog`,
-  `develop-history`, `npm-audit`, `npm-ci`, `pre-push`, `prod-gate`, `promote`, `smoke*`, `sonar-verdict`,
+  `develop-history`, `npm-audit`, `pre-push`, `prod-gate`, `promote`, `smoke*`, `sonar-verdict`,
   `dev-pass-*`), the tests that read workflow files (`ci-download-cache`, `deploy-*`, `install-script-approvals`,
   `no-push-workflows`, `supply-chain`, `workflow-honesty` with its helper; actionlint and zizmor replace them),
   those that pin documentation wording (`readme-setup`, `release-cut-removed`, `release-process-doc`,
-  `static-checks`), and `licences` with its helper (dependency review replaces it). Kept: `board-*`, `cli`,
+  `static-checks`), and `licences` with its helper (dependency review replaces it). Kept: `npm-ci` (with `scripts/npm-ci.ts`: it fails an install on any npm warning, Shyden's warnings rule,
+  and npm has no such option, so no standard tool replaces it; projects copy it with the CI), `board-*`, `cli`,
   `file-story`, `tools`, `unit-refusal`, `warnings-fail`, `lint-config`, `issue-refs`, `repo-basics`,
   `story-form`, `dependabot-groups` and `source-text` (each enforces a standing rule or tests kept code).
   `branch-rules-setup`'s test goes in Task 2).
@@ -160,7 +161,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
   `sonarcloud` (`SonarSource/sonarqube-scan-action`, replacing the deleted `sonarcloud.yml`: inputs
   `sonar-organization` and `sonar-project-key`; it needs `verify` and takes its `coverage/lcov.info` as a
   workflow artifact for `sonar.javascript.lcov.reportPaths`, carrying over the old workflow's source, test and
-  exclusion settings; the gate is SonarCloud's own required check, so no step of ours reads it), `verify` (`npm ci`, then `npm run build`, `format:check`, `lint`, `typecheck`,
+  exclusion settings; the gate is SonarCloud's own required check, so no step of ours reads it), `verify` (`node scripts/npm-ci.ts`, then `npm run build`, `format:check`, `lint`, `typecheck`,
   `test:coverage`, each a step that fails the job, Codecov upload with `use_oidc` except for Dependabot),
   `dependency-review` (`fail-on-severity: low`, `deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only,
   GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0`: a block list, every other licence allowed,
