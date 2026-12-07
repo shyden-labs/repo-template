@@ -240,25 +240,25 @@ passed in 168 ms, measured 2026-12-07).
 - Known gap (measured): GitHub's checker does not flag `matrix.*` in a job with no matrix. Not measured: runner
   labels and path globs.
 
-- [ ] **Step 0 (unit, red first):** unit tests for the runner script, shellcheck's process and the network
+- [x] **Step 0 (unit, red first):** unit tests for the runner script, shellcheck's process and the network
       stood in by mocks (no unit test starts a process or connects out): an unknown key, an unknown context, a
       bad cron, an unknown `needs:` job, an undeclared input to a `$/` reusable workflow, an unknown input to a
       remote action, a remote action whose `action.yml` cannot be read (fails naming it), a composite action
       under `.github/actions/` with a bad `run:`, a shellcheck finding mapped to its line in the file, a clean workflow giving exit 0. Watch
       each fail, then write the script.
-- [ ] **Step 1: Write the failing self-test:** scenarios `lint-pass` and `lint-fail` (a fixture workflow,
+- [x] **Step 1: Write the failing self-test:** scenarios `lint-pass` and `lint-fail` (a fixture workflow,
       `tests/fixtures/ci/workflows-bad/bad.yml`, kept outside any `.github/` folder so neither CodeQL nor the
       repository's own lint treats it as a live workflow, with an unpinned action and an injectable
       `${{ github.event.pull_request.title }}` in `run:`, an unknown context and an unquoted `$VAR` in a `run:`),
       asserted as in Task 3.
-- [ ] **Step 2: Push** with a stub. Expected: the asserts FAIL by name.
-- [ ] **Step 3: Implement** `workflow-lint.yml` and call it from `pull-request.yml`; run `gh actions-lock` to
+- [x] **Step 2: Push** with a stub. Expected: the asserts FAIL by name.
+- [x] **Step 3: Implement** `workflow-lint.yml` and call it from `pull-request.yml`; run `gh actions-lock` to
       lock every workflow, including `workflow-lint.yml` itself, and review the diff. The extension installs with
       `gh extension install github/gh-actions-lock`; if the laptop's `gh` router refuses that, Shyden installs
       it in his own terminal (an install, not an App action).
-- [ ] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean; code scanning
+- [x] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean; code scanning
       shows no alert from `tests/fixtures/`.
-- [ ] **Step 5 (lockfile, red then green, on real input):** push a commit that adds a `uses:` without
+- [x] **Step 5 (lockfile, red then green, on real input):** push a commit that adds a `uses:` without
       relocking. Expected: the lockfile check FAILS by name. Run `gh actions-lock`, push. Expected: PASSES.
       Measured 2026-12-08 (scratch PR shyden-labs/repo-template#300, run 47894151580): with the "Require
       lockfile" policy on, GitHub refuses the run before any job starts, naming the action ("references actions
@@ -291,7 +291,7 @@ which calls `build-release.yml` and deploys TEST, is built in the shyden.co.uk p
   (`push: tags: v*`), built and proven in the shyden.co.uk pilot.
 - repo-template is a starter kit, not a product: its releases are not pre-releases, and it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
 
-- [ ] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
+- [x] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
       `tests/fixtures/ci/pass` to a tarball (`npm pack`; a workflow artifact, so a pull request job creates
       no tag or release), then an assert job that
       runs `gh attestation verify --signer-workflow <repository>/.github/workflows/build-release.yml`
@@ -299,8 +299,8 @@ which calls `build-release.yml` and deploys TEST, is built in the shyden.co.uk p
       pilot's first release (repo-template builds no release asset). The self-test job needs `id-token` and
       `attestations: write` on Dependabot's pull requests too; Task 6's permission reading confirms it, and a
       shortfall is raised on shyden-labs/repo-template#292.
-- [ ] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
-- [ ] **Step 3: Implement** `build-release.yml`.
+- [x] **Step 2: Push** with stubs. Expected: the assert FAILS by name.
+- [x] **Step 3: Implement** `build-release.yml`.
 - [ ] **Step 4: Push.** Expected: the assert PASSES. Merge as `feat: attested release builds
       (Refs shyden-labs/repo-template#292)`.
 
@@ -317,11 +317,11 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
 - Produces: `dependabot-automerge.yml` (`workflow_call`, runs only when `github.event.pull_request.user.login == 'dependabot[bot]'` (zizmor's `bot-conditions`: `github.actor` is spoofable),
   permissions `contents: write`, `pull-requests: write`): `dependabot/fetch-metadata`, then
   `gh pr merge --auto --squash` for `version-update:semver-patch` and `semver-minor`.
-- [ ] **Step 1 (red, measured on the live repository):** record an open Dependabot patch or minor pull request
+- [x] **Step 1 (red, measured on the live repository):** record an open Dependabot patch or minor pull request
       on repo-template that stays unmerged with every check green, and one behind its base that stays
       behind. (The design replaced tests that read workflow files with the workflow checks of Task 4, so the proof is
       the behaviour itself.)
-- [ ] **Step 2: Implement** the workflow and its call; zizmor clean (Task 4).
+- [x] **Step 2: Implement** the workflow and its call; zizmor clean (Task 4).
 - [ ] **Step 3: Push.** Expected: every check PASSES. Merge as `feat: Dependabot automation (Refs shyden-labs/repo-template#292)`.
 - [ ] **Step 4 (green, live):** after Task 8, a Dependabot patch or minor pull request auto-merges green, and
       one left behind `main` is brought up to date by a session (`gh pr update-branch`, as the App) and rechecked; run links recorded on
@@ -345,10 +345,10 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
   variable named `*_EXPIRES` (ISO date) from `variables`, fails naming each within `warn-days`, and pings
   the heartbeat with the outcome. A token with no expiry has no `*_EXPIRES` variable.
 
-- [ ] **Step 1: Write the failing self-test:** `expiry-ok` (a far date) expects success; `expiry-soon` (a date
+- [x] **Step 1: Write the failing self-test:** `expiry-ok` (a far date) expects success; `expiry-soon` (a date
       within 30 days, passed in `variables`) expects failure naming the variable.
-- [ ] **Step 2: Push** with stubs. Expected: FAIL by name.
-- [ ] **Step 3: Implement** both.
+- [x] **Step 2: Push** with stubs. Expected: FAIL by name.
+- [x] **Step 3: Implement** both.
 - [ ] **Step 4: Push.** Expected: PASS. After merging, dispatch `daily.yml` once and read its check as up on
       Healthchecks.io. Merge as `feat: heartbeats and token expiry (Refs shyden-labs/repo-template#292)`.
 
@@ -385,11 +385,11 @@ Done 2026-12-07 (ledger): `~/.claude/hooks/merge-only-into-develop.py` allows `m
 into `develop` and deployed to dev" becomes merged into `main`, its DEV preview verified first); `docs/release-process.md`, `docs/static-checks.md` and
 `docs/sonarcloud.md` rewritten to the design's process, checks and SonarCloud job (each describes the old one).
 
-- [ ] **Step 1 (red):** on a scratch branch with no hook, commit one unformatted file. Expected: it is committed
+- [x] **Step 1 (red):** on a scratch branch with no hook, commit one unformatted file. Expected: it is committed
       unformatted (`npx prettier --check` on it FAILS). Drop the scratch branch.
-- [ ] **Step 2:** Add the hook and config, then commit the same unformatted change. Expected: the hook formats
+- [x] **Step 2:** Add the hook and config, then commit the same unformatted change. Expected: the hook formats
       it, and `npx prettier --check` on the committed file PASSES.
-- [ ] **Step 3: Run** `npm run test:unit`, `npm run lint`. Expected: PASS. Merge as
+- [x] **Step 3: Run** `npm run test:unit`, `npm run lint`. Expected: PASS. Merge as
       `feat: pre-commit formatting and the new setup docs (Refs shyden-labs/repo-template#292)`.
 
 ### Task 11: Hand-off
