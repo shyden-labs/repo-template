@@ -112,9 +112,8 @@ review loops 3 to 7, each round and ruling recorded in the ledger,
       `auditRulesets` returning `'a required check counts from any app: build'` for a check with no
       `integration_id`. Repository settings: `allow_squash_merge: true`, `allow_merge_commit: false`,
       `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`, `allow_auto_merge: true`,
-      `delete_branch_on_merge: true`, immutable releases enabled, and the "Require lockfile" Actions policy
-      (on Free plans, settable through GitHub's REST API for Actions policies; the exact request is taken from
-      that API reference when the test is written).
+      `delete_branch_on_merge: true`, immutable releases enabled, and, since GitHub documents no API for the
+      "Require lockfile" Actions policy (checked 2026-12-07), the script's closing line naming that Settings step.
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
 - [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets`, `desiredSettings` and `main` in `scripts/repo-setup.ts`, carrying
       over the read-back and hidden-bypass refusal from `scripts/branch-rules-setup.ts`, then delete that file
