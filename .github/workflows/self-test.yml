@@ -184,8 +184,9 @@ jobs:
             exit 1
           fi
 
-  # The head adds abc 0.6.1, which declares no licence.
-  fail-licence-unknown:
+  # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:
+  # "unknown licenses is ok ... operate on an "innocent until proven guilty" basis"), so checks.yml must pass.
+  pass-licence-unknown:
     permissions:
       contents: read
       pull-requests: read
@@ -198,18 +199,18 @@ jobs:
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
       dependency-head-ref: c504acad3bb32591138fa50352a2212cc3cd3af1 # fixtures/licence-unknown
 
-  assert-fail-licence-unknown:
-    needs: fail-licence-unknown
+  assert-pass-licence-unknown:
+    needs: pass-licence-unknown
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: checks.yml on fail-licence-unknown ended failure
+      - name: checks.yml on pass-licence-unknown ended success
         env:
-          RESULT: ${{ needs.fail-licence-unknown.result }}
+          RESULT: ${{ needs.pass-licence-unknown.result }}
         run: |
-          if [ "$RESULT" != failure ]; then
-            echo "::error title=self-test fail-licence-unknown::checks.yml ended $RESULT, expected failure"
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test pass-licence-unknown::checks.yml ended $RESULT, expected success"
             exit 1
           fi
