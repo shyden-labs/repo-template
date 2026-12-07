@@ -1,9 +1,0 @@
-{
-  "name": "ci-fixture-licence-gpl",
-  "version": "0.0.0",
-  "private": true,
-  "description": "A fixture for the self-test: dependency review must refuse its one dependency (GPL-3.0). It lives only on this branch, never on main.",
-  "dependencies": {
-    "fullpage.js": "4.0.41"
-  }
-}
