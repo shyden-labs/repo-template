@@ -255,3 +255,59 @@ jobs:
             echo "::error title=self-test lint-fail::workflow-lint.yml ended $RESULT, expected failure"
             exit 1
           fi
+
+  # The release build: built once from a stand-in project, attested and uploaded. The upload as a
+  # release asset is first proven by the shyden.co.uk pilot's first release (repo-template builds none).
+  build-release:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      build-command: npm pack
+      artifact-path: ci-fixture-pass-0.0.0.tgz
+
+  assert-build-release:
+    needs: build-release
+    if: ${{ always() }}
+    permissions:
+      contents: read
+      attestations: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: build-release.yml on build-release ended success
+        env:
+          RESULT: ${{ needs.build-release.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test build-release::build-release.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ needs.build-release.outputs.artifact-name }}
+          path: build
+      - name: The build's SHA-256 matches the one build-release.yml reported
+        env:
+          EXPECTED: ${{ needs.build-release.outputs.sha256 }}
+        run: |
+          files=(build/*)
+          if [ "${#files[@]}" -ne 1 ] || [ ! -f "${files[0]}" ]; then
+            echo "::error title=self-test build-release::expected one file in the artifact, found ${#files[@]}"
+            exit 1
+          fi
+          actual="$(sha256sum "${files[0]}" | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error title=self-test build-release::SHA-256 $actual, build-release.yml reported '$EXPECTED'"
+            exit 1
+          fi
+      - name: The build is attested by build-release.yml in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(build/*)
+          gh attestation verify "${files[0]}" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"

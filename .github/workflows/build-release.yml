@@ -1,0 +1,53 @@
+# STUB (shyden-labs/repo-template#292, Task 5 Step 2): uploads a file with no attestation, so the
+# self-test's attestation check must fail by name. Replaced by the real build in Step 3.
+name: build-release
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The project's folder; the self-test points it at a stand-in project.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version (`FROM node:<major>.<minor>.<patch>`).
+        type: string
+        default: docker/node/Dockerfile
+      build-command:
+        description: The command that builds the release file, run in the working directory.
+        type: string
+        required: true
+      artifact-path:
+        description: The file the build makes, relative to the working directory.
+        type: string
+        required: true
+    outputs:
+      artifact-name:
+        description: The workflow artifact holding the build.
+        value: ${{ jobs.build.outputs.artifact-name }}
+      sha256:
+        description: The build's SHA-256.
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      artifact-name: build
+      sha256: ${{ steps.stub.outputs.sha256 }}
+    steps:
+      - name: Stub build
+        id: stub
+        run: |
+          echo stub > stub.txt
+          echo "sha256=$(sha256sum stub.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: build
+          path: stub.txt
+          if-no-files-found: error
+          retention-days: 1
