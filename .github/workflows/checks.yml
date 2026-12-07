@@ -19,8 +19,11 @@ on:
           where Dependabot moves it). The engines range in package.json is not exact, so it is never read.
         type: string
         default: docker/node/Dockerfile
-      codecov:
-        description: Upload coverage to Codecov. The self-test turns it off.
+      upload-coverage:
+        description: >-
+          Upload the coverage report, to Codecov and as the artifact sonarcloud.yml reads. The self-test turns it
+          off: its stand-in projects write no report. A step turned off this way is not a check, so nothing shows
+          as skipped.
         type: boolean
         default: true
       dependency-base-ref:
@@ -87,7 +90,7 @@ jobs:
       - name: Unit tests with coverage
         run: npm run test:coverage
       - name: Coverage to Codecov
-        if: ${{ inputs.codecov }}
+        if: ${{ inputs.upload-coverage }}
         uses: codecov/codecov-action@v7.1.1
         with:
           files: ${{ inputs.working-directory }}/coverage/lcov.info
@@ -98,6 +101,7 @@ jobs:
           token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.codecov-token || '' }}
       # sonarcloud.yml downloads it in the same run.
       - name: Coverage for SonarCloud
+        if: ${{ inputs.upload-coverage }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-lcov
