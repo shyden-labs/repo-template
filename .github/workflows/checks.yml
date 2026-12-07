@@ -135,6 +135,8 @@ jobs:
     steps:
       # A block list: every other licence is allowed (Shyden: refuse only what goes against our own
       # licence). The deprecated identifiers are listed too, because packages still declare them.
+      # LicenseRef-github-NONE is how GitHub's dependency graph marks a package that declares no licence; it is
+      # valid SPDX, so without it on the list such a package passes (measured 2026-12-07, run 47859082768).
       - uses: actions/dependency-review-action@v5.0.1
         with:
           base-ref: ${{ inputs.dependency-base-ref || github.event.pull_request.base.sha }}
@@ -142,7 +144,7 @@ jobs:
           fail-on-severity: low
           deny-licenses: >-
             GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later,
-            SSPL-1.0, GPL-2.0, GPL-2.0+, GPL-3.0, GPL-3.0+, AGPL-3.0
+            SSPL-1.0, GPL-2.0, GPL-2.0+, GPL-3.0, GPL-3.0+, AGPL-3.0, LicenseRef-github-NONE
 
   pr-title:
     permissions:
