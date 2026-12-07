@@ -12,7 +12,8 @@
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "build": "tsc --noEmit -p ."
+    "build": "tsc --noEmit -p .",
+    "workflow-lint": "node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs"
   },
   "devDependencies": {
     "@actions/languageservice": "0.3.62",
@@ -25,6 +26,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.2",
+    "vscode-languageserver-textdocument": "1.0.16",
     "yaml": "2.9.1"
   },
   "allowScripts": {
