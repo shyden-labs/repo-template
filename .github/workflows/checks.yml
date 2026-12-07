@@ -1,18 +1,29 @@
-# Stub: the self-test is written first and must fail by name before this exists.
+# The pull-request checks every project runs (shyden-labs/repo-template#292, Task 3). A project copies this
+# file and calls it from its own pull-request workflow; nothing calls another repository's workflow.
+# Every job runs on every pull request, with no path filter. The SonarCloud job is skipped only when a
+# caller passes `sonar: false`, which only the self-test does, so its stand-in projects never reach the
+# real SonarCloud project. Self-test.yml proves each job fails when it should.
 name: checks
 on:
   workflow_call:
     inputs:
       working-directory:
+        description: The project's folder; the self-test points it at a stand-in project.
         type: string
         default: .
       node-version-file:
+        description: >-
+          The file holding the exact Node version, read from the repository root: a Dockerfile whose line
+          `FROM node:<major>.<minor>.<patch>` Dependabot bumps (the global rule: one exact Node, pinned
+          where Dependabot moves it). The engines range in package.json is not exact, so it is never read.
         type: string
-        default: package.json
+        default: docker/node/Dockerfile
       codecov:
+        description: Upload coverage to Codecov. The self-test turns it off.
         type: boolean
         default: true
       sonar:
+        description: Run the SonarCloud scan. The self-test turns it off.
         type: boolean
         default: true
       sonar-organization:
@@ -21,24 +32,164 @@ on:
       sonar-project-key:
         type: string
         default: ''
+      sonar-sources:
+        description: >-
+          Comma-separated paths SonarCloud analyses as code: every path but the tests. Sources and tests must
+          not overlap, and nothing is excluded (Shyden: every SonarCloud finding is fixed, none excluded).
+        type: string
+        default: ''
+      sonar-tests:
+        description: Comma-separated paths SonarCloud analyses as tests.
+        type: string
+        default: ''
       dependency-base-ref:
+        description: Dependency review's base; empty means the pull request's base.
         type: string
         default: ''
       dependency-head-ref:
+        description: Dependency review's head; empty means the pull request's head.
         type: string
         default: ''
     secrets:
       sonar-token:
+        description: The SonarCloud token, a repository secret (and a Dependabot secret of the same name).
         required: false
       codecov-token:
+        description: Codecov's upload token, used only on Dependabot's pull requests, which get no OIDC upload.
         required: false
 
 permissions: {}
 
 jobs:
-  stub:
-    if: false
-    permissions: {}
+  verify:
+    permissions:
+      contents: read
+      # Codecov's tokenless upload proves the run with GitHub's OIDC token.
+      id-token: write
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
-      - run: exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        # TODO(shyden): read the exact Node version from the pin file, or fail naming the file
+      # This job holds a write permission (id-token), so it restores no cache: setup-node would turn npm's
+      # cache on by itself when package.json names npm.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
+      - name: Install
+        timeout-minutes: 10
+        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+      - name: Build
+        run: npm run build
+      - name: Format
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+      - name: Coverage to Codecov
+        if: ${{ inputs.codecov }}
+        uses: codecov/codecov-action@v7.1.1
+        with:
+          files: ${{ inputs.working-directory }}/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
+          # Dependabot's pull requests get no OIDC token, so they upload with the Dependabot secret instead.
+          use_oidc: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+          token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.codecov-token || '' }}
+      - name: Coverage for SonarCloud
+        if: ${{ inputs.sonar }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-lcov
+          path: ${{ inputs.working-directory }}/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  dependency-review:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      # A block list: every other licence is allowed (Shyden: refuse only what goes against our own
+      # licence). The deprecated identifiers are listed too, because packages still declare them.
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          base-ref: ${{ inputs.dependency-base-ref || github.event.pull_request.base.sha }}
+          head-ref: ${{ inputs.dependency-head-ref || github.event.pull_request.head.sha }}
+          fail-on-severity: low
+          deny-licenses: >-
+            GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later,
+            SSPL-1.0, GPL-2.0, GPL-2.0+, GPL-3.0, GPL-3.0+, AGPL-3.0
+
+  pr-title:
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # Conventional Commits, and the ticket goes at the end as (Refs #N), never straight after the type.
+      - uses: amannn/action-semantic-pull-request@v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          subjectPattern: ^(?!#\d).+$
+          subjectPatternError: >-
+            The subject "{subject}" starts with an issue reference. Say what changes, and put the ticket at the
+            end as (Refs #N).
+
+  sonarcloud:
+    if: ${{ inputs.sonar }}
+    needs: verify
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: The SonarCloud token is set
+        env:
+          SONAR_TOKEN: ${{ secrets.sonar-token }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error title=SONAR_TOKEN is missing::Set SONAR_TOKEN as a repository secret, and as a Dependabot secret for Dependabot's pull requests (docs/sonarcloud.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: coverage-lcov
+          path: ${{ inputs.working-directory }}/coverage
+      - name: Scan
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        timeout-minutes: 15
+        env:
+          SONAR_TOKEN: ${{ secrets.sonar-token }}
+        with:
+          projectBaseDir: ${{ inputs.working-directory }}
+          args: >
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.organization=${{ inputs.sonar-organization }}
+            -Dsonar.projectKey=${{ inputs.sonar-project-key }}
+            -Dsonar.sources=${{ inputs.sonar-sources }}
+            -Dsonar.tests=${{ inputs.sonar-tests }}
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info

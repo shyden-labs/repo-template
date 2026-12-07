@@ -14,6 +14,7 @@ settings already in place, and nothing it doesn't need on day one (shyden-labs/r
 
 | File | What it does |
 | --- | --- |
+| `.github/workflows/checks.yml`, `.github/workflows/self-test.yml`, `.github/workflows/pull-request.yml`, `tests/fixtures/ci/` | The pull-request checks (install, build, format, lint, typecheck, unit tests with coverage, Codecov, dependency review, pull request title, SonarCloud), and a self-test that runs them on stand-in projects and fails unless each ends as expected (shyden-labs/repo-template#292). |
 | `.github/dependabot.yml` | Version updates for npm, GitHub Actions and the Node pin, each targeting `develop`. |
 | `docker/node/Dockerfile` | CI's one exact Node version (`FROM node:<major>.<minor>.<patch>`), bumped by Dependabot as a pull request of its own (shyden-labs/repo-template#143). |
 | `scripts/npm-ci.ts` | Every workflow installs through it: `npm ci` that fails on any warning npm prints, naming each line (shyden-labs/repo-template#140), and streams its output as it arrives, one `npm http` line per finished download, so a stalled install names its last download (shyden-labs/repo-template#276). |

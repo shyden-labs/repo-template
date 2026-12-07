@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "build": "tsc --noEmit -p ."
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
