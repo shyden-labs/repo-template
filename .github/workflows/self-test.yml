@@ -1,5 +1,5 @@
-# The self-test (shyden-labs/repo-template#292, Task 3): runs checks.yml on stand-in projects whose
-# outcome is known, and fails unless each ends as expected. `pass` must succeed in the same run, so a
+# The self-test (shyden-labs/repo-template#292, Tasks 3 to 5): runs checks.yml, workflow-lint.yml and
+# build-release.yml on stand-in projects whose outcome is known, and fails unless each ends as expected. `pass` must succeed in the same run, so a
 # `fail-*` failure can come only from its own break. Each assert job reads its caller's result; a skipped
 # or cancelled caller counts as a failure, so a check that never ran can never read as a pass.
 # The two licence scenarios point dependency review at a fixture branch: its base is a commit of
