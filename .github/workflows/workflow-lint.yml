@@ -108,13 +108,16 @@ jobs:
           read -ra paths <<< "$EXISTING_PATHS"
           npm run workflow-lint -- "${paths[@]}"
       # Its default never fails, and uploads to code scanning instead; annotations need advanced security off.
+      # It and the lockfile check run even when an earlier check failed, so one run names every finding.
       - name: zizmor
+        if: ${{ !cancelled() && steps.files.outcome == 'success' }}
         uses: zizmorcore/zizmor-action@v0.9.2
         with:
           inputs: ${{ steps.files.outputs.files }}
           advanced-security: false
           annotations: true
       - name: The workflow lockfile matches every workflow
+        if: ${{ !cancelled() && steps.files.outcome == 'success' }}
         uses: github/gh-actions-lock@verify/v0.5.1
         with:
           args: --verify --fail-on-warning
