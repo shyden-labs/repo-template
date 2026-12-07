@@ -524,8 +524,8 @@ Settled from primary sources or measured:
   docs say to set `environment` on the job in the reusable workflow and have the caller pass the secret by
   name, "even if it only exists in the environment". (zizmor's March 2026 note predates this.)
 - The "Require lockfile" policy is on Free, Pro and Team plans (GitHub's docs' version tag), set in a
-  repository's Settings, Actions, Policies, or through GitHub's REST API for Actions policies, so the setup
-  script sets it, for organization and personal repositories alike.
+  repository's Settings, Actions, Policies. GitHub documents no API for it (its Actions policies API knows
+  only actor and event rules, checked 2026-12-07), so the setup script names that step for the operator.
 - App ids for pinning checks: SonarCloud 12526 (read from its check run on this repository), Codecov 254
   (GitHub's public record for the `codecov` app; Codecov posts commit statuses, not check runs). Codecov's
   is confirmed by Task 1 once its app is installed here.

@@ -1,0 +1,322 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { auditRulesets, desiredRulesets, desiredSettings, main, type RequiredCheck, type RulesetBody } from '../../scripts/repo-setup.ts';
+
+// `gh` is stood in: a unit test starts no process. Each test queues gh's replies in call order.
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
+vi.mock('../../scripts/tools.ts', () => ({ toolPath: (name: string) => `/fixed/${name}` }));
+const gh = vi.mocked(execFileSync);
+
+/** The design's rulesets (docs/superpowers/specs/2026-12-07-ci-and-environments-design.md, "main ruleset"). */
+const CHECKS: RequiredCheck[] = [
+  { context: 'build', integrationId: 15368 },
+  { context: 'codecov/patch', integrationId: 254 },
+];
+const INPUT = { checks: CHECKS };
+const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...';
+
+const byName = (name: string): RulesetBody => {
+  const found = desiredRulesets(INPUT).find((r) => r.name === name);
+  if (found === undefined) throw new Error(`no ruleset ${name}`);
+  return found;
+};
+const ruleTypes = (body: RulesetBody): string[] => body.rules.map((r) => r.type).sort((a, b) => a.localeCompare(b));
+const ruleOf = (body: RulesetBody, type: string) => body.rules.find((r) => r.type === type);
+
+/** A ruleset as GitHub answers it: extra fields, rules and checks in another order. */
+function asGitHubAnswers(body: RulesetBody, id: number): RulesetBody {
+  const rules = [...body.rules].reverse().map((rule) =>
+    rule.type === 'required_status_checks'
+      ? {
+          ...rule,
+          parameters: {
+            ...(rule.parameters as Record<string, unknown>),
+            required_status_checks: [...(rule.parameters as { required_status_checks: unknown[] }).required_status_checks].reverse(),
+            do_not_enforce_on_create: false,
+          },
+        }
+      : rule,
+  );
+  return { ...body, rules, id, source: 'shyden-labs/repo-template', current_user_can_bypass: 'never' } as RulesetBody;
+}
+
+describe('desiredRulesets', () => {
+  it('gives two active branch rulesets, main on refs/heads/main and hotfix on refs/heads/hotfix/*', () => {
+    const rulesets = desiredRulesets(INPUT);
+    expect(rulesets.map((r) => [r.name, r.target, r.enforcement, r.conditions])).toEqual([
+      ['main', 'branch', 'active', { ref_name: { include: ['refs/heads/main'], exclude: [] } }],
+      ['hotfix', 'branch', 'active', { ref_name: { include: ['refs/heads/hotfix/*'], exclude: [] } }],
+    ]);
+  });
+
+  it('gives main every rule of the design', () => {
+    expect(ruleTypes(byName('main'))).toEqual([
+      'code_scanning',
+      'deletion',
+      'non_fast_forward',
+      'pull_request',
+      'required_signatures',
+      'required_status_checks',
+    ]);
+  });
+
+  it('gives hotfix every rule except deletion, since a hotfix branch is deleted once merged', () => {
+    expect(ruleTypes(byName('hotfix'))).toEqual([
+      'code_scanning',
+      'non_fast_forward',
+      'pull_request',
+      'required_signatures',
+      'required_status_checks',
+    ]);
+  });
+
+  it('requires a pull request merged by squash alone', () => {
+    expect(ruleOf(byName('main'), 'pull_request')?.parameters).toMatchObject({ allowed_merge_methods: ['squash'] });
+  });
+
+  it('requires strict checks, each pinned to the app that posts it', () => {
+    expect(ruleOf(byName('main'), 'required_status_checks')?.parameters).toEqual({
+      strict_required_status_checks_policy: true,
+      do_not_enforce_on_create: false,
+      required_status_checks: [
+        { context: 'build', integration_id: 15368 },
+        { context: 'codecov/patch', integration_id: 254 },
+      ],
+    });
+  });
+
+  it('requires CodeQL through the code-scanning rule', () => {
+    expect(ruleOf(byName('main'), 'code_scanning')?.parameters).toEqual({
+      code_scanning_tools: [{ tool: 'CodeQL', alerts_threshold: 'errors', security_alerts_threshold: 'high_or_higher' }],
+    });
+  });
+
+  it('lets no one past either ruleset', () => {
+    expect(desiredRulesets(INPUT).map((r) => r.bypass_actors)).toEqual([[], []]);
+  });
+});
+
+describe('auditRulesets', () => {
+  it('finds nothing wrong in the design as GitHub answers it, in its own order and with its extra fields', () => {
+    const saved = desiredRulesets(INPUT).map((r, i) => asGitHubAnswers(r, i + 1));
+    expect(auditRulesets(saved, INPUT)).toEqual([]);
+  });
+
+  it('names a missing ruleset', () => {
+    expect(auditRulesets([byName('main')], INPUT)).toEqual(['hotfix: missing']);
+  });
+
+  it('names a ruleset whose bypass list GitHub hides from a non-admin', () => {
+    const hidden = { ...byName('main'), bypass_actors: null };
+    expect(auditRulesets([hidden, byName('hotfix')], INPUT)).toEqual(['main: hides its bypass list; run this with admin rights']);
+  });
+
+  it('names a required check that counts from any app', () => {
+    const main = byName('main');
+    const loose = {
+      ...main,
+      rules: main.rules.map((r) =>
+        r.type === 'required_status_checks'
+          ? { ...r, parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'build' }] } }
+          : r,
+      ),
+    };
+    expect(auditRulesets([loose, byName('hotfix')], INPUT)).toContain('a required check counts from any app: build');
+  });
+
+  it('names a ruleset that takes another merge method', () => {
+    const main = byName('main');
+    const merges = {
+      ...main,
+      rules: main.rules.map((r) =>
+        r.type === 'pull_request' ? { ...r, parameters: { ...r.parameters, allowed_merge_methods: ['merge'] } } : r,
+      ),
+    };
+    expect(auditRulesets([merges, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+  });
+
+  it('names a ruleset with a rule the design lacks', () => {
+    const hotfix = byName('hotfix');
+    const extra = { ...hotfix, rules: [...hotfix.rules, { type: 'deletion' }] };
+    expect(auditRulesets([byName('main'), extra], INPUT)).toEqual(['hotfix: differs from the design']);
+  });
+
+  it('names a ruleset whose required checks are not enforced on a branch being created', () => {
+    const main = byName('main');
+    const skipped = {
+      ...main,
+      rules: main.rules.map((r) =>
+        r.type === 'required_status_checks' ? { ...r, parameters: { ...r.parameters, do_not_enforce_on_create: true } } : r,
+      ),
+    };
+    expect(auditRulesets([skipped, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+  });
+
+  it('names a ruleset that lets someone past', () => {
+    const bypassed = { ...byName('main'), bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] };
+    expect(auditRulesets([bypassed, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+  });
+
+  it('names a ruleset in evaluate mode, which enforces nothing', () => {
+    const evaluating = { ...byName('main'), enforcement: 'evaluate' };
+    expect(auditRulesets([evaluating, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+  });
+});
+
+describe('desiredSettings', () => {
+  it('squash merges titled by the pull request, auto-merge, merged branches deleted, immutable releases on', () => {
+    expect(desiredSettings()).toEqual({
+      repository: {
+        allow_squash_merge: true,
+        allow_merge_commit: false,
+        allow_rebase_merge: false,
+        squash_merge_commit_title: 'PR_TITLE',
+        allow_auto_merge: true,
+        delete_branch_on_merge: true,
+      },
+      immutableReleases: true,
+    });
+  });
+});
+
+describe('main', () => {
+  let out: string[];
+  beforeEach(() => {
+    gh.mockReset();
+    out = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((text) => {
+      out.push(String(text));
+      return true;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const ARGS = ['shyden-labs/demo', '--check', 'build=15368', '--check', 'codecov/patch=254'];
+  const json = (value: unknown) => JSON.stringify(value);
+  const SETTINGS = desiredSettings().repository;
+
+  /**
+   * Queues gh's replies for one full run: `existing` is the ruleset list before any write, and each of its
+   * rulesets not named main or hotfix is deleted; `after` is the list read back once the old ones are gone.
+   */
+  function queue(
+    existing: { id: number; name: string }[],
+    overrides: {
+      readBack?: RulesetBody[];
+      after?: { id: number; name: string }[];
+      repository?: Record<string, unknown>;
+      immutable?: unknown;
+    } = {},
+  ): void {
+    const [main, hotfix] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody];
+    const readBack = overrides.readBack ?? [asGitHubAnswers(main, 11), asGitHubAnswers(hotfix, 12)];
+    gh.mockReturnValueOnce(json(existing));
+    gh.mockReturnValueOnce(json({ ...main, id: 11 }));
+    gh.mockReturnValueOnce(json({ ...hotfix, id: 12 }));
+    existing.filter((r) => r.name !== 'main' && r.name !== 'hotfix').forEach(() => gh.mockReturnValueOnce(''));
+    gh.mockReturnValueOnce(
+      json(
+        overrides.after ?? [
+          { id: 11, name: 'main' },
+          { id: 12, name: 'hotfix' },
+        ],
+      ),
+    );
+    gh.mockReturnValueOnce(json(readBack[0]));
+    gh.mockReturnValueOnce(json(readBack[1]));
+    gh.mockReturnValueOnce(json({}));
+    gh.mockReturnValueOnce(json({ ...SETTINGS, ...overrides.repository, name: 'demo' }));
+    gh.mockReturnValueOnce('');
+    gh.mockReturnValueOnce(json(overrides.immutable ?? { enabled: true, enforced_by_owner: false }));
+  }
+  const calls = () => gh.mock.calls.map(([, args, options]) => [args, (options as { input?: string }).input]);
+
+  it.each([
+    ['no arguments', []],
+    ['no check', ['shyden-labs/demo']],
+    ['a repository without its owner', ['demo', '--check', 'build=15368']],
+    ['another flag', ['shyden-labs/demo', '--app-id', 'build=15368']],
+    ['a check with no value after it', ['shyden-labs/demo', '--check']],
+    ['a check with no app id', ['shyden-labs/demo', '--check', 'build']],
+    ['a check whose app id is not a number', ['shyden-labs/demo', '--check', 'build=actions']],
+  ])('refuses %s, naming the usage', (_case, args) => {
+    expect(() => main(args)).toThrow(USAGE);
+    expect(gh).not.toHaveBeenCalled();
+  });
+
+  it('creates both rulesets, sets the repository, reads everything back and names the step no API sets', () => {
+    queue([]);
+    expect(main(ARGS)).toBe(0);
+    const [main_, hotfix] = desiredRulesets(INPUT);
+    expect(calls()).toEqual([
+      [['api', 'repos/shyden-labs/demo/rulesets?includes_parents=false'], undefined],
+      [['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'], json(main_)],
+      [['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'], json(hotfix)],
+      [['api', 'repos/shyden-labs/demo/rulesets?includes_parents=false'], undefined],
+      [['api', 'repos/shyden-labs/demo/rulesets/11'], undefined],
+      [['api', 'repos/shyden-labs/demo/rulesets/12'], undefined],
+      [['api', '-X', 'PATCH', 'repos/shyden-labs/demo', '--input', '-'], json(SETTINGS)],
+      [['api', 'repos/shyden-labs/demo'], undefined],
+      [['api', '-X', 'PUT', 'repos/shyden-labs/demo/immutable-releases'], undefined],
+      [['api', 'repos/shyden-labs/demo/immutable-releases'], undefined],
+    ]);
+    expect(gh.mock.calls.every(([file]) => file === '/fixed/gh')).toBe(true);
+    expect(out.join('')).toBe(
+      'main: create\nhotfix: create\n' +
+        'shyden-labs/demo: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n' +
+        'Last step, by hand (no API sets it): Settings > Actions > General > Policies, turn on "Require lockfile".\n',
+    );
+  });
+
+  it('updates a ruleset that already exists under its name, then deletes every other ruleset of the repository', () => {
+    queue([
+      { id: 7, name: 'develop' },
+      { id: 11, name: 'main' },
+      { id: 8, name: 'main-merges' },
+    ]);
+    expect(main(ARGS)).toBe(0);
+    expect(
+      calls()
+        .slice(1, 6)
+        .map(([args]) => args),
+    ).toEqual([
+      ['api', '-X', 'PUT', 'repos/shyden-labs/demo/rulesets/11', '--input', '-'],
+      ['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'],
+      ['api', '-X', 'DELETE', 'repos/shyden-labs/demo/rulesets/7'],
+      ['api', '-X', 'DELETE', 'repos/shyden-labs/demo/rulesets/8'],
+      ['api', 'repos/shyden-labs/demo/rulesets?includes_parents=false'],
+    ]);
+    expect(out.slice(0, 4)).toEqual(['main: update\n', 'hotfix: create\n', 'develop: delete\n', 'main-merges: delete\n']);
+  });
+
+  it('fails naming an old ruleset that is still there when read back', () => {
+    queue([{ id: 7, name: 'develop' }], {
+      after: [
+        { id: 7, name: 'develop' },
+        { id: 11, name: 'main' },
+        { id: 12, name: 'hotfix' },
+      ],
+    });
+    expect(() => main(ARGS)).toThrow('read back, the rulesets fall short:\n  develop: still there');
+  });
+
+  it('fails naming each problem when the rulesets read back short', () => {
+    const [main_, hotfix] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody];
+    queue([], { readBack: [{ ...main_, bypass_actors: null }, hotfix] });
+    expect(() => main(ARGS)).toThrow('read back, the rulesets fall short:\n  main: hides its bypass list; run this with admin rights');
+    expect(gh).toHaveBeenCalledTimes(6);
+  });
+
+  it('fails naming each repository setting that reads back wrong', () => {
+    queue([], { repository: { allow_merge_commit: true, squash_merge_commit_title: 'COMMIT_OR_PR_TITLE' } });
+    expect(() => main(ARGS)).toThrow(
+      'read back, the repository falls short:\n  allow_merge_commit is true, wants false\n  squash_merge_commit_title is COMMIT_OR_PR_TITLE, wants PR_TITLE',
+    );
+    expect(gh).toHaveBeenCalledTimes(8);
+  });
+
+  it('fails when immutable releases read back off', () => {
+    queue([], { immutable: { enabled: false, enforced_by_owner: false } });
+    expect(() => main(ARGS)).toThrow('read back, immutable releases are off');
+  });
+});
