@@ -223,8 +223,10 @@ passed in 168 ms, measured 2026-12-07).
   script, with every `${{ }}` replaced by a placeholder, to shellcheck, reporting file, job, step and the line in
   the file. Exit 1 on any finding, naming each.
 - Produces: `workflow-lint.yml` (`workflow_call`, input `paths` default `.github/workflows .github/actions`;
-  the self-test passes a fixture file instead): installs shellcheck from its release archive at a pinned version with its SHA-256
-  checked (the runner image ships 0.9.0), runs the script on `paths`, runs zizmor on `paths`
+  the self-test passes a fixture file instead): installs shellcheck's latest release (the runner image ships 0.9.0, and Dependabot cannot
+  track a binary, so a pinned version would go stale against Shyden's take-new-versions rule): it reads the
+  latest release from GitHub's API, downloads the Linux x86_64 archive, refuses it unless its SHA-256
+  matches the `digest` GitHub's API publishes for that asset, and caches it under a key naming the version, runs the script on `paths`, runs zizmor on `paths`
   (`zizmorcore/zizmor-action` with `inputs` set to them, `advanced-security: false` and `annotations: true`,
   so a finding fails the job; its default never fails); a listed path that does not exist is left out, and
   the job fails if none exists; and it runs GitHub's lockfile check on the repository
@@ -245,7 +247,9 @@ passed in 168 ms, measured 2026-12-07).
       asserted as in Task 3.
 - [ ] **Step 2: Push** with a stub. Expected: the asserts FAIL by name.
 - [ ] **Step 3: Implement** `workflow-lint.yml` and call it from `pull-request.yml`; run `gh actions-lock` to
-      lock every workflow, including `workflow-lint.yml` itself, and review the diff.
+      lock every workflow, including `workflow-lint.yml` itself, and review the diff. The extension installs with
+      `gh extension install github/gh-actions-lock`; if the laptop's `gh` router refuses that, Shyden installs
+      it in his own terminal (an install, not an App action).
 - [ ] **Step 4: Push.** Expected: the asserts PASS and repo-template's own workflows lint clean; code scanning
       shows no alert from `tests/fixtures/`.
 - [ ] **Step 5 (lockfile, red then green, on real input):** push a commit that adds a `uses:` without
@@ -285,7 +289,10 @@ which calls `build-release.yml` and deploys TEST, is built in the shyden.co.uk p
 
 ### Task 6: Dependabot automation
 
-**Files:** Create `.github/workflows/dependabot-automerge.yml` (reusable); call it from `pull-request.yml`; modify `.github/dependabot.yml` (drop `target-branch`; add `cooldown: default-days: 7` to every updater, which
+**Files:** Create `.github/workflows/dependabot-automerge.yml` (reusable); call it from `pull-request.yml`; modify `.github/dependabot.yml` (drop `target-branch`; the `github-actions` updater lists
+`directories: ["/", "/.github/actions/*"]`, since `/` alone reads only `.github/workflows` and a root
+`action.yml` (GitHub's Dependabot options reference), which would leave the SHA pins in `.github/actions/`
+never updated; add `cooldown: default-days: 7` to every updater, which
 zizmor's default `dependabot-cooldown` audit requires and which leaves security updates unaffected).
 
 **Interfaces:**

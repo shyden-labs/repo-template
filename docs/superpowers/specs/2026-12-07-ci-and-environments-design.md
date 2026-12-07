@@ -335,6 +335,14 @@ merge themselves when every required check is green; majors get a session's revi
   (contents and pull-request write). It runs none of the pull request's code, runs on `pull_request` (not
   `pull_request_target`, per GitHub's guide), and recognises Dependabot by the pull request's author
   (`github.event.pull_request.user.login`), since `github.actor` can be spoofed (zizmor's `bot-conditions`).
+- A merge made through the job's own token starts no workflow (GitHub: events triggered by the
+  `GITHUB_TOKEN` "will not create a new workflow run", except `workflow_dispatch` and `repository_dispatch`),
+  and an auto-merge switched on with that token is reported to merge the same way (GitHub's auto-merge docs
+  do not say; field reports such as scttfrdmn/objectfs#584 and Niqnil/rustrade#403 do; measured on the
+  pilot's first auto-merge). So an auto-merged Dependabot update starts neither the
+  DEV main deploy nor its preview's teardown. The teardown is caught by the scheduled sweep. The update was
+  already deployed and tested on its own preview; DEV main takes it at the next merge. (For Shyden's
+  approval: this, rather than a key in CI.)
 - Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`, and an
   update made by a CI job's own token would start no checks. So a session brings any Dependabot pull
   request that is behind up to date (`gh pr update-branch`, as the App), which starts its checks.
