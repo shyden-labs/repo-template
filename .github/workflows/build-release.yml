@@ -39,11 +39,11 @@ permissions: {}
 
 jobs:
   build:
+    name: build
     permissions:
-      contents: read
-      # The attestation is signed with GitHub's OIDC token and stored in the repository.
-      id-token: write
-      attestations: write
+      contents: read # checkout
+      id-token: write # the attestation is signed with GitHub's OIDC token
+      attestations: write # and stored in the repository
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
