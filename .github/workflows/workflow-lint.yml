@@ -94,7 +94,7 @@ jobs:
           ASSET: ${{ steps.shellcheck.outputs.asset }}
           DIGEST: ${{ steps.shellcheck.outputs.digest }}
         run: |
-          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$ASSET" \
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/$ASSET" \
             "https://github.com/koalaman/shellcheck/releases/download/$VERSION/$ASSET"
           echo "$DIGEST  $RUNNER_TEMP/$ASSET" | sha256sum --check --strict
           tar -xJf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP"

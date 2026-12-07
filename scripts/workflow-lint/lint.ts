@@ -172,38 +172,46 @@ function filesOf(path: string): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
+/** Every finding in the files, in their order; a file whose check throws is one finding naming the error. */
+async function lintFiles(files: string[]): Promise<string[]> {
+  const results = await Promise.all(
+    files.map(async (file) => {
+      try {
+        return await lintFile(file);
+      } catch (error) {
+        return [`${file}: ${(error as Error).message}`];
+      }
+    }),
+  );
+  return results.flat();
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
 export async function main(args: string[]): Promise<number> {
   const say = (line: string) => process.stdout.write(`${line}\n`);
   if (args.length === 0) {
     say('usage: npm run workflow-lint -- <file or folder>...');
     return 1;
   }
-  const findings: string[] = [];
-  let read = 0;
+  const files: string[] = [];
+  const missing: string[] = [];
   for (const path of args) {
     if (!existsSync(path)) {
-      findings.push(`${path}: no such file or folder`);
+      missing.push(`${path}: no such file or folder`);
       continue;
     }
-    const files = filesOf(path);
-    if (files.length === 0) {
+    const found = filesOf(path);
+    if (found.length === 0) {
       say(`workflow-lint: no workflow or action file in ${path}`);
       return 1;
     }
-    for (const file of files) {
-      read += 1;
-      try {
-        findings.push(...(await lintFile(file)));
-      } catch (error) {
-        findings.push(`${file}: ${(error as Error).message}`);
-      }
-    }
+    files.push(...found);
   }
+  const findings = [...missing, ...(await lintFiles(files))];
   findings.forEach(say);
   say(
-    findings.length === 0
-      ? `workflow-lint: ${read} file${read === 1 ? '' : 's'} clean`
-      : `workflow-lint: ${findings.length} finding${findings.length === 1 ? '' : 's'}`,
+    findings.length === 0 ? `workflow-lint: ${plural(files.length, 'file')} clean` : `workflow-lint: ${plural(findings.length, 'finding')}`,
   );
   return findings.length === 0 ? 0 : 1;
 }
