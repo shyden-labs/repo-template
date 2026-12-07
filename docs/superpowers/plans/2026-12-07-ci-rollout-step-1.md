@@ -19,11 +19,12 @@ pilot's own plan.
 **Tech Stack:** GitHub Actions (reusable workflows), Node 26 / TypeScript / Vitest (setup script and fixtures),
 `@actions/languageservice` (run by our `scripts/workflow-lint` script, bundled with esbuild), shellcheck, zizmor, `actions/dependency-review-action`, `amannn/action-semantic-pull-request`,
 `dependabot/fetch-metadata`, Codecov (`codecov/codecov-action`, OIDC), SonarCloud
-(`SonarSource/sonarqube-scan-action`), `actions/attest`, `actions/create-github-app-token`, husky and
-lint-staged.
+(`SonarSource/sonarqube-scan-action`), `actions/attest`, husky and lint-staged (no App token action: the
+design keeps every App key out of CI).
 
-**Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md` (merged d19f587; updated in this pull request for
-the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-labs/repo-template#292.
+**Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md` (merged d19f587; updated in this pull request through
+review loops 3 to 7, each round and ruling recorded in the ledger,
+`.superpowers/sdd/2026-12-07-ci-rollout-step-1/progress.md`). Ticket: shyden-labs/repo-template#292.
 
 ## Global Constraints
 
@@ -115,7 +116,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       (on Free plans, settable through GitHub's REST API for Actions policies; the exact request is taken from
       that API reference when the test is written).
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
-- [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets` and `main` in `scripts/repo-setup.ts`, carrying
+- [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets`, `desiredSettings` and `main` in `scripts/repo-setup.ts`, carrying
       over the read-back and hidden-bypass refusal from `scripts/branch-rules-setup.ts`, then delete that file
       and its tests.
 - [ ] **Step 4: Run** the tests. Expected: PASS; mutate one rule, see its test fail, restore.
@@ -256,7 +257,9 @@ passed in 168 ms, measured 2026-12-07).
       shows no alert from `tests/fixtures/`.
 - [ ] **Step 5 (lockfile, red then green, on real input):** push a commit that adds a `uses:` without
       relocking. Expected: the lockfile check FAILS by name. Run `gh actions-lock`, push. Expected: PASSES.
-      Merge as `feat: workflow linting (Refs shyden-labs/repo-template#292)`.
+- [ ] **Step 6 (Shyden):** add `workflow-lint`'s job, named as the pull request reports it, to `develop`'s
+      required checks (pinned to GitHub Actions) and read the ruleset back. Then merge as
+      `feat: workflow linting (Refs shyden-labs/repo-template#292)`.
 
 ### Task 5: The build-once release asset
 
@@ -311,7 +314,9 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
 - [ ] **Step 4 (green, live):** after Task 8, a Dependabot patch or minor pull request auto-merges green, and
       one left behind `main` is brought up to date by a session (`gh pr update-branch`, as the App) and rechecked; run links recorded on
       shyden-labs/repo-template#292, with the token permissions
-      Dependabot's pull request jobs actually received (read from the run log's "GITHUB_TOKEN Permissions").
+      Dependabot's pull request jobs actually received (read from the run log's "GITHUB_TOKEN Permissions"),
+      and whether the auto-merge's push to `main` started any workflow run (the design expects none; read
+      `gh run list --branch main --event push` for that commit).
 
 ### Task 7: Heartbeats and token expiry
 

@@ -45,7 +45,7 @@ consuming the work it exists to support.
 
 | Project | What it ships | Kind |
 | --- | --- | --- |
-| shyden.co.uk | Web app on Cloudflare Workers, D1 migrations; live | Web app |
+| shyden.co.uk | Web app on Cloudflare Pages today (moves to Workers at its turn, see Services), D1 migrations; live | Web app |
 | Yawelo Idle | Web app on Cloudflare Workers, D1 migrations; live | Web app |
 | ShyDesk | Web app on Cloudflare Workers, D1 migrations, an embeddable widget; live | Web app |
 | ShyTalk | Web app on Cloudflare Workers (Astro, better-auth, migrations). A native app (React Native + Expo, shipped as updates to the existing store apps `com.shyden.shytalk`) is planned, not started; Firebase only for its future Android push | Web app now; mobile later |
@@ -211,13 +211,15 @@ Around all environments:
   ShyDesk's domain. So ShyDesk's DEV widget files and embed API paths get a Cloudflare Access Bypass
   policy (Access's standard per-path exception) and are protected the way any embeddable widget is: the
   API accepts calls only from listed DEV origins (`dev.<domain>` and `*-dev.<domain>` of each product embedding it) with the
-  DEV embed key. Every other human-facing DEV page is behind Cloudflare Access. The DEV pass is retired.
+  DEV embed key. A bypassed request carries no Access token, so ShyDesk's DEV Worker exempts exactly those
+  bypassed paths from its token check, and those paths alone, which then rely on the origin list and the
+  embed key. Every other human-facing DEV page is behind Cloudflare Access. The DEV pass is retired.
 - A smoke test runs after every deploy (each preview, DEV main, TEST, PROD); a failed one fails that
   deploy. Smoke tests are the project's Playwright tests tagged `@smoke`, run against the deployed address
   (the common post-deploy pattern), so there is one test runner, not a second home-grown one.
 - Database changes use Wrangler's D1 migrations (`wrangler d1 migrations apply`). Before migrating TEST or
   PROD, the deploy saves a D1 Time Travel bookmark (Cloudflare's
-  point-in-time recovery; the free plan's window is 7 or 30 days depending on the doc read, so measured);
+  point-in-time recovery; 7 days on the free plan, per Cloudflare's docs);
   migrations run before the new build goes live (expand-and-contract), and a failed one is restored from
   that bookmark.
 - One deploy at a time per environment (GitHub concurrency groups, never cancelling a running deploy).
@@ -479,7 +481,7 @@ shyden.co.uk 4).
 1. Build the CI in repo-template, proven by its self-test against its fixtures, replacing repo-template's
    old CI (it hosts nothing, so it cannot prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
-   deploys, the front door and Access are proven here.
+   deploys, the front door and Access are proven here, along with its move from Cloudflare Pages to Workers.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
    playwright-devices (library kind), then steadyhand (extension kind). The mobile kind is built when
    ShyTalk's native app work starts.
@@ -529,7 +531,7 @@ Settled from primary sources or measured:
 - Healthchecks.io checks across all projects number up to 19, against 20 free (100 on its free open-source
   plan); GitHub's release docs give release assets no expiry (2 GiB per file, 1000 per release).
 
-Asked of each web project's session (2026-12-07; answers recorded as they arrive):
+Asked of each project's session (2026-12-07; all six answered, with evidence, read-only):
 
 - Non-prod accounts: each product has its own (ShyTalk; "Yawelo Idle Non-Prod"; "ShyDesk Non-Prod";
   shyden.co.uk's "Shyden Labs Non-Prod"), none shared; but shyden.co.uk's dev sign-in Worker serves every
