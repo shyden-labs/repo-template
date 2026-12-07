@@ -341,8 +341,8 @@ merge themselves when every required check is green; majors get a session's revi
   do not say; field reports such as scttfrdmn/objectfs#584 and Niqnil/rustrade#403 do; measured on the
   pilot's first auto-merge). So an auto-merged Dependabot update starts neither the
   DEV main deploy nor its preview's teardown. The teardown is caught by the scheduled sweep. The update was
-  already deployed and tested on its own preview; DEV main takes it at the next merge. (For Shyden's
-  approval: this, rather than a key in CI.)
+  already deployed and tested on its own preview; DEV main takes it at the next merge. (Shyden chose this,
+  rather than a key in CI, 2026-12-07.)
 - Dependabot's own docs disagree on whether it updates a pull request that falls behind `main`, and an
   update made by a CI job's own token would start no checks. So a session brings any Dependabot pull
   request that is behind up to date (`gh pr update-branch`, as the App), which starts its checks.
