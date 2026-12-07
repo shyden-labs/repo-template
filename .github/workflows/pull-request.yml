@@ -1,0 +1,28 @@
+# Every pull request's checks (shyden-labs/repo-template#292, Task 3): the reusable checks on
+# repo-template itself, and the self-test that proves those checks fail when they should.
+name: pull-request
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  checks:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      sonar-organization: shyden-labs
+      sonar-project-key: shyden-labs_repo-template
+    secrets:
+      sonar-token: ${{ secrets.SONAR_TOKEN }}
+      codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+  self-test:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/self-test.yml

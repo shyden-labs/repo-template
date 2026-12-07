@@ -1,0 +1,44 @@
+# Stub: the self-test is written first and must fail by name before this exists.
+name: checks
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: .
+      node-version-file:
+        type: string
+        default: package.json
+      codecov:
+        type: boolean
+        default: true
+      sonar:
+        type: boolean
+        default: true
+      sonar-organization:
+        type: string
+        default: ''
+      sonar-project-key:
+        type: string
+        default: ''
+      dependency-base-ref:
+        type: string
+        default: ''
+      dependency-head-ref:
+        type: string
+        default: ''
+    secrets:
+      sonar-token:
+        required: false
+      codecov-token:
+        required: false
+
+permissions: {}
+
+jobs:
+  stub:
+    if: false
+    permissions: {}
+    runs-on: ubuntu-26.04
+    steps:
+      - run: exit 1

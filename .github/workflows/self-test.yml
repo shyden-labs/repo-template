@@ -1,0 +1,212 @@
+# The self-test (shyden-labs/repo-template#292, Task 3): runs checks.yml on stand-in projects whose
+# outcome is known, and fails unless each ends as expected. `pass` must succeed in the same run, so a
+# `fail-*` failure can come only from its own break. Each assert job reads its caller's result; a skipped
+# or cancelled caller counts as a failure, so a check that never ran can never read as a pass.
+# The two licence scenarios point dependency review at a fixture branch: its base is a commit of
+# `develop` and its head adds one dependency, so neither package ever enters `main`.
+name: self-test
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  # Every check passes.
+  pass:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      codecov: false
+      sonar: false
+
+  assert-pass:
+    needs: pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on pass ended success
+        env:
+          RESULT: ${{ needs.pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test pass::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # Only `lint` fails.
+  fail-lint:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-lint
+      codecov: false
+      sonar: false
+
+  assert-fail-lint:
+    needs: fail-lint
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-lint ended failure
+        env:
+          RESULT: ${{ needs.fail-lint.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-lint::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # Only `typecheck` fails.
+  fail-typecheck:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-typecheck
+      codecov: false
+      sonar: false
+
+  assert-fail-typecheck:
+    needs: fail-typecheck
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-typecheck ended failure
+        env:
+          RESULT: ${{ needs.fail-typecheck.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-typecheck::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # Only `format:check` fails.
+  fail-format:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-format
+      codecov: false
+      sonar: false
+
+  assert-fail-format:
+    needs: fail-format
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-format ended failure
+        env:
+          RESULT: ${{ needs.fail-format.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-format::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # Only `test:coverage` fails.
+  fail-unit:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-unit
+      codecov: false
+      sonar: false
+
+  assert-fail-unit:
+    needs: fail-unit
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-unit ended failure
+        env:
+          RESULT: ${{ needs.fail-unit.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-unit::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
+  fail-licence:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      codecov: false
+      sonar: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: 4b8aa00113d6f9cd1f3491461ef00eaaf6b6091d # fixtures/licence-gpl
+
+  assert-fail-licence:
+    needs: fail-licence
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-licence ended failure
+        env:
+          RESULT: ${{ needs.fail-licence.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-licence::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds abc 0.6.1, which declares no licence.
+  fail-licence-unknown:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      codecov: false
+      sonar: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: f2a64d051b8218079300a02a1722c9a96d252ea0 # fixtures/licence-unknown
+
+  assert-fail-licence-unknown:
+    needs: fail-licence-unknown
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-licence-unknown ended failure
+        env:
+          RESULT: ${{ needs.fail-licence-unknown.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-licence-unknown::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
