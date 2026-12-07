@@ -318,7 +318,8 @@ registry's support is checked at its project's turn), from the entry workflow.
   (`@v4.1.0`), GitHub's documented form with a lockfile: the lock, checked by the runner at job start, holds
   the commit, and `gh actions-lock` rewrites SHA references to tags (github/gh-actions-lock#264), so the
   SHA-pin rule and the lockfile cannot both hold; zizmor's pinning audits stand down for locked workflows (its
-  docs). Actions in `.github/actions/`, which a lockfile cannot cover, keep full-SHA pins. Every job is granted only the permissions it uses.
+  docs). Actions in `.github/actions/`, which a lockfile cannot cover, keep full-SHA pins (Shyden chose the
+  lockfile with exact tags, 2026-12-07). Every job is granted only the permissions it uses.
 
 ### Dependencies
 
@@ -482,10 +483,6 @@ email), and every wording that still names `develop`.
 - Preview addresses are `<pr>.dev.<domain>` (`<pr>-dev.<domain>` only under the front-door fallback).
 - DEV main's database is seeded once and migrated on each deploy, like TEST's.
 - The library and extension have no per-ticket DEV; their end-to-end tests run in the pull request.
-
-## For Shyden's approval
-
-- The lockfile replaces his full-SHA pin rule in workflows (exact version tags plus the lock), above.
 
 ## Left to the builder
 

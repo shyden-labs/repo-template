@@ -30,7 +30,7 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 - Every service free; every repository public.
 - Every workflow locked in `.github/workflows/actions.lock` (`gh actions-lock`; rerun after any `uses:`
   change), naming each action by its exact version tag; actions in `.github/actions/` pinned to full commit
-  SHAs with a `# vX.Y.Z` comment (design, Credentials; subject to Shyden's approval). Entry workflows call
+  SHAs with a `# vX.Y.Z` comment (design, Credentials; Shyden's choice, 2026-12-07). Entry workflows call
   reusable workflows by self-repository path (`$/.github/workflows/<name>.yml`, GitHub's recommended form; never `./`); no workflow calls another repository's.
 - Every `actions/checkout` sets `persist-credentials: false` (zizmor's `artipacked` audit).
 - Every job declares only the permissions it uses; a job holding a secret or write permission restores no
