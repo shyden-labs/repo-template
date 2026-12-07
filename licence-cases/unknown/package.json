@@ -1,0 +1,9 @@
+{
+  "name": "ci-fixture-licence-unknown",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A fixture for the self-test: dependency review must refuse its one dependency (no licence declared). It lives only on this branch, never on main.",
+  "dependencies": {
+    "abc": "0.6.1"
+  }
+}
