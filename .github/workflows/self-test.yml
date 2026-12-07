@@ -207,3 +207,51 @@ jobs:
             echo "::error title=self-test pass-licence-unknown::checks.yml ended $RESULT, expected success"
             exit 1
           fi
+
+  # Every workflow check passes on a clean workflow.
+  lint-pass:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/workflow-lint.yml
+    with:
+      paths: tests/fixtures/ci/workflows-good
+
+  assert-lint-pass:
+    needs: lint-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: workflow-lint.yml on lint-pass ended success
+        env:
+          RESULT: ${{ needs.lint-pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test lint-pass::workflow-lint.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # An unpinned action, an injectable title, an unknown context and an unquoted variable.
+  lint-fail:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/workflow-lint.yml
+    with:
+      paths: tests/fixtures/ci/workflows-bad
+
+  assert-lint-fail:
+    needs: lint-fail
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: workflow-lint.yml on lint-fail ended failure
+        env:
+          RESULT: ${{ needs.lint-fail.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test lint-fail::workflow-lint.yml ended $RESULT, expected failure"
+            exit 1
+          fi

@@ -1,0 +1,19 @@
+# Stub, replaced in the next commit: its job is skipped, so the self-test's lint scenarios fail by name
+# before workflow linting exists (shyden-labs/repo-template#292, Task 4 Step 2).
+name: workflow-lint
+on:
+  workflow_call:
+    inputs:
+      paths:
+        type: string
+        default: .github/workflows .github/actions
+
+permissions: {}
+
+jobs:
+  workflow-lint:
+    if: ${{ false }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "stub"
