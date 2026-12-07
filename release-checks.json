@@ -1,3 +1,0 @@
-{
-  "required": ["build-and-test", "coverage", "sonarcloud / sonarcloud", "SonarCloud Code Analysis"]
-}

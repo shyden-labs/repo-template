@@ -1,0 +1,44 @@
+# Every pull request's checks (shyden-labs/repo-template#292, Task 3): the reusable checks on
+# repo-template itself, and the self-test that proves those checks fail when they should.
+name: pull-request
+on:
+  # `edited` so a retitled pull request is checked again: without it, a title edit starts no run and the
+  # pr-title check keeps the old title's result (measured 2026-12-07). The types follow
+  # amannn/action-semantic-pull-request's README, with `synchronize` because its check is required.
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  checks:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    secrets:
+      codecov-token: ${{ secrets.CODECOV_TOKEN }}
+
+  # After checks: its verify job uploads the coverage report the scan reads.
+  sonarcloud:
+    needs: checks
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/sonarcloud.yml
+    with:
+      sonar-organization: shyden-labs
+      sonar-project-key: shyden-labs_repo-template
+      # Every tracked path but the tests is code, so the two sets are disjoint with nothing excluded.
+      sonar-sources: .github,docker,docs,scripts,eslint.config.js,vitest.unit.config.ts
+      sonar-tests: tests
+    secrets:
+      sonar-token: ${{ secrets.SONAR_TOKEN }}
+
+  self-test:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/self-test.yml
