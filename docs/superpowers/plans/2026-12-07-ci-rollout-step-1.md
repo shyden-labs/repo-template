@@ -208,7 +208,7 @@ review loops 3 to 7, each round and ruling recorded in the ledger,
 
 **Files:** Create `scripts/workflow-lint/` (the runner script and its unit tests), `.github/workflows/workflow-lint.yml`
 (reusable), `.github/workflows/actions.lock`; call it from `pull-request.yml`; extend `self-test.yml`; add
-`@actions/languageservice`, `yaml` and `esbuild` (all MIT) as devDependencies and an npm script
+`@actions/languageservice`, `yaml` and `esbuild` (MIT, ISC and MIT, measured with `npm view` 2026-12-07) as devDependencies and an npm script
 `workflow-lint` that bundles the runner to `scripts/workflow-lint/dist/` (git-ignored, never committed) and
 runs it; `vitest.config.ts` gains `server.deps.inline: [/@actions\//]` so the unit tests can load the
 library (unprocessed, Vitest 5.1.2 hits the same import-attribute error as Node; processed, a test loading it
