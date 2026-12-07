@@ -457,7 +457,7 @@ or terms page. This is the standard set every project conforms to at its turn.
 | Spam check on forms | Cloudflare Turnstile | Free plan, up to 20 widgets (its plans page) | not needed |
 | Visitor counts | Cloudflare Web Analytics, cookieless | Free | not needed |
 | Product sign-in | Better Auth (open source, in the Worker); Google and Apple sign-in | Free (Apple's needs the approved Developer Program) | not needed |
-| Sending email (codes, notices) | Oracle Cloud Email Delivery (Shyden's choice, 2026-12-07; ShyDesk moves to it from Sparked Host SMTP at its turn) | Oracle Cloud Email Delivery: 3,000 a month to anyone (Oracle's Always Free list); Sparked Host SMTP: part of the approved hosting plan | Cloudflare Email Sending free only to verified addresses (its changelog, 2026-11-24) |
+| Sending email (codes, notices) | Sparked Host SMTP, the hosting plan already paid for (Shyden's choice, 2026-12-07, replacing an earlier pick of Oracle; ShyTalk moves off Oracle at its turn) | Sparked Host: no extra cost; measured 2026-12-07 in cPanel (reached through Sparked Host, over a VPN, since the home network resets port 2083): 100 emails an hour per hosting account, shared by every domain on it (the Advanced account holds shyden.co.uk and shytalk.app), and 10 mailboxes, 5 in use; the Starter account's figures (yaweloidle.com) are read at Yawelo Idle's turn | Oracle Cloud Email Delivery: free, 3,000 a month (Oracle's Always Free list); Cloudflare Email Sending free only to verified addresses (its changelog, 2026-11-24) |
 | Mailboxes (support, tests) | Sparked Host (approved paid), through Sparked Host's panel | approved | Zoho Mail free: no IMAP, POP or forwarding, one domain; Cloudflare Email Routing: forward-only |
 | Help desk | ShyDesk (Shyden Labs' own) | free | none needed |
 | Phone push | Expo push service over Firebase Cloud Messaging (Android) and Apple's push | FCM "No-cost" (Firebase pricing); Expo push "no cost", 600 a second per project (Expo's push FAQ) | none: FCM is how Android phones with Google services receive push |
@@ -472,7 +472,8 @@ or terms page. This is the standard set every project conforms to at its turn.
 What changes at a project's turn because of this list: shyden.co.uk moves from Cloudflare Pages to Workers
 (the web kind is Workers; Pages' `pages.dev` is also blocked in Indonesia) and its shared dev sign-in Worker
 is replaced by Access at each product's own door; ShyDesk's live address moves to a domain of Shyden Labs'
-own (`support.shyden.co.uk`, Shyden's ruling of 2026-11-23) from the free `dpdns.org` name; and any value
+own (`support.shyden.co.uk`, Shyden's ruling of 2026-11-23) from the free `dpdns.org` name; ShyTalk sends
+its email through Sparked Host instead of Oracle; and any value
 baked into a build moves to deploy-time settings (ShyTalk 2, Yawelo Idle 1 plus its separate TEST build,
 shyden.co.uk 4).
 
