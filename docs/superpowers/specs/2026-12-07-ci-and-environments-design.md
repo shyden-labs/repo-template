@@ -382,7 +382,9 @@ merge themselves when every required check is green; majors get a session's revi
   every day. So when he creates a token he records its expiry date as a plain (non-secret) repository variable
   (not an environment variable, which only jobs using that environment can read, and a `prod` job
   would wait for his approval); a daily job reads those dates and fails, which emails him through its check, a month before
-  one passes (shyden.co.uk's `access-expiry` job does this today for one token).
+  one passes (shyden.co.uk's `access-expiry` job does this today for one token). A token with no expiry
+  (Codecov's repository upload token; a SonarCloud token made without one) has no variable
+  (shyden-labs/repo-template#295).
 
 ### Checking the CI itself
 
