@@ -179,12 +179,13 @@ review loops 3 to 7, each round and ruling recorded in the ledger,
   succeed in the same run, so a `fail-*` failure can come only from its own break.
 
 - [ ] **Step 1: Write the failing self-test:** `self-test.yml` with scenarios `pass`, `fail-lint`,
-      `fail-typecheck`, `fail-format`, `fail-unit`, `fail-licence` and `fail-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
+      `fail-typecheck`, `fail-format`, `fail-unit`, `fail-licence` and `pass-licence-unknown` (`dependency-base-ref`/`dependency-head-ref` set to
       the two commits of fixture branches `fixtures/licence-gpl` and `fixtures/licence-unknown`, whose head adds
       a package declaring the deprecated `GPL-3.0` (the form npm packages commonly use) or one with no licence, so neither package enters `main`; both run with
       `working-directory: tests/fixtures/ci/pass`, so only the licence can fail them), with an empty `checks.yml`
-      stub. If the unknown scenario passes once `checks.yml` exists, record that the action lets undetected
-      licences through and raise it on shyden-labs/repo-template#292.
+      stub. The unknown scenario must PASS: an unknown licence is allowed (Shyden, 2026-12-07, "innocent until
+      proven guilty"; it was `fail-licence-unknown` until then). Each fixture lives in `licence-cases/`, since
+      the dependency graph skips manifests under `tests/fixtures/` (measured 2026-12-07).
 - [ ] **Step 2: Push** to a draft pull request. Expected: every assert job FAILS by name. If
       shyden-labs/repo-template#290 (a fix to `scripts/dev-pass/door.ts`) is still open, it is closed unmerged with
       a comment that this task deletes the DEV pass, and shyden-labs/repo-template#241 closed as superseded;
