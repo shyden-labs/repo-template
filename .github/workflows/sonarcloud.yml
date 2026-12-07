@@ -1,0 +1,73 @@
+# The SonarCloud scan (shyden-labs/repo-template#292). Kept apart from checks.yml so that only a project's
+# real pull-request run calls it: the self-test's stand-in projects have no SonarCloud project, and a job
+# turned off by an input would show as skipped, which never counts as green. The caller runs it after
+# checks.yml, whose verify job uploads the coverage report this scan reads.
+name: sonarcloud
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The project's folder.
+        type: string
+        default: .
+      sonar-organization:
+        type: string
+        required: true
+      sonar-project-key:
+        type: string
+        required: true
+      sonar-sources:
+        description: >-
+          Comma-separated paths SonarCloud analyses as code: every path but the tests. Sources and tests must
+          not overlap, and nothing is excluded (Shyden: every SonarCloud finding is fixed, none excluded).
+        type: string
+        required: true
+      sonar-tests:
+        description: Comma-separated paths SonarCloud analyses as tests.
+        type: string
+        required: true
+    secrets:
+      sonar-token:
+        description: The SonarCloud token, a repository secret (and a Dependabot secret of the same name).
+        required: false
+
+permissions: {}
+
+jobs:
+  sonarcloud:
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: The SonarCloud token is set
+        env:
+          SONAR_TOKEN: ${{ secrets.sonar-token }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error title=SONAR_TOKEN is missing::Set SONAR_TOKEN as a repository secret, and as a Dependabot secret for Dependabot's pull requests (docs/sonarcloud.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: coverage-lcov
+          path: ${{ inputs.working-directory }}/coverage
+      - name: Scan
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        timeout-minutes: 15
+        env:
+          SONAR_TOKEN: ${{ secrets.sonar-token }}
+        with:
+          projectBaseDir: ${{ inputs.working-directory }}
+          args: >
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.organization=${{ inputs.sonar-organization }}
+            -Dsonar.projectKey=${{ inputs.sonar-project-key }}
+            -Dsonar.sources=${{ inputs.sonar-sources }}
+            -Dsonar.tests=${{ inputs.sonar-tests }}
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info

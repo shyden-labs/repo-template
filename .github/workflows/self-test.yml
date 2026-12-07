@@ -24,7 +24,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/pass
       codecov: false
-      sonar: false
 
   assert-pass:
     needs: pass
@@ -52,7 +51,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/fail-lint
       codecov: false
-      sonar: false
 
   assert-fail-lint:
     needs: fail-lint
@@ -80,7 +78,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/fail-typecheck
       codecov: false
-      sonar: false
 
   assert-fail-typecheck:
     needs: fail-typecheck
@@ -108,7 +105,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/fail-format
       codecov: false
-      sonar: false
 
   assert-fail-format:
     needs: fail-format
@@ -136,7 +132,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/fail-unit
       codecov: false
-      sonar: false
 
   assert-fail-unit:
     needs: fail-unit
@@ -164,7 +159,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/pass
       codecov: false
-      sonar: false
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
       dependency-head-ref: 5b4fc3f39683c71f3a5f5b597f1737b872117cc4 # fixtures/licence-gpl
 
@@ -195,7 +189,6 @@ jobs:
     with:
       working-directory: tests/fixtures/ci/pass
       codecov: false
-      sonar: false
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
       dependency-head-ref: c504acad3bb32591138fa50352a2212cc3cd3af1 # fixtures/licence-unknown
 

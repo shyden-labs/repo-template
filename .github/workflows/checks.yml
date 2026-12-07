@@ -1,8 +1,9 @@
 # The pull-request checks every project runs (shyden-labs/repo-template#292, Task 3). A project copies this
 # file and calls it from its own pull-request workflow; nothing calls another repository's workflow.
-# Every job runs on every pull request, with no path filter. The SonarCloud job is skipped only when a
-# caller passes `sonar: false`, which only the self-test does, so its stand-in projects never reach the
-# real SonarCloud project. Self-test.yml proves each job fails when it should.
+# Every job runs on every pull request, with no path filter, and none is ever skipped (a check is green only
+# if it ran and passed). SonarCloud lives in sonarcloud.yml, which only the real pull-request run calls, so
+# the self-test's stand-in projects never reach the SonarCloud project. Self-test.yml proves each job here
+# fails when it should.
 name: checks
 on:
   workflow_call:
@@ -22,26 +23,6 @@ on:
         description: Upload coverage to Codecov. The self-test turns it off.
         type: boolean
         default: true
-      sonar:
-        description: Run the SonarCloud scan. The self-test turns it off.
-        type: boolean
-        default: true
-      sonar-organization:
-        type: string
-        default: ''
-      sonar-project-key:
-        type: string
-        default: ''
-      sonar-sources:
-        description: >-
-          Comma-separated paths SonarCloud analyses as code: every path but the tests. Sources and tests must
-          not overlap, and nothing is excluded (Shyden: every SonarCloud finding is fixed, none excluded).
-        type: string
-        default: ''
-      sonar-tests:
-        description: Comma-separated paths SonarCloud analyses as tests.
-        type: string
-        default: ''
       dependency-base-ref:
         description: Dependency review's base; empty means the pull request's base.
         type: string
@@ -51,9 +32,6 @@ on:
         type: string
         default: ''
     secrets:
-      sonar-token:
-        description: The SonarCloud token, a repository secret (and a Dependabot secret of the same name).
-        required: false
       codecov-token:
         description: Codecov's upload token, used only on Dependabot's pull requests, which get no OIDC upload.
         required: false
@@ -118,8 +96,8 @@ jobs:
           # Dependabot's pull requests get no OIDC token, so they upload with the Dependabot secret instead.
           use_oidc: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
           token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.codecov-token || '' }}
+      # sonarcloud.yml downloads it in the same run.
       - name: Coverage for SonarCloud
-        if: ${{ inputs.sonar }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-lcov
@@ -161,43 +139,3 @@ jobs:
           subjectPatternError: >-
             The subject "{subject}" starts with an issue reference. Say what changes, and put the ticket at the
             end as (Refs #N).
-
-  sonarcloud:
-    if: ${{ inputs.sonar }}
-    needs: verify
-    permissions:
-      contents: read
-      pull-requests: read
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - name: The SonarCloud token is set
-        env:
-          SONAR_TOKEN: ${{ secrets.sonar-token }}
-        run: |
-          if [ -z "$SONAR_TOKEN" ]; then
-            echo "::error title=SONAR_TOKEN is missing::Set SONAR_TOKEN as a repository secret, and as a Dependabot secret for Dependabot's pull requests (docs/sonarcloud.md)."
-            exit 1
-          fi
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: coverage-lcov
-          path: ${{ inputs.working-directory }}/coverage
-      - name: Scan
-        uses: SonarSource/sonarqube-scan-action@v8.5.1
-        timeout-minutes: 15
-        env:
-          SONAR_TOKEN: ${{ secrets.sonar-token }}
-        with:
-          projectBaseDir: ${{ inputs.working-directory }}
-          args: >
-            -Dsonar.host.url=https://sonarcloud.io
-            -Dsonar.organization=${{ inputs.sonar-organization }}
-            -Dsonar.projectKey=${{ inputs.sonar-project-key }}
-            -Dsonar.sources=${{ inputs.sonar-sources }}
-            -Dsonar.tests=${{ inputs.sonar-tests }}
-            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
