@@ -1,0 +1,40 @@
+# STUB (shyden-labs/repo-template#292, Task 7 Step 2): passes without reading any date, so the self-test's
+# expiry-soon case must fail by name. Replaced by the real check in Step 3.
+name: token-expiry
+on:
+  workflow_call:
+    inputs:
+      variables:
+        description: The repository's variables as JSON; the caller passes toJSON(vars).
+        type: string
+        required: true
+      warn-days:
+        description: Fail when a token expires within this many days.
+        type: number
+        default: 30
+      heartbeat:
+        description: Ping the heartbeat with the outcome. The self-test turns it off.
+        type: boolean
+        default: true
+    secrets:
+      ping-url:
+        description: The Healthchecks.io ping address of this check.
+        required: false
+    outputs:
+      expiring:
+        description: The variables naming a token that expires within warn-days, separated by spaces.
+        value: ${{ jobs.expiry.outputs.expiring }}
+
+permissions: {}
+
+jobs:
+  expiry:
+    name: expiry
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      expiring: ''
+    steps:
+      - name: Stub
+        run: echo stub

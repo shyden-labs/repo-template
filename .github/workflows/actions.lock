@@ -24,6 +24,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'sonarsource/sonarqube-scan-action@v8.5.1'
+    '.github/workflows/token-expiry.yml': []
     '.github/workflows/workflow-lint.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
