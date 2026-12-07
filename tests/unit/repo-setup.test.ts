@@ -77,6 +77,7 @@ describe('desiredRulesets', () => {
   it('requires strict checks, each pinned to the app that posts it', () => {
     expect(ruleOf(byName('main'), 'required_status_checks')?.parameters).toEqual({
       strict_required_status_checks_policy: true,
+      do_not_enforce_on_create: false,
       required_status_checks: [
         { context: 'build', integration_id: 15368 },
         { context: 'codecov/patch', integration_id: 254 },
@@ -138,6 +139,17 @@ describe('auditRulesets', () => {
     const hotfix = byName('hotfix');
     const extra = { ...hotfix, rules: [...hotfix.rules, { type: 'deletion' }] };
     expect(auditRulesets([byName('main'), extra], INPUT)).toEqual(['hotfix: differs from the design']);
+  });
+
+  it('names a ruleset whose required checks are not enforced on a branch being created', () => {
+    const main = byName('main');
+    const skipped = {
+      ...main,
+      rules: main.rules.map((r) =>
+        r.type === 'required_status_checks' ? { ...r, parameters: { ...r.parameters, do_not_enforce_on_create: true } } : r,
+      ),
+    };
+    expect(auditRulesets([skipped, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
   });
 
   it('names a ruleset that lets someone past', () => {

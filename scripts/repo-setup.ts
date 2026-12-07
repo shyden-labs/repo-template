@@ -74,6 +74,8 @@ export function desiredRulesets(input: { checks: RequiredCheck[] }): RulesetBody
         type: 'required_status_checks',
         parameters: {
           strict_required_status_checks_policy: true,
+          // Stated, so the read-back compares it: true would let a new branch skip the checks.
+          do_not_enforce_on_create: false,
           required_status_checks: input.checks.map((c) => ({ context: c.context, integration_id: c.integrationId })),
         },
       },
