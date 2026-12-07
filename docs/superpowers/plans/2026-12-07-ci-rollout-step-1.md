@@ -260,6 +260,11 @@ passed in 168 ms, measured 2026-12-07).
       shows no alert from `tests/fixtures/`.
 - [ ] **Step 5 (lockfile, red then green, on real input):** push a commit that adds a `uses:` without
       relocking. Expected: the lockfile check FAILS by name. Run `gh actions-lock`, push. Expected: PASSES.
+      Measured 2026-12-08 (scratch PR shyden-labs/repo-template#300, run 47894151580): with the "Require
+      lockfile" policy on, GitHub refuses the run before any job starts, naming the action ("references actions
+      not present in the lockfile: actions/setup-node@v7.1.0"), so the verify step never sees an unlocked
+      `uses:`; it still checks that each locked pin verifies upstream. The relock on
+      shyden-labs/repo-template#298 let its runs start and pass.
 - [ ] **Step 6 (Shyden):** add `workflow-lint`'s job, named as the pull request reports it, to `develop`'s
       required checks (pinned to GitHub Actions) and read the ruleset back. Then merge as
       `feat: workflow linting (Refs shyden-labs/repo-template#292)`.

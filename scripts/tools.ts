@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 
 export const TOOL_DIRS: readonly string[] = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
 
-export type Tool = 'gh' | 'git' | 'npm';
+export type Tool = 'gh' | 'git' | 'npm' | 'shellcheck';
 
 export function toolPath(
   name: Tool,

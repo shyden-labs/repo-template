@@ -223,7 +223,7 @@ export function main(args: string[]): number {
   }
   process.stdout.write(
     `${repo}: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n` +
-      'Last step, by hand (no API sets it): Settings > Actions > General > Policies, turn on "Require lockfile".\n',
+      'Last step, by hand (no API sets it): Settings > Actions > Policies > New policy (Active, All workflows), tick "Require lockfile".\n',
   );
   return 0;
 }

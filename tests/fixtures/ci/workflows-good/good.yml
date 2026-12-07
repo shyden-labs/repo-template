@@ -1,0 +1,21 @@
+# A workflow every check in workflow-lint.yml passes, kept outside .github/ so nothing treats it as live:
+# self-test.yml's lint-pass scenario expects it to pass (shyden-labs/repo-template#292). It reads a remote
+# action's inputs and sends shellcheck a script holding an expression, so both run on real input.
+name: good
+on: pull_request
+permissions: {}
+jobs:
+  good:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # A hash pin: zizmor asks for one outside .github/, which the workflow lockfile does not cover.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show the commit
+        env:
+          SHA: ${{ github.sha }}
+        run: echo "commit $SHA, run ${{ github.run_id }}"

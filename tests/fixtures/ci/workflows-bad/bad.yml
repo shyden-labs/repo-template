@@ -1,0 +1,17 @@
+# A workflow that breaks every check workflow-lint.yml runs, kept outside .github/ so nothing treats it as live:
+# self-test.yml's lint-fail scenario expects it to fail (shyden-labs/repo-template#292).
+name: bad
+on: pull_request
+permissions: {}
+jobs:
+  bad:
+    runs-on: ubuntu-latest
+    steps:
+      # Unpinned (zizmor): a branch, not a version.
+      - uses: actions/checkout@main
+      # Injectable (zizmor): the title is written by whoever opens the pull request.
+      - run: echo "${{ github.event.pull_request.title }}"
+      # Unknown context (GitHub's checker).
+      - run: echo "${{ nope.value }}"
+      # Unquoted variable (shellcheck SC2086).
+      - run: echo $HOME
