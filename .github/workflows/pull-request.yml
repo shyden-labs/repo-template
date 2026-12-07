@@ -2,7 +2,11 @@
 # repo-template itself, and the self-test that proves those checks fail when they should.
 name: pull-request
 on:
+  # `edited` so a retitled pull request is checked again: without it, a title edit starts no run and the
+  # pr-title check keeps the old title's result (measured 2026-12-07). The types follow
+  # amannn/action-semantic-pull-request's README, with `synchronize` because its check is required.
   pull_request:
+    types: [opened, reopened, edited, synchronize]
 
 permissions: {}
 
