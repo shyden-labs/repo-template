@@ -24,7 +24,7 @@ design keeps every App key out of CI).
 
 **Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md` (merged d19f587; updated in this pull request through
 review loops 3 to 7, each round and ruling recorded in the ledger,
-`.superpowers/sdd/2026-12-07-ci-rollout-step-1/progress.md`). Ticket: shyden-labs/repo-template#292.
+`.superpowers/sdd/2026-12-07-ci-rollout-step-1/progress.md`). Ticket: shyden-labs/repo-template#292. Design and plan approved by Shyden on 2026-12-07.
 
 ## Global Constraints
 
