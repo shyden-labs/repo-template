@@ -67,8 +67,11 @@ review loops 3 to 7, each round and ruling recorded in the ledger,
 - [ ] **Step 2 (Shyden):** create the free Healthchecks.io account (email alerts) and apply for its
       open-source plan (Business plan free for open-source projects, per its pricing page); create one daily
       check for repo-template and store its ping address as the repository secret `HEALTHCHECK_DAILY_URL`;
-      record the expiry dates of `SONAR_TOKEN` and `CODECOV_TOKEN` as repository variables `SONAR_TOKEN_EXPIRES`
-      and `CODECOV_TOKEN_EXPIRES`.
+      record the expiry date of each token that has one as a repository variable `<TOKEN>_EXPIRES`. Neither
+      token here has one: Codecov's repository upload token shows no expiry date on its settings page (measured
+      2026-12-07; Codecov's token docs, https://docs.codecov.com/docs/codecov-tokens, say nothing on expiry;
+      Shyden accepted the settings page as proof, 2026-12-08), and the `SONAR_TOKEN` made 2026-12-08 never
+      expires (shyden-labs/repo-template#295).
 - [ ] **Step 3 (verify):** `gh secret list -R shyden-labs/repo-template` lists `HEALTHCHECK_DAILY_URL`, and `gh secret list --app dependabot` lists `CODECOV_TOKEN` and
       `SONAR_TOKEN` (names only; values are never read).
 
@@ -336,7 +339,7 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
 - Produces: `token-expiry.yml` (`workflow_call`, inputs `warn-days` default `30` and `variables` (JSON; the
   caller passes `${{ toJSON(vars) }}`, the self-test passes fixture dates), secret `ping-url`): reads every
   variable named `*_EXPIRES` (ISO date) from `variables`, fails naming each within `warn-days`, and pings
-  the heartbeat with the outcome.
+  the heartbeat with the outcome. A token with no expiry has no `*_EXPIRES` variable.
 
 - [ ] **Step 1: Write the failing self-test:** `expiry-ok` (a far date) expects success; `expiry-soon` (a date
       within 30 days, passed in `variables`) expects failure naming the variable.
