@@ -3,7 +3,10 @@
 # `fail-*` failure can come only from its own break. Each assert job reads its caller's result; a skipped
 # or cancelled caller counts as a failure, so a check that never ran can never read as a pass.
 # The two licence scenarios point dependency review at a fixture branch: its base is a commit of
-# `develop` and its head adds one dependency, so neither package ever enters `main`.
+# `develop` and its head adds one dependency, so neither package ever enters `main`. The fixture sits in
+# `licence-cases/`, not under `tests/`: GitHub's dependency graph skips manifests under `tests/fixtures/`
+# (measured 2026-12-07: the same manifest gave 0 changes there and 1 outside it), so dependency review saw
+# nothing and passed.
 name: self-test
 on:
   workflow_call:
@@ -163,7 +166,7 @@ jobs:
       codecov: false
       sonar: false
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
-      dependency-head-ref: 4b8aa00113d6f9cd1f3491461ef00eaaf6b6091d # fixtures/licence-gpl
+      dependency-head-ref: 5b4fc3f39683c71f3a5f5b597f1737b872117cc4 # fixtures/licence-gpl
 
   assert-fail-licence:
     needs: fail-licence
@@ -193,7 +196,7 @@ jobs:
       codecov: false
       sonar: false
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
-      dependency-head-ref: f2a64d051b8218079300a02a1722c9a96d252ea0 # fixtures/licence-unknown
+      dependency-head-ref: c504acad3bb32591138fa50352a2212cc3cd3af1 # fixtures/licence-unknown
 
   assert-fail-licence-unknown:
     needs: fail-licence-unknown
