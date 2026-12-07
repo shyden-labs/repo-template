@@ -1,0 +1,18 @@
+# repo-template's daily jobs (shyden-labs/repo-template#292, Task 7): the token-expiry check, whose
+# heartbeat emails Shyden when a run fails or none arrives. Run by hand with workflow_dispatch.
+name: daily
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  token-expiry:
+    permissions: {}
+    uses: $/.github/workflows/token-expiry.yml
+    with:
+      variables: ${{ toJSON(vars) }}
+    secrets:
+      ping-url: ${{ secrets.HEALTHCHECK_DAILY_URL }}

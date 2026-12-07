@@ -15,6 +15,7 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'amannn/action-semantic-pull-request@v6.1.4'
         - 'codecov/codecov-action@v7.1.1'
+    '.github/workflows/daily.yml': []
     '.github/workflows/dependabot-automerge.yml':
         - 'dependabot/fetch-metadata@v3.1.0'
     '.github/workflows/pull-request.yml': []

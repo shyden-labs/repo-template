@@ -1,5 +1,8 @@
-# STUB (shyden-labs/repo-template#292, Task 7 Step 2): passes without reading any date, so the self-test's
-# expiry-soon case must fail by name. Replaced by the real check in Step 3.
+# Token expiry (shyden-labs/repo-template#292, Task 7; design, Credentials): every token with an expiry date
+# has a repository variable `<TOKEN>_EXPIRES` (YYYY-MM-DD) recorded by Shyden when he makes it. This reads
+# each one, fails naming every token that expires within `warn-days` (or already has), and pings the
+# check's heartbeat with the outcome, so a missed or failed run emails Shyden (Healthchecks.io). A token
+# with no expiry has no `*_EXPIRES` variable (shyden-labs/repo-template#295).
 name: token-expiry
 on:
   workflow_call:
@@ -13,16 +16,18 @@ on:
         type: number
         default: 30
       heartbeat:
-        description: Ping the heartbeat with the outcome. The self-test turns it off.
+        description: >-
+          Ping the heartbeat with the outcome. The self-test turns it off: its stand-in dates belong to no
+          check. A step turned off this way is not a check, so nothing shows as skipped.
         type: boolean
         default: true
     secrets:
       ping-url:
-        description: The Healthchecks.io ping address of this check.
+        description: The Healthchecks.io ping address of this check; required while heartbeat is on.
         required: false
     outputs:
       expiring:
-        description: The variables naming a token that expires within warn-days, separated by spaces.
+        description: The variables naming a token that expires within warn-days, sorted, separated by spaces.
         value: ${{ jobs.expiry.outputs.expiring }}
 
 permissions: {}
@@ -30,11 +35,42 @@ permissions: {}
 jobs:
   expiry:
     name: expiry
+    # None: `$/` loads the heartbeat action from this repository at the running commit, with no checkout.
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
-      expiring: ''
+      expiring: ${{ steps.read.outputs.expiring }}
     steps:
-      - name: Stub
-        run: echo stub
+      - name: Read every *_EXPIRES date
+        id: read
+        env:
+          VARIABLES: ${{ inputs.variables }}
+          WARN_DAYS: ${{ inputs.warn-days }}
+        run: |
+          limit="$(date -u -d "+${WARN_DAYS} days" +%s)"
+          expiring=()
+          unreadable=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            value="$(jq -r --arg name "$name" '.[$name]' <<< "$VARIABLES")"
+            if ! [[ "$value" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! when="$(date -u -d "$value" +%s 2> /dev/null)"; then
+              echo "::error title=token-expiry::$name is '$value', not a date (YYYY-MM-DD)"
+              unreadable=1
+            elif [ "$when" -le "$limit" ]; then
+              echo "::error title=token-expiry::$name: the token expires $value, within $WARN_DAYS days; renew it and update the variable"
+              expiring+=("$name")
+            else
+              echo "$name: $value"
+            fi
+          done < <(jq -r 'keys[] | select(endswith("_EXPIRES"))' <<< "$VARIABLES" | sort)
+          echo "expiring=${expiring[*]}" >> "$GITHUB_OUTPUT"
+          if [ "${#expiring[@]}" -ne 0 ] || [ "$unreadable" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Heartbeat
+        if: ${{ !cancelled() && inputs.heartbeat }}
+        uses: $/.github/actions/heartbeat
+        with:
+          ping-url: ${{ secrets.ping-url }}
+          status: ${{ steps.read.outcome == 'success' && 'success' || 'fail' }}
