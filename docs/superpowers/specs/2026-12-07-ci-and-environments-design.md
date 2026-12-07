@@ -68,8 +68,7 @@ No project uses Firebase as a backend and no native app exists today (measured o
   non-Enterprise plans.
 - Two owners: `shyden-labs` and `ShydenMcM` (steadyhand).
 - Cloudflare, per product: a production account that owns the product's domain, and a non-prod account
-  for DEV and TEST (ShyTalk's confirmed as its own by its session; whether shyden.co.uk, Yawelo Idle and
-  ShyDesk share one, "Shyden Labs Non-Prod", is measured before building, since sharers share its limits). A Worker's custom
+  for DEV and TEST (each product has its own, confirmed by every project's session on 2026-12-07; none is shared). A Worker's custom
   domain must be in the account that owns the domain; custom domains take no wildcards. The free
   certificate covers one subdomain level. Cloudflare has no OIDC for API tokens yet
   (cloudflare/workers-sdk#11434).
@@ -77,8 +76,16 @@ No project uses Firebase as a backend and no native app exists today (measured o
   services under their own terms; every tool CI runs is open source except CodeQL, whose command line is
   free for public repositories under GitHub's CodeQL terms while its queries are MIT): Cloudflare free (10 D1 databases and 100 Workers per account), SonarCloud free (its
   standard gate only; custom gates are Team/Enterprise), Codecov free for public repositories, GitHub
-  Actions free for public repositories. The only fees are store fees that shipping requires anyway
-  (ShyTalk's existing store apps; Chrome Web Store's one-time $5 registration when steadyhand publishes).
+  Actions free for public repositories. No session plans, specifies or builds toward anything paid without
+  Shyden's approval, asked with its cost (Shyden, 2026-12-07: "no session is allowed to plan a paid product
+  without my approval"); his ruling on the paid items found (2026-12-07): approved are Yawelo Idle's Steam fee, the Sparked Host
+  mailboxes, domain renewals, ShyTalk's Apple Developer Program and Google Play fees, steadyhand's Chrome Web
+  Store fee and the two Oracle VMs; Cloudflare Workers Paid is not ("this should still be on the free
+  plan"), so every project stays on the Workers Free plan.
+- repo-template's rules bind every project. What a project has in place today is only an input, what must
+  change at its turn, never a precedent for the template (Shyden, 2026-12-07: "regardless of what these
+  projects have in place currently, they need to adhere to the rules set by the repo template. that's the
+  point of it").
 - The 8 GB laptop: one test run at a time (the machine-wide queue stays for unit-test runs).
 
 ## Approaches considered
@@ -150,27 +157,40 @@ preview and the scans need.
 
 | Environment | Address | Who reaches it | Data | Deployed by |
 | --- | --- | --- | --- | --- |
-| DEV, per ticket | `<pr>.dev.<domain>` | Cloudflare Access (people); Access service tokens (CI) | Its own D1 database from schema and seed data, deleted with the preview | Every push to the ticket's branch; torn down on merge or close |
+| DEV, per ticket | `<ticket>-dev.<domain>` | Cloudflare Access (people); Access service tokens (CI) | Its own D1 database from schema and seed data, deleted with the preview | Every push to the ticket's branch; torn down on merge or close |
 | DEV, main | `dev.<domain>` | Cloudflare Access | Persistent DEV database, seeded once, migrated each deploy | Every merge to `main` |
 | TEST | `test.<domain>`, the public beta | Public, with its sign-up switch | Persistent, migrated by each candidate exactly as PROD will be; never copied from PROD | A release `vX.Y.Z` while it is a GitHub pre-release |
 | PROD | The product's address | Public | Production | Promotion of that same release's build, after Shyden's approval |
 
-How the non-prod addresses work (standard DNS delegation, free):
+How the non-prod addresses work (front doors, free; measured 2026-12-07):
 
-- The production account owns the product's domain. It delegates two subdomains, `dev.<domain>` and
-  `test.<domain>`, as child zones to the non-prod account with NS records (Cloudflare's subdomain setup,
-  available on the free plan). Each child zone gets its own free certificate, which covers its apex and
-  one level below, so `dev.<domain>`, `<pr>.dev.<domain>` and `test.<domain>` are all covered.
-- Every non-prod Worker then uses an exact custom domain in its own account: DEV main on `dev.<domain>`,
-  each preview on `<pr>.dev.<domain>` (created and deleted with the preview; custom domains take no
-  wildcards), TEST on `test.<domain>`. Cloudflare Access in the non-prod account protects `dev.<domain>` and
-  `*.dev.<domain>`.
-- Every Worker sets `"workers_dev": false` and `"preview_urls": false` (Cloudflare's documented way to
-  answer only on its own domain), so nothing is reachable around Access.
-- Measured first: that a child zone can live in a different account on the free plan (the docs show
-  delegation on every plan but do not state the cross-account case). If it cannot, the fallback is one
-  front-door Worker in the production account on a route `*-dev.<domain>/*`, forwarding server to server
-  to the non-prod Workers, each of which then checks the Access token the door passes on.
+- Handing `dev.` and `test.` to the non-prod account is not possible: Cloudflare's subdomain setup "is only
+  available for Enterprise accounts" (its docs; Free, Pro and Business: no). So the production account,
+  which owns the domain, keeps every address, and one small front-door Worker there forwards each non-prod
+  address, server to server, to the non-prod account's Workers. ShyTalk runs this pattern today (its
+  session measured `test.` 200, `dev.` gated, the non-prod origins refusing direct visits).
+- Addresses: DEV main on `dev.<domain>`, each preview on `<ticket>-dev.<domain>` (the ticket number from
+  the pull request title's `(Refs #N)`; a Dependabot pull request, which has no ticket, uses its own pull
+  request number, which never equals a ticket's, since GitHub numbers issues and pull requests in one
+  sequence; a second open pull request naming the same ticket gets no preview and fails naming the first,
+  and a retitled one moves its preview at its next push while the sweep removes the old one), TEST on
+  `test.<domain>`. The free certificate covers the domain and one level below it only
+  (Cloudflare's Universal SSL docs), which `<ticket>-dev.<domain>` keeps to; `<ticket>.dev.<domain>` would
+  need a paid certificate. The door takes `dev.` and `test.` as custom domains and the previews on the route
+  `*-dev.<domain>/*` (a route hostname may begin with `*`, Cloudflare's routing docs), over a proxied
+  wildcard DNS record; a hostname the door does not know gets a 404.
+- Cloudflare Access sits in the production account on `*dev.<domain>` (a partial wildcard, which covers
+  `dev.<domain>` and every `<ticket>-dev.<domain>`, per Access's docs), so people sign in and CI presents its
+  Access service token before the door forwards anything. Each DEV Worker accepts a request only with a
+  valid Access token for that application (Cloudflare's documented check at the origin, "validate the JWT"),
+  so its `workers.dev` address, which the door forwards to and which Indonesia blocks for people anyway,
+  answers nothing on its own. TEST is public, so its Worker needs no such check.
+- The door works out each target from the address alone (`<ticket>-dev.<domain>` goes to the non-prod Worker
+  `<product>-dev-<ticket>`), so opening or closing a preview changes nothing in the production account; a
+  preview that does not exist answers 404. The door itself is deployed only through the `prod` environment,
+  with Shyden's approval, like any production change.
+- The PROD Worker sets `"workers_dev": false`; non-prod Workers keep `workers.dev` on as the door's target;
+  every Worker sets `"preview_urls": false`.
 - Open previews are capped per product by the free plan (10 D1 databases and 100 Workers per non-prod
   account, beside DEV main and TEST): about 6 to 8 at once. GitHub Actions has no counting lock, so a
   preview deploy over the cap fails at once naming the pull requests holding the slots (fail fast naming
@@ -190,7 +210,7 @@ Around all environments:
 - ShyDesk's embed is loaded by other products' DEV pages, whose browsers carry no Access sign-in for
   ShyDesk's domain. So ShyDesk's DEV widget files and embed API paths get a Cloudflare Access Bypass
   policy (Access's standard per-path exception) and are protected the way any embeddable widget is: the
-  API accepts calls only from listed DEV origins (`*.dev.<domain>` of each product embedding it) with the
+  API accepts calls only from listed DEV origins (`dev.<domain>` and `*-dev.<domain>` of each product embedding it) with the
   DEV embed key. Every other human-facing DEV page is behind Cloudflare Access. The DEV pass is retired.
 - A smoke test runs after every deploy (each preview, DEV main, TEST, PROD); a failed one fails that
   deploy. Smoke tests are the project's Playwright tests tagged `@smoke`, run against the deployed address
@@ -296,10 +316,12 @@ registry's support is checked at its project's turn), from the entry workflow.
 - OIDC wherever the provider supports it (npm trusted publishing; Google's store API, if measured to work).
 - Cloudflare: one narrowly scoped API token per environment and account, created by Shyden, stored only in
   that GitHub environment, PROD's released only after his approval, rotated on a schedule; switch to OIDC
-  when Cloudflare ships it. The delegation (or fallback front door) is Shyden's setup; CI never holds a production-account token
+  when Cloudflare ships it. The front door and Access are Shyden's setup; CI never holds a production-account token
   outside `prod`.
 - Cloudflare Access service tokens (CI's way through Access, two request headers) are long-lived and rotate
-  on the same schedule.
+  on the same schedule. Access lives in the production account (the door's addresses are there), but CI's
+  service token is allowed only by the DEV application's policy: it opens the DEV gate and can deploy or
+  change nothing, so it sits in `dev` (and Dependabot's secrets) without being a production credential.
 - No CI job holds the project's App key. Sessions act as the App from the laptop, as for all their GitHub
   work: they tag releases, bring Dependabot's pull requests up to date, and post the device sign-off
   status the PROD gate reads. The only keys in CI are the deploy keys in `dev`, `test` and `prod` and the
@@ -420,12 +442,44 @@ the App that moved `main` and its bypass rulesets), the release cut, the DEV pas
 the pre-push checks, our `smoke.ts` runner and `smoke-checks.json` (Playwright `@smoke` tests replace
 them), and tests that read documentation wording.
 
+## Services (reviewed 2026-12-07)
+
+Shyden asked whether each service is still right or should switch to another free provider. Every project's
+session listed what it uses, with evidence; each choice below was checked against the provider's own pricing
+or terms page. This is the standard set every project conforms to at its turn.
+
+| Need | Standard | Free terms (source) | Alternatives checked |
+| --- | --- | --- | --- |
+| Hosting, database, files, DNS, domains | Cloudflare Workers with static assets, D1, Durable Objects, R2, DNS, Registrar | Workers 100,000 requests a day; D1 10 databases, 5 GB (Cloudflare pricing pages); Workers Paid not approved | Vercel Hobby: "personal, non-commercial use" only (its terms); Deno Deploy free: "for personal use", 1M requests a month, no SQL database; Netlify: credit-based, no own SQL database; Supabase free: paused after a week idle |
+| Sign-in gate for DEV and staff pages | Cloudflare Access | Free up to 50 users (Cloudflare Zero Trust pricing) | none free that sits in front of Workers |
+| Spam check on forms | Cloudflare Turnstile | Free plan, up to 20 widgets (its plans page) | not needed |
+| Visitor counts | Cloudflare Web Analytics, cookieless | Free | not needed |
+| Product sign-in | Better Auth (open source, in the Worker); Google and Apple sign-in | Free (Apple's needs the approved Developer Program) | not needed |
+| Sending email (codes, notices) | Oracle Cloud Email Delivery (Shyden's choice, 2026-12-07; ShyDesk moves to it from Sparked Host SMTP at its turn) | Oracle Cloud Email Delivery: 3,000 a month to anyone (Oracle's Always Free list); Sparked Host SMTP: part of the approved hosting plan | Cloudflare Email Sending free only to verified addresses (its changelog, 2026-11-24) |
+| Mailboxes (support, tests) | Sparked Host (approved paid), through Sparked Host's panel | approved | Zoho Mail free: no IMAP, POP or forwarding, one domain; Cloudflare Email Routing: forward-only |
+| Help desk | ShyDesk (Shyden Labs' own) | free | none needed |
+| Phone push | Expo push service over Firebase Cloud Messaging (Android) and Apple's push | FCM "No-cost" (Firebase pricing); Expo push "no cost", 600 a second per project (Expo's push FAQ) | none: FCM is how Android phones with Google services receive push |
+| Newsletter | Buttondown | free to 100 subscribers; beyond that needs Shyden's approval | not needed yet |
+| Translation read-back | Google Cloud Translation (Shyden's rule); Azure Translator F0 as a second reader | Azure F0: 2 million characters a month (Azure pricing) | DeepL: its free API plan "can no longer be purchased" (DeepL support); a project using DeepL moves to a free reader at its turn unless Shyden approves a plan |
+| CI, code scanning, releases | GitHub (Actions, CodeQL, Dependabot, releases, attestations) | free for public repositories | none needed |
+| Code quality | SonarCloud | free for public projects | required by Shyden's Sonar rule |
+| Patch coverage | Codecov | unlimited public uploads (its pricing page) | Coveralls free for open source |
+| Missed-job alerts | Healthchecks.io | 20 checks free, 100 on its open-source plan; BSD-licensed | none better and free |
+| Packages, stores | npm (trusted publishing); Chrome Web Store, App Store, Google Play | npm free; store fees approved | none |
+
+What changes at a project's turn because of this list: shyden.co.uk moves from Cloudflare Pages to Workers
+(the web kind is Workers; Pages' `pages.dev` is also blocked in Indonesia) and its shared dev sign-in Worker
+is replaced by Access at each product's own door; ShyDesk's live address moves to a domain of Shyden Labs'
+own (`support.shyden.co.uk`, Shyden's ruling of 2026-11-23) from the free `dpdns.org` name; and any value
+baked into a build moves to deploy-time settings (ShyTalk 2, Yawelo Idle 1 plus its separate TEST build,
+shyden.co.uk 4).
+
 ## Rollout
 
 1. Build the CI in repo-template, proven by its self-test against its fixtures, replacing repo-template's
    old CI (it hosts nothing, so it cannot prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
-   deploys, delegation and Access are proven here.
+   deploys, the front door and Access are proven here.
 3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
    playwright-devices (library kind), then steadyhand (extension kind). The mobile kind is built when
    ShyTalk's native app work starts.
@@ -434,10 +488,9 @@ them), and tests that read documentation wording.
 
 ## Shyden's setup, per project (cannot be done by an agent)
 
-- The NS records delegating `dev.<domain>` and `test.<domain>` to the non-prod account, and Cloudflare
-  Access there on `dev.<domain>` and `*.dev.<domain>`, (for ShyDesk, with the Bypass policy on its widget and embed API
-  paths), with CI's Access service token (or the front door,
-  if the delegation measure fails).
+- The front door's DNS records and custom domains in the production account, and Cloudflare Access there
+  on `*dev.<domain>` (for ShyDesk, with the Bypass policy on its widget and embed API paths), with CI's
+  Access service token.
 - Each environment's scoped Cloudflare token.
 - Running the repository setup (admin rights): the two rulesets (`main`, `hotfix/*`), squash-only merging with the pull request's
   title, auto-merge allowed, merged branches deleted, immutable releases on, the "Require lockfile"
@@ -452,27 +505,48 @@ them), and tests that read documentation wording.
 - For playwright-devices: the trusted publisher on npmjs.com. For steadyhand, at its turn: the Chrome Web
   Store account. For ShyTalk's app, when it starts: store API access.
 
-## To measure before building
+## Checked before building (2026-12-07)
 
-- That `dev.<domain>` and `test.<domain>` can be delegated to a child zone in the non-prod account on the
-  free plan, with a preview on `<pr>.dev.<domain>` behind Access and unreachable on `workers.dev`; if not,
-  the front-door fallback, measured the same way.
-- Which products share a non-prod Cloudflare account, and each account's current D1 and Worker counts, to
-  set each product's preview cap.
-- That each project's site can take its settings at deploy time; list the changes per project.
-- Codecov's and SonarCloud's app ids, so their checks can be pinned.
-- D1 Time Travel's window on the free plan (7 or 30 days; the docs disagree).
-- That a Worker's kept bundle deploys unchanged to TEST and PROD with `wrangler deploy --no-bundle`
-  (static assets included).
-- That a deploy job in a local reusable workflow, given `environment: test` or `prod`, can read that
-  environment's secrets without `secrets: inherit` (zizmor's docs say, as of March 2026, environment secrets
-  "do not interact correctly with reusable workflows unless the caller workflow uses `secrets: inherit`").
-  If not, deploy jobs live in the entry workflow instead of a reusable one.
-- That the "Require lockfile" policy can be set on a Free organization's repository and on a personal one
-  (steadyhand); the announcement names repository administrators but not the plans each level needs.
-- Measured 2026-12-07: Healthchecks.io checks across all projects number up to 19, against 20 free (100 on
-  its free open-source plan); GitHub's release docs give release assets no expiry (2 GiB per file, 1000 per
-  release).
+Settled from primary sources or measured:
+
+- `dev.` and `test.` cannot be handed to another account on the free plan (Cloudflare: subdomain setup is
+  Enterprise-only), so front doors in the production account carry them (Environments above).
+- D1 Time Travel keeps 7 days on the Workers Free plan and 30 on Paid (Cloudflare's Time Travel and limits
+  pages agree), ample for the 24-hour soak.
+- A kept Worker bundle deploys unchanged: built once with `wrangler deploy --dry-run --outdir`, packed with
+  its static files, unpacked elsewhere and dry-run deployed with `--no-bundle` and TEST's own variables,
+  the deployed script's SHA-256 matched the build's (Wrangler 4.171.0). The real upload is proven on the
+  pilot, which needs a Cloudflare key.
+- A deploy job in a reusable workflow reads its environment's secrets without `secrets: inherit`: GitHub's
+  docs say to set `environment` on the job in the reusable workflow and have the caller pass the secret by
+  name, "even if it only exists in the environment". (zizmor's March 2026 note predates this.)
+- The "Require lockfile" policy is on Free, Pro and Team plans (GitHub's docs' version tag), set in a
+  repository's Settings, Actions, Policies, or through GitHub's REST API for Actions policies, so the setup
+  script sets it, for organization and personal repositories alike.
+- App ids for pinning checks: SonarCloud 12526 (read from its check run on this repository), Codecov 254
+  (GitHub's public record for the `codecov` app; Codecov posts commit statuses, not check runs). Codecov's
+  is confirmed by Task 1 once its app is installed here.
+- Healthchecks.io checks across all projects number up to 19, against 20 free (100 on its free open-source
+  plan); GitHub's release docs give release assets no expiry (2 GiB per file, 1000 per release).
+
+Asked of each web project's session (2026-12-07; answers recorded as they arrive):
+
+- Non-prod accounts: each product has its own (ShyTalk; "Yawelo Idle Non-Prod"; "ShyDesk Non-Prod";
+  shyden.co.uk's "Shyden Labs Non-Prod"), none shared; but shyden.co.uk's dev sign-in Worker serves every
+  product's dev door, which the design replaces with Access at each product's own door.
+- Front doors already exist for ShyTalk and Yawelo Idle (in each production account, with a per-environment
+  door secret); shyden.co.uk serves DEV from Cloudflare Pages behind its own middleware; ShyDesk's DEV is its
+  `workers.dev` address with no door. Each moves to the design's door at its turn.
+- D1 and Worker counts: ShyDesk measured (production 1 D1, 1 Worker; non-prod 1 D1, 2 Workers); the others
+  could not be read from the laptop (no Cloudflare login for them), so each product's preview cap is read
+  from its account by Shyden or a read-only CI step at its turn.
+- Values baked into builds, to move to deploy time at each turn: ShyTalk 2 (`SITE_ORIGIN`,
+  `SHYDESK_ORIGIN`); Yawelo Idle 1 (`MEDIA_ORIGIN`), plus TEST serving a separately built holding page;
+  shyden.co.uk 4 (`PUBLIC_*` product addresses); ShyDesk none that differ by environment.
+
+Still measured later, on real input: that an auto-merge switched on with the job's own token starts no
+workflow (Task 6 Step 4 in repo-template), and the first real front door, Access and preview deploys (the
+pilot).
 
 ## Global rules to rewrite on approval
 
@@ -488,7 +562,7 @@ email), and every wording that still names `develop`.
 
 - A session tags each release once Shyden says, and starts each promotion.
 - The tester bug label that holds a release is `blocking`.
-- Preview addresses are `<pr>.dev.<domain>` (`<pr>-dev.<domain>` only under the front-door fallback).
+- Preview addresses take the ticket number from the pull request title's `(Refs #N)` (Shyden asked for the ticket number; GitHub's docs give no branch-name standard to read it from).
 - DEV main's database is seeded once and migrated on each deploy, like TEST's.
 - The library and extension have no per-ticket DEV; their end-to-end tests run in the pull request.
 

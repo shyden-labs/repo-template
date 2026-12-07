@@ -75,9 +75,10 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
 
 **Files:** results recorded as comments on shyden-labs/repo-template#292.
 
-- [ ] **Step 1:** Read SonarCloud's and Codecov's app ids from their first check runs on a pull request
-      (`gh api repos/shyden-labs/repo-template/commits/<sha>/check-runs -q '.check_runs[]|[.name,.app.id]'`)
-      and record both.
+- [ ] **Step 1:** SonarCloud's app id is 12526 (measured 2026-12-07 from its check run on this repository).
+      Confirm Codecov's, 254 by GitHub's public record, from its first commit status here (Codecov posts
+      statuses, not check runs: `gh api repos/shyden-labs/repo-template/commits/<sha>/statuses`), after Task 0
+      installs it, and record it on shyden-labs/repo-template#292.
 - [x] **Step 2:** Release assets do not expire (recorded 2026-12-07).
 - [x] **Step 3:** Healthchecks count: up to 19 of 20 free; open-source plan gives 100 (recorded 2026-12-07).
 - [x] **Step 4:** Replaced: releases are a session's tag on `main` (Shyden, 2026-12-07: "we shouldn't need a key
@@ -110,8 +111,9 @@ the copy model, the licence block list and the hotfix ruleset). Ticket: shyden-l
       `auditRulesets` returning `'a required check counts from any app: build'` for a check with no
       `integration_id`. Repository settings: `allow_squash_merge: true`, `allow_merge_commit: false`,
       `allow_rebase_merge: false`, `squash_merge_commit_title: 'PR_TITLE'`, `allow_auto_merge: true`,
-      `delete_branch_on_merge: true`, immutable releases enabled. (The "Require lockfile" policy is set by
-      Shyden in the repository's Actions settings until its API is measured.)
+      `delete_branch_on_merge: true`, immutable releases enabled, and the "Require lockfile" Actions policy
+      (on Free plans, settable through GitHub's REST API for Actions policies; the exact request is taken from
+      that API reference when the test is written).
 - [ ] **Step 2: Run** `npm run test:unit -- tests/unit/repo-setup.test.ts`. Expected: FAIL (module not found).
 - [ ] **Step 3: Implement** `desiredRulesets`, `auditRulesets` and `main` in `scripts/repo-setup.ts`, carrying
       over the read-back and hidden-bypass refusal from `scripts/branch-rules-setup.ts`, then delete that file
@@ -340,8 +342,7 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
       all deleted in Task 3. So first replace those required checks with the new jobs (as Task 3 Step 7 did for
       `develop`), then merge a pull request from `develop` into `main` with a merge commit, make
       `main` the default branch,
-      confirm CodeQL default setup and secret scanning with push protection are on, turn on the "Require
-      lockfile" policy in Actions settings and record whether a Free organization repository offers it, and run
+      confirm CodeQL default setup and secret scanning with push protection are on, and run
       `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
 - [ ] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
@@ -379,5 +380,5 @@ into `develop` and deployed to dev" becomes merged into `main`, its DEV preview 
 - [ ] **Step 1:** Comment on shyden-labs/repo-template#292 with every result (Task 1 measurements, run links,
       the release tag and SHA); close it only when every acceptance criterion is proven.
 - [ ] **Step 2:** Tell every session the release whose CI it copies at its turn, and tell shyden-co-uk-7d its pilot
-      plan starts (DEV previews, TEST, PROD, delegation, Access, D1, Time Travel, `--no-bundle`, and the
+      plan starts (DEV previews, TEST, PROD, the front door, Access, D1, Time Travel, `--no-bundle`, and the
       remaining measure-first trials).
