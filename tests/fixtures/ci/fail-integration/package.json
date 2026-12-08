@@ -1,0 +1,17 @@
+{
+  "name": "ci-fixture-fail-integration",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A stand-in project for the self-test: the pass fixture with only `test:integration` failing.",
+  "engines": {
+    "node": "^24.16.0 || >=26.3.0"
+  },
+  "scripts": {
+    "build": "node -e \"process.exit(0)\"",
+    "format:check": "node -e \"process.exit(0)\"",
+    "lint": "node -e \"process.exit(0)\"",
+    "typecheck": "node -e \"process.exit(0)\"",
+    "test:coverage": "node -e \"process.exit(0)\"",
+    "test:integration": "node -e \"process.exit(1)\""
+  }
+}
