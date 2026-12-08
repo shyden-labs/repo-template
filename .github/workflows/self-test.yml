@@ -150,6 +150,32 @@ jobs:
             exit 1
           fi
 
+  fail-integration:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-integration
+      upload-coverage: false
+
+  assert-fail-integration:
+    needs: fail-integration
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-integration ended failure
+        env:
+          RESULT: ${{ needs.fail-integration.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-integration::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
   # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
   fail-licence:
     permissions:

@@ -8,6 +8,7 @@
   "scripts": {
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:coverage": "vitest run --config vitest.unit.config.ts --coverage.enabled",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write .",
