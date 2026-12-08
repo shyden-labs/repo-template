@@ -38,7 +38,10 @@ From the template release named in the pull request, copy:
 | `scripts/npm-ci.ts`, `scripts/cli.ts`, `scripts/tools.ts`, `scripts/pr-title.ts` | Scripts the workflows run. |
 | `scripts/repo-setup.ts` | The repository's rulesets, settings, security and environments (step 5). |
 | `docker/node/Dockerfile` | The one exact Node version CI reads. |
-| `eslint.config.js`, `.prettierrc*`, `.husky/pre-commit`, `package.json`'s `lint-staged` block | The local hook (step 3). |
+| `.husky/pre-commit`, `package.json`'s `lint-staged` block | The local hook (step 3). |
+
+Two shared files are merged rather than copied, because a project may need to add to them: `eslint.config.js`
+and `.prettierrc.json` (step 3 says how). Every other file above is copied as is.
 
 The template's self-test (`self-test.yml`, `tests/fixtures/ci/`) stays in the template: it proves the
 workflows, and a project's own pull requests prove its copy. Then run `gh actions-lock` on the branch:
@@ -54,6 +57,38 @@ the repository's "Require lockfile" policy refuses to start any workflow missing
 3. Run `npm run format` once and commit the result on its own, so no later diff mixes formatting with change.
 4. Fix every lint finding. A rule is never loosened to make a finding go away, and an exemption is Shyden's
    call, case by case.
+
+### Merging `eslint.config.js` and `.prettierrc.json`
+
+The template's two files are the base, and a project only adds to them. It never removes or loosens one of
+the template's entries, and where an option differs, the template's wins. A project whose old config had
+other options reformats once, in step 3's own formatting commit.
+
+A framework (such as Astro) is added one way, the way its plugins document it:
+
+- **ESLint:** after the template's entries, spread the framework plugin's recommended flat config, and add
+  one block scoped to the framework's files for any parser options it needs. For Astro, per
+  `eslint-plugin-astro`'s README:
+
+  ```js
+  import eslintPluginAstro from 'eslint-plugin-astro';
+  // after the template's entries, inside defineConfig(...):
+  ...eslintPluginAstro.configs.recommended,
+  ```
+
+- **Prettier:** add the plugin to `plugins` and name its parser in `overrides`, as the plugin's README
+  recommends. For Astro, per `prettier-plugin-astro`'s README:
+
+  ```json
+  {
+    "printWidth": 140,
+    "singleQuote": true,
+    "plugins": ["prettier-plugin-astro"],
+    "overrides": [{ "files": "*.astro", "options": { "parser": "astro" } }]
+  }
+  ```
+
+The plugins are exact devDependencies, like the template's own.
 
 The pre-commit hook formats and lints the staged files only. Nothing runs on push: run the unit suite by
 hand before each push, and CI runs everything on the pull request.
@@ -90,11 +125,15 @@ node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<ap
 The template's workflows call these npm scripts, and each project provides every one. A test
 (`tests/unit/script-contract.test.ts`) fails if a workflow calls a script this table does not name.
 
-| Script | Called by | What it must do |
-| --- | --- | --- |
-| `build` | `checks.yml` | Build the project, failing on any warning. |
-| `format:check` | `checks.yml` | `prettier --check .` |
-| `lint` | `checks.yml` | `eslint --max-warnings 0 .` |
-| `typecheck` | `checks.yml` | `tsc --noEmit` over every TypeScript and JavaScript file. |
-| `test:coverage` | `checks.yml` | The unit suite with coverage, failing under the project's one overall threshold, and writing `coverage/lcov.info`. |
-| `workflow-lint` | `workflow-lint.yml` | `node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs`, copied as is. |
+Each script is defined by what it must catch, not by the tool. The template's own command is one way to
+meet it; a framework's own checker meets it where the template's tool cannot see the framework's files
+(for example, `astro check` for an Astro project's type errors).
+
+| Script | Called by | What it must catch | The template's command |
+| --- | --- | --- | --- |
+| `build` | `checks.yml` | Anything that stops the project building, and every build warning. | `tsc --noEmit -p .` (the template builds nothing else) |
+| `format:check` | `checks.yml` | Every unformatted file Prettier can read, framework files included through its plugin. | `prettier --check .` |
+| `lint` | `checks.yml` | Every lint finding in every source file, framework files included; no warning allowed. | `eslint --max-warnings 0 .` |
+| `typecheck` | `checks.yml` | Every type error in every source file the project ships, framework files included. | `tsc --noEmit -p .` |
+| `test:coverage` | `checks.yml` | Every failing unit test, and coverage under the project's one overall threshold; it writes `coverage/lcov.info`. | `vitest run --config vitest.unit.config.ts --coverage.enabled` |
+| `workflow-lint` | `workflow-lint.yml` | Every finding from GitHub's workflow checker, shellcheck and zizmor, and a stale lockfile. | `node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs`, copied as is. |
