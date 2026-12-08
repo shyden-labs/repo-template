@@ -1,0 +1,382 @@
+# The self-test (shyden-labs/repo-template#292, Tasks 3 to 7): runs checks.yml, workflow-lint.yml,
+# build-release.yml and token-expiry.yml on stand-in projects whose outcome is known, and fails unless
+# each ends as expected. `pass` must succeed in the same run, so a `fail-*` failure can come only from its
+# own break. Each assert job reads its caller's result; a skipped or cancelled caller counts as a
+# failure, so a check that never ran can never read as a pass.
+# The two licence scenarios point dependency review at a fixture branch: its base is a commit of
+# `develop` and its head adds one dependency, so neither package ever enters `main`. The fixture sits in
+# `licence-cases/`, not under `tests/`: GitHub's dependency graph skips manifests under `tests/fixtures/`
+# (measured 2026-12-07: the same manifest gave 0 changes there and 1 outside it), so dependency review saw
+# nothing and passed.
+name: self-test
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  # Every check passes.
+  pass:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+
+  assert-pass:
+    needs: pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on pass ended success
+        env:
+          RESULT: ${{ needs.pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test pass::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # Only `lint` fails.
+  fail-lint:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-lint
+      upload-coverage: false
+
+  assert-fail-lint:
+    needs: fail-lint
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-lint ended failure
+        env:
+          RESULT: ${{ needs.fail-lint.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-lint::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # Only `typecheck` fails.
+  fail-typecheck:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-typecheck
+      upload-coverage: false
+
+  assert-fail-typecheck:
+    needs: fail-typecheck
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-typecheck ended failure
+        env:
+          RESULT: ${{ needs.fail-typecheck.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-typecheck::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # Only `format:check` fails.
+  fail-format:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-format
+      upload-coverage: false
+
+  assert-fail-format:
+    needs: fail-format
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-format ended failure
+        env:
+          RESULT: ${{ needs.fail-format.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-format::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # Only `test:coverage` fails.
+  fail-unit:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-unit
+      upload-coverage: false
+
+  assert-fail-unit:
+    needs: fail-unit
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-unit ended failure
+        env:
+          RESULT: ${{ needs.fail-unit.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-unit::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
+  fail-licence:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: 5b4fc3f39683c71f3a5f5b597f1737b872117cc4 # fixtures/licence-gpl
+
+  assert-fail-licence:
+    needs: fail-licence
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-licence ended failure
+        env:
+          RESULT: ${{ needs.fail-licence.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-licence::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:
+  # "unknown licenses is ok ... operate on an "innocent until proven guilty" basis"), so checks.yml must pass.
+  pass-licence-unknown:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: c504acad3bb32591138fa50352a2212cc3cd3af1 # fixtures/licence-unknown
+
+  assert-pass-licence-unknown:
+    needs: pass-licence-unknown
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on pass-licence-unknown ended success
+        env:
+          RESULT: ${{ needs.pass-licence-unknown.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test pass-licence-unknown::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # Every workflow check passes on a clean workflow.
+  lint-pass:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/workflow-lint.yml
+    with:
+      paths: tests/fixtures/ci/workflows-good
+
+  assert-lint-pass:
+    needs: lint-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: workflow-lint.yml on lint-pass ended success
+        env:
+          RESULT: ${{ needs.lint-pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test lint-pass::workflow-lint.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # An unpinned action, an injectable title, an unknown context and an unquoted variable.
+  lint-fail:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/workflow-lint.yml
+    with:
+      paths: tests/fixtures/ci/workflows-bad
+
+  assert-lint-fail:
+    needs: lint-fail
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: workflow-lint.yml on lint-fail ended failure
+        env:
+          RESULT: ${{ needs.lint-fail.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test lint-fail::workflow-lint.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The release build: built once from a stand-in project, attested and uploaded. The upload as a
+  # release asset is first proven by the shyden.co.uk pilot's first release (repo-template builds none).
+  build-release:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      build-command: npm pack
+      artifact-path: ci-fixture-pass-0.0.0.tgz
+
+  assert-build-release:
+    needs: build-release
+    if: ${{ always() }}
+    permissions:
+      contents: read
+      attestations: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: build-release.yml on build-release ended success
+        env:
+          RESULT: ${{ needs.build-release.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test build-release::build-release.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ needs.build-release.outputs.artifact-name }}
+          path: build
+      - name: The build's SHA-256 matches the one build-release.yml reported
+        env:
+          EXPECTED: ${{ needs.build-release.outputs.sha256 }}
+        run: |
+          files=(build/*)
+          if [ "${#files[@]}" -ne 1 ] || [ ! -f "${files[0]}" ]; then
+            echo "::error title=self-test build-release::expected one file in the artifact, found ${#files[@]}"
+            exit 1
+          fi
+          actual="$(sha256sum "${files[0]}" | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error title=self-test build-release::SHA-256 $actual, build-release.yml reported '$EXPECTED'"
+            exit 1
+          fi
+      - name: The build is attested by build-release.yml in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(build/*)
+          gh attestation verify "${files[0]}" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
+
+  # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.
+  expiry-dates:
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      ok: ${{ steps.dates.outputs.ok }}
+      soon: ${{ steps.dates.outputs.soon }}
+    steps:
+      - name: Dates 29 and 31 days from today
+        id: dates
+        run: |
+          in29="$(date -u -d '+29 days' +%F)"
+          in31="$(date -u -d '+31 days' +%F)"
+          echo "ok={\"IN_31_DAYS_EXPIRES\": \"$in31\", \"UNRELATED\": \"2000-01-01\"}" >> "$GITHUB_OUTPUT"
+          echo "soon={\"IN_31_DAYS_EXPIRES\": \"$in31\", \"IN_29_DAYS_EXPIRES\": \"$in29\", \"PAST_EXPIRES\": \"2000-01-01\"}" >> "$GITHUB_OUTPUT"
+
+  # A token 31 days from its expiry passes; a variable not named *_EXPIRES is not read.
+  expiry-ok:
+    needs: expiry-dates
+    permissions: {}
+    uses: $/.github/workflows/token-expiry.yml
+    with:
+      variables: ${{ needs.expiry-dates.outputs.ok }}
+      heartbeat: false
+
+  assert-expiry-ok:
+    needs: expiry-ok
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: token-expiry.yml on expiry-ok ended success
+        env:
+          RESULT: ${{ needs.expiry-ok.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test expiry-ok::token-expiry.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # A token 29 days from its expiry fails, and so does one past it, each named; the 31-day one is not.
+  expiry-soon:
+    needs: expiry-dates
+    permissions: {}
+    uses: $/.github/workflows/token-expiry.yml
+    with:
+      variables: ${{ needs.expiry-dates.outputs.soon }}
+      heartbeat: false
+
+  assert-expiry-soon:
+    needs: expiry-soon
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: token-expiry.yml on expiry-soon ended failure, naming IN_29_DAYS_EXPIRES and PAST_EXPIRES alone
+        env:
+          RESULT: ${{ needs.expiry-soon.result }}
+          EXPIRING: ${{ needs.expiry-soon.outputs.expiring }}
+        run: |
+          if [ "$RESULT" != failure ] || [ "$EXPIRING" != 'IN_29_DAYS_EXPIRES PAST_EXPIRES' ]; then
+            echo "::error title=self-test expiry-soon::token-expiry.yml ended $RESULT naming '$EXPIRING', expected failure naming IN_29_DAYS_EXPIRES PAST_EXPIRES"
+            exit 1
+          fi

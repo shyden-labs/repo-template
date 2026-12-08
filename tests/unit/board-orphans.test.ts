@@ -1,20 +1,33 @@
-import { describe, it, expect } from 'vitest';
-import { inProgressIssues, findOrphanIssues, type OpenPullRequest } from '../../scripts/board-orphans';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { emptyBoardNote } from '../../scripts/board-progress.ts';
+import { inProgressIssues, findOrphanIssues, isDeadBranch, main, QUERY, type OpenPullRequest } from '../../scripts/board-orphans.ts';
+
+// `gh` is stood in: a unit test starts no process. Each test queues gh's replies in call order.
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
+vi.mock('../../scripts/tools.ts', () => ({ toolPath: (name: string) => `/fixed/${name}` }));
+const gh = vi.mocked(execFileSync);
+const reply = (...values: unknown[]) => {
+  for (const value of values) gh.mockReturnValueOnce(JSON.stringify(value));
+};
 
 /**
  * A ticket is In Progress only while a branch or an open pull request is working
  * it (operator 2026-10-13: "if a ticket is not in progress then it should not be
- * marked as in progress"; issue #10). Branches here are named `<issue>-<slug>`.
- * An open pull request always counts; a branch counts only while it has no closed
- * pull request (operator 2026-10-13: "Branch counts until its PR closes").
+ * marked as in progress"; issue shyden-labs/repo-template#10). Branches here are named `<issue>-<slug>`.
+ * An open pull request always counts. A branch counts until a pull request of it
+ * closes unmerged (operator 2026-10-13: "Branch counts until its PR closes"); a
+ * branch whose pull request MERGED keeps counting until its ticket closes (global
+ * ruling 2026-10-16, issue shyden-labs/repo-template#114), so merged work awaiting its hand close is no orphan.
  */
 
-function page(items: { number: number; state: 'OPEN' | 'CLOSED'; status: string | null }[]) {
+function page(items: { number: number; state: 'OPEN' | 'CLOSED'; status: string | null }[], totalCount = items.length) {
   return {
     data: {
       node: {
         title: 'Board',
         items: {
+          totalCount,
           nodes: items.map((i) => ({
             status: i.status === null ? null : { name: i.status },
             content: { __typename: 'Issue', number: i.number, state: i.state },
@@ -94,5 +107,187 @@ describe('findOrphanIssues', () => {
 
   it('branches 17-x and 70-x do not claim issue 7', () => {
     expect(findOrphanIssues([7], [pr({ headRefName: '17-x' })], ['70-x'], [])).toEqual([7]);
+  });
+});
+
+describe('isDeadBranch', () => {
+  const merged = { number: 1, mergedAt: '2026-10-31T00:00:00Z' };
+  const unmerged = { number: 2, mergedAt: null };
+
+  it('a branch with no closed pull request is alive', () => {
+    expect(isDeadBranch('7-work', [])).toBe(false);
+  });
+
+  it('a branch whose pull request closed unmerged is dead', () => {
+    expect(isDeadBranch('7-work', [unmerged])).toBe(true);
+  });
+
+  it('a branch whose pull request merged is alive', () => {
+    expect(isDeadBranch('7-work', [merged])).toBe(false);
+  });
+
+  // The branch was merged, then reused for a pull request that was closed unmerged.
+  it('a branch with a merged pull request stays alive after a later one closes unmerged', () => {
+    expect(isDeadBranch('7-work', [unmerged, merged])).toBe(false);
+  });
+
+  it('fails closed, naming the branch, when a closed pull request lacks mergedAt', () => {
+    expect(() => isDeadBranch('7-work', [merged, { number: 3 }])).toThrow(
+      'closed pull request #3 of 7-work has no mergedAt field; refusing to judge it',
+    );
+  });
+});
+
+describe('main', () => {
+  let out: string[];
+  let err: string[];
+  beforeEach(() => {
+    gh.mockReset();
+    out = [];
+    err = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((t) => (out.push(String(t)), true));
+    vi.spyOn(process.stderr, 'write').mockImplementation((t) => (err.push(String(t)), true));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const ARGS = ['PVT_1', 'Board', 'shyden-labs/repo'];
+  const board = page([{ number: 7, state: 'OPEN', status: 'In Progress' }]);
+  const openPr = (over: object) => ({ title: 'x', body: '', headRefName: 'feature', closingIssuesReferences: [], ...over });
+
+  it.each([[[]], [['PVT_1', 'Board']], [['PVT_1', 'Board', 'not-a-repo']]])('refuses the arguments %j', (args) => {
+    expect(() => main(args)).toThrow('usage: node scripts/board-orphans.ts <board-node-id> "<board title>" <owner/repo>');
+  });
+
+  it('refuses a board whose title differs', () => {
+    reply([board]);
+    expect(() => main(['PVT_1', 'Other', 'shyden-labs/repo'])).toThrow('the board is "Board", not "Other": nothing read');
+  });
+
+  // Issue shyden-labs/repo-template#72: a short page could hide the one In Progress ticket nothing is working.
+  it('refuses a short read, reading nothing else', () => {
+    reply([page([{ number: 7, state: 'OPEN', status: 'Todo' }], 466)]);
+    expect(() => main(ARGS)).toThrow('the board "Board" holds 466 items and 1 were read: a short read, nothing judged');
+    expect(gh).toHaveBeenCalledTimes(1);
+  });
+
+  // Issue shyden-labs/repo-template#75: a new repository's empty board must not fail its pull requests.
+  it('passes a board of 0 items, naming it, reading nothing else', () => {
+    reply([page([])]);
+    expect(main(ARGS)).toBe(0);
+    expect(out).toEqual([`board-orphans: ${emptyBoardNote('Board')}; nothing is In Progress\n`]);
+    expect(gh).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for each page's board size", () => {
+    expect(QUERY).toContain('items(first: 100, after: $endCursor) { totalCount pageInfo { hasNextPage endCursor }');
+  });
+
+  it('passes when nothing is In Progress, reading nothing else', () => {
+    reply([page([{ number: 7, state: 'OPEN', status: 'Todo' }])]);
+    expect(main(ARGS)).toBe(0);
+    expect(out).toEqual(['board-orphans: 0 open issue(s) In Progress on "Board"\n']);
+    expect(gh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the board by its node id, the open pull requests and the branches', () => {
+    reply([board], [], [[{ name: 'main' }]]);
+    main(ARGS);
+    expect(gh.mock.calls.map((c) => [c[0], (c[1] as string[]).filter((a) => !a.startsWith('query='))])).toEqual([
+      ['/fixed/gh', ['api', 'graphql', '--paginate', '--slurp', '-f', '-f', 'id=PVT_1']],
+      [
+        '/fixed/gh',
+        [
+          'pr',
+          'list',
+          '-R',
+          'shyden-labs/repo',
+          '--state',
+          'open',
+          '--limit',
+          '500',
+          '--json',
+          'title,body,headRefName,closingIssuesReferences',
+        ],
+      ],
+      ['/fixed/gh', ['api', '--paginate', '--slurp', 'repos/shyden-labs/repo/branches?per_page=100']],
+    ]);
+  });
+
+  it('fails when the pull request list may be cut short', () => {
+    reply(
+      [board],
+      Array.from({ length: 500 }, () => openPr({})),
+    );
+    expect(() => main(ARGS)).toThrow('gh pr list hit its limit of 500; the list may be cut short');
+  });
+
+  it('fails closed when the repository lists no branches', () => {
+    reply([board], [], [[]]);
+    expect(() => main(ARGS)).toThrow('the repository listed no branches; refusing to judge orphans blind');
+  });
+
+  it('names an orphan and fails', () => {
+    reply([board], [], [[{ name: 'main' }]]);
+    expect(main(ARGS)).toBe(1);
+    expect(err).toEqual([
+      'board-orphans: #7 is In Progress, but no open pull request and no branch is working it. ' +
+        'Set its Status back to the backlog, or push its branch (named <issue>-<slug>).\n',
+    ]);
+  });
+
+  it('passes when an open pull request closes it', () => {
+    reply([board], [openPr({ closingIssuesReferences: [{ number: 7 }] })], [[{ name: 'main' }]]);
+    expect(main(ARGS)).toBe(0);
+    expect(out).toContain(
+      'board-orphans: 1 open pull request(s), 1 branch(es) searched; 0 of 0 candidate branch(es) closed without a merge\n',
+    );
+    expect(err).toEqual([]);
+  });
+
+  const closedArgs = (branch: string) => [
+    'pr',
+    'list',
+    '-R',
+    'shyden-labs/repo',
+    '--state',
+    'closed',
+    '--head',
+    branch,
+    '--limit',
+    '500',
+    '--json',
+    'number,mergedAt',
+  ];
+
+  it('passes while a branch named for it has no closed pull request, reading every closed one with mergedAt', () => {
+    reply([board], [], [[{ name: '7-work' }]], []);
+    expect(main(ARGS)).toBe(0);
+    expect(gh.mock.calls[3]?.[1]).toEqual(closedArgs('7-work'));
+  });
+
+  it('fails once that branch has a pull request closed unmerged', () => {
+    reply([board], [], [[{ name: '7-work' }]], [{ number: 3, mergedAt: null }]);
+    expect(main(ARGS)).toBe(1);
+    expect(out).toContain(
+      'board-orphans: 0 open pull request(s), 1 branch(es) searched; 1 of 1 candidate branch(es) closed without a merge\n',
+    );
+  });
+
+  it('passes while that branch has a merged pull request, until the ticket closes', () => {
+    reply([board], [], [[{ name: '7-work' }]], [{ number: 3, mergedAt: '2026-10-31T00:00:00Z' }]);
+    expect(main(ARGS)).toBe(0);
+    expect(out).toContain(
+      'board-orphans: 0 open pull request(s), 1 branch(es) searched; 0 of 1 candidate branch(es) closed without a merge\n',
+    );
+  });
+
+  it('fails when a closed pull request list may be cut short', () => {
+    reply(
+      [board],
+      [],
+      [[{ name: '7-work' }]],
+      Array.from({ length: 500 }, (_, i) => ({ number: i, mergedAt: null })),
+    );
+    expect(() => main(ARGS)).toThrow('gh pr list hit its limit of 500 closed pull requests of 7-work; the list may be cut short');
   });
 });

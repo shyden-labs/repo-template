@@ -19,12 +19,13 @@
  * and the release first, infrastructure after) is never picked, but is still
  * scored and still counts as a blocker.
  */
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { assertTitle } from "./board-progress.ts";
-import { PRIORITY_OPTIONS } from "./board-setup.ts";
+import { execFileSync } from 'node:child_process';
+import { assertWholeRead, emptyBoardNote } from './board-progress.ts';
+import { PRIORITY_OPTIONS } from './board-setup.ts';
+import { runIfEntry } from './cli.ts';
+import { toolPath } from './tools.ts';
 
-/** An issue, by repository, so another repository's #3 is not this one's. */
+/** An issue, by repository, so issue 3 of another repository is not this one's. */
 export interface IssueRef {
   /** `owner/name`. */
   repo: string;
@@ -36,7 +37,7 @@ export interface NextItem {
   repo: string;
   number: number;
   title: string;
-  state: "OPEN" | "CLOSED";
+  state: 'OPEN' | 'CLOSED';
   createdAt: string;
   /** The board's Status option, e.g. "Todo" or "In Progress". */
   status: string | null;
@@ -50,72 +51,67 @@ export interface NextItem {
 const key = (r: IssueRef): string => `${r.repo}#${r.number}`;
 
 /** `#n` within `home`'s repository, `owner/name#n` outside it. */
-export const label = (r: IssueRef, home: string): string =>
-  r.repo === home ? `#${r.number}` : key(r);
+export const label = (r: IssueRef, home: string): string => (r.repo === home ? `#${r.number}` : key(r));
 
 const LEVELS: readonly string[] = PRIORITY_OPTIONS.map((o) => o.name);
 
 /** The Status column whose tickets wait until the release ships. */
-export const PARKED = "After release";
+export const PARKED = 'After release';
+
+/** An open ticket whose Priority is set. */
+export type ScoredItem = NextItem & { priority: string };
 
 /** The next ticket, or `null` when nothing is open. */
-export function nextTicket(items: NextItem[]): NextItem | null {
-  const open = items.filter((i) => i.state === "OPEN");
+export function nextTicket(items: NextItem[]): ScoredItem | null {
+  const open = items.filter((i) => i.state === 'OPEN');
+  const scored = open.filter((i): i is ScoredItem => i.priority !== null);
   const unscored = open.filter((i) => i.priority === null);
   if (unscored.length > 0) {
-    throw new Error(
-      `${unscored.length} open tickets have no Priority: ${unscored
-        .map((i) => `#${i.number}`)
-        .join(", ")}. Score them on the board first.`,
-    );
+    const numbers = unscored.map((i) => `#${i.number}`).join(', ');
+    throw new Error(`${unscored.length} open tickets have no Priority: ${numbers}. Score them on the board first.`);
   }
-  for (const i of open) {
-    if (!LEVELS.includes(i.priority as string)) {
-      throw new Error(
-        `#${i.number} has Priority "${i.priority}", which is not one of ${LEVELS.join(", ")}`,
-      );
+  for (const i of scored) {
+    if (!LEVELS.includes(i.priority)) {
+      throw new Error(`#${i.number} has Priority "${i.priority}", which is not one of ${LEVELS.join(', ')}`);
     }
   }
-  const onBoard = new Map(open.map((i) => [key(i), i]));
-  const inversions = open.flatMap((waiting) =>
+  const onBoard = new Map(scored.map((i) => [key(i), i]));
+  const inversions = scored.flatMap((waiting) =>
     waiting.blockedBy.flatMap((b) => {
       const blocker = onBoard.get(key(b));
       // Off the board, its Priority cannot be read: a note, never a stop
       // (operator 2026-10-13). See offBoardBlockers.
       if (blocker === undefined) return [];
-      return LEVELS.indexOf(blocker.priority as string) >
-        LEVELS.indexOf(waiting.priority as string)
-        ? [
-            `${label(b, waiting.repo)} (${blocker.priority}) blocks #${waiting.number} (${waiting.priority})`,
-          ]
+      return LEVELS.indexOf(blocker.priority) > LEVELS.indexOf(waiting.priority)
+        ? [`${label(b, waiting.repo)} (${blocker.priority}) blocks #${waiting.number} (${waiting.priority})`]
         : [];
     }),
   );
   if (inversions.length > 0) {
-    throw new Error(
-      `Raise each blocker to at least the Priority of what waits on it: ${inversions.join("; ")}.`,
-    );
+    throw new Error(`Raise each blocker to at least the Priority of what waits on it: ${inversions.join('; ')}.`);
   }
-  const candidates = open.filter((i) => i.status !== PARKED);
+  const candidates = scored.filter((i) => i.status !== PARKED);
   const workable = candidates.filter((i) => i.openSubIssues === 0);
   if (candidates.length > 0 && workable.length === 0) {
     throw new Error(
       `Every open issue is an epic with open sub-issues: ${candidates
         .map((i) => `#${i.number}`)
-        .join(", ")}. Put their stories on this board.`,
+        .join(', ')}. Put their stories on this board.`,
     );
   }
-  const rank = (i: NextItem): number[] => [
-    LEVELS.indexOf(i.priority as string),
-    i.status === "In Progress" ? 0 : 1,
+  const rank = (i: ScoredItem): number[] => [
+    LEVELS.indexOf(i.priority),
+    i.status === 'In Progress' ? 0 : 1,
     i.blockedBy.length === 0 ? 0 : 1,
     Date.parse(i.createdAt),
     i.number,
   ];
   const sorted = [...workable].sort((a, b) => {
-    const [ra, rb] = [rank(a), rank(b)];
-    for (let k = 0; k < ra.length; k++) {
-      if (ra[k] !== rb[k]) return ra[k] - rb[k];
+    const rb = rank(b);
+    // Both ranks hold the same five entries, so rb[k] is always there.
+    for (const [k, value] of rank(a).entries()) {
+      const other = rb[k] as number;
+      if (value !== other) return value - other;
     }
     return 0;
   });
@@ -128,21 +124,21 @@ export function nextTicket(items: NextItem[]): NextItem | null {
  * it never stops the pick (operator 2026-10-13).
  */
 export function offBoardBlockers(items: NextItem[]): string[] {
-  const open = items.filter((i) => i.state === "OPEN");
+  const open = items.filter((i) => i.state === 'OPEN');
   const onBoard = new Set(open.map(key));
   return open.flatMap((waiting) =>
     waiting.blockedBy
       .filter((b) => !onBoard.has(key(b)))
       .map(
         (b) =>
-          `${label(b, waiting.repo)} blocks #${waiting.number} (${waiting.priority}) but is not on this board, so its Priority is not checked`,
+          `${label(b, waiting.repo)} blocks #${waiting.number} (${waiting.priority ?? 'no Priority'}) but is not on this board, so its Priority is not checked`,
       ),
   );
 }
 
-const QUERY = `query($id: ID!, $endCursor: String) {
+export const QUERY = `query($id: ID!, $endCursor: String) {
   node(id: $id) { ... on ProjectV2 { title
-    items(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+    items(first: 100, after: $endCursor) { totalCount pageInfo { hasNextPage endCursor }
       nodes {
         status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
         priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
@@ -163,7 +159,7 @@ interface RawNode {
     __typename: string;
     title?: string;
     number?: number;
-    state?: "OPEN" | "CLOSED";
+    state?: 'OPEN' | 'CLOSED';
     createdAt?: string;
     repository?: { nameWithOwner: string };
     blockedBy?: {
@@ -178,7 +174,7 @@ interface RawNode {
   } | null;
 }
 
-interface RawPage {
+export interface RawPage {
   data: { node: { title: string; items: { nodes: RawNode[] } } };
 }
 
@@ -188,7 +184,7 @@ export function parseNextItems(pages: RawPage[]): NextItem[] {
     page.data.node.items.nodes.map((node): NextItem => {
       const c = node.content;
       if (
-        c?.__typename !== "Issue" ||
+        c?.__typename !== 'Issue' ||
         c.number === undefined ||
         c.title === undefined ||
         c.state === undefined ||
@@ -198,19 +194,15 @@ export function parseNextItems(pages: RawPage[]): NextItem[] {
         c.subIssues === undefined
       ) {
         throw new Error(
-          `"${c?.title ?? "(no content)"}" is not an issue with a number, title, state, creation time, repository, blockers and sub-issues: convert it, or remove it from the board`,
+          `"${c?.title ?? '(no content)'}" is not an issue with a number, title, state, creation time, repository, blockers and sub-issues: convert it, or remove it from the board`,
         );
       }
       // One page each: a list longer than that is refused, not judged in part.
       if (c.blockedBy.totalCount > c.blockedBy.nodes.length) {
-        throw new Error(
-          `#${c.number} has ${c.blockedBy.totalCount} blockers and one page read ${c.blockedBy.nodes.length}`,
-        );
+        throw new Error(`#${c.number} has ${c.blockedBy.totalCount} blockers and one page read ${c.blockedBy.nodes.length}`);
       }
       if (c.subIssues.totalCount > c.subIssues.nodes.length) {
-        throw new Error(
-          `#${c.number} has ${c.subIssues.totalCount} sub-issues and one page read ${c.subIssues.nodes.length}`,
-        );
+        throw new Error(`#${c.number} has ${c.subIssues.totalCount} sub-issues and one page read ${c.subIssues.nodes.length}`);
       }
       return {
         repo: c.repository.nameWithOwner,
@@ -220,60 +212,42 @@ export function parseNextItems(pages: RawPage[]): NextItem[] {
         createdAt: c.createdAt,
         status: node.status?.name ?? null,
         priority: node.priority?.name ?? null,
-        blockedBy: c.blockedBy.nodes
-          .filter((b) => b.state === "OPEN")
-          .map((b) => ({ repo: b.repository.nameWithOwner, number: b.number })),
-        openSubIssues: c.subIssues.nodes.filter((n) => n.state === "OPEN")
-          .length,
+        blockedBy: c.blockedBy.nodes.filter((b) => b.state === 'OPEN').map((b) => ({ repo: b.repository.nameWithOwner, number: b.number })),
+        openSubIssues: c.subIssues.nodes.filter((n) => n.state === 'OPEN').length,
       };
     }),
   );
 }
 
-function main(): void {
-  const [id, title] = process.argv.slice(2);
+export function main(args: string[]): number {
+  const [id, title] = args;
   if (id === undefined || title === undefined) {
-    throw new Error(
-      'usage: node scripts/board-next.ts <board-node-id> "<board title>"',
-    );
+    throw new Error('usage: node scripts/board-next.ts <board-node-id> "<board title>"');
   }
-  const out = execFileSync(
-    "gh",
-    [
-      "api",
-      "graphql",
-      "--paginate",
-      "--slurp",
-      "-f",
-      `query=${QUERY}`,
-      "-f",
-      `id=${id}`,
-    ],
-    { encoding: "utf8" },
-  );
+  const query = ['api', 'graphql', '--paginate', '--slurp', '-f', `query=${QUERY}`, '-f', `id=${id}`];
+  const out = execFileSync(toolPath('gh'), query, { encoding: 'utf8' });
   const pages = JSON.parse(out) as RawPage[];
-  assertTitle(pages[0]?.data.node.title ?? "", title);
+  if (assertWholeRead(pages, title) === 0) {
+    process.stdout.write(`Next: nothing to pick; ${emptyBoardNote(title)}.\n`);
+    return 0;
+  }
   const items = parseNextItems(pages);
   for (const note of offBoardBlockers(items)) {
     process.stderr.write(`Note: ${note}.\n`);
   }
-  const next = nextTicket(items);
-  process.stdout.write(
-    next === null
-      ? items.some((i) => i.state === "OPEN" && i.status === PARKED)
-        ? `Next: nothing before the release; the rest is in "${PARKED}".\n`
-        : "Next: nothing is open.\n"
-      : `Next: #${next.number} ${next.title} (${next.priority}, ${next.status ?? "no status"}${
-          next.blockedBy.length > 0
-            ? `, blocked by ${next.blockedBy.map((b) => label(b, next.repo)).join(", ")}`
-            : ""
-        }).\n`,
-  );
+  process.stdout.write(nextLine(nextTicket(items), items));
+  return 0;
 }
 
-if (
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
-  main();
+/** The line `main` prints for the picked ticket, or for why there is none. */
+function nextLine(next: ScoredItem | null, items: NextItem[]): string {
+  if (next === null) {
+    const parked = items.some((i) => i.state === 'OPEN' && i.status === PARKED);
+    return parked ? `Next: nothing before the release; the rest is in "${PARKED}".\n` : 'Next: nothing is open.\n';
+  }
+  const blockers = next.blockedBy.map((b) => label(b, next.repo)).join(', ');
+  const blocked = next.blockedBy.length > 0 ? `, blocked by ${blockers}` : '';
+  return `Next: #${next.number} ${next.title} (${next.priority}, ${next.status ?? 'no status'}${blocked}).\n`;
 }
+
+await runIfEntry(import.meta.url, main);

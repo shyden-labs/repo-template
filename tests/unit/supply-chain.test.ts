@@ -1,179 +1,60 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { withoutYamlComments, withoutYamlQuotes } from './source-text';
+import { withoutYamlComments, withoutYamlQuotes } from './source-text.ts';
+import { leaks, parseGroups } from './dependabot-groups.ts';
 
 /**
- * The CI supply chain is pinned, and something keeps it current.
- *
- * Two failure modes, and they pull in opposite directions:
- *
- * 1. A MUTABLE TAG is not a version. `actions/checkout@v4` resolves to
- *    whatever the tag points at today, and a tag can be repointed by anyone
- *    who can push to that repo. A compromised or coerced maintainer moves the
- *    tag and every workflow in this repo runs their code, with our secrets,
- *    on the next push. Pinning to a full commit SHA is the only form of this
- *    reference that cannot be changed underneath us.
- *
- * 2. A PIN THAT NOBODY BUMPS rots. shyden.co.uk sat three majors behind on
- *    both of its actions with no mechanism to notice. So the SHA is only half
- *    the control — Dependabot is the other half, and the version comment
- *    beside each SHA is what makes a bump reviewable by a human instead of an
- *    opaque hex swap.
+ * The supply chain outside the workflows: Dependabot keeps every ecosystem current, Node is one exact
+ * pin, and no install script runs unapproved. The workflow files themselves are checked by the workflow
+ * checks (shyden-labs/repo-template#292, Task 4); the tests here read no workflow except to find a stray
+ * npx or an old Node path.
  *
  * SOURCE TEXT, not YAML parsing: no YAML parser is available here and none is
- * worth adding ("no new npm dependencies"), matching pipeline-wiring.test.ts.
+ * worth adding ("no new npm dependencies").
+ *
+ * Each check is a function over text, run on this repo's files and on planted
+ * text that breaks it, so every check is seen to fail as well as pass.
  */
 
 const WORKFLOWS = '.github/workflows';
 const DEPENDABOT = '.github/dependabot.yml';
-
-const workflowFiles = () =>
-  readdirSync(WORKFLOWS).filter(
-    (f) => f.endsWith('.yml') || f.endsWith('.yaml'),
-  );
-
-/**
- * Every `uses:` naming a THIRD-PARTY action.
- *
- * Local references (`./.github/actions/x`, `./.github/workflows/y.yml`) are
- * excluded deliberately: they are this repo's own code, already reviewed at
- * the commit that introduced them, and have no upstream SHA to pin.
- */
-const externalUses = () =>
-  workflowFiles().flatMap((file) =>
-    readFileSync(join(WORKFLOWS, file), 'utf8')
-      .split('\n')
-      .map((text, i) => ({ where: `${file}:${i + 1}`, text: text.trim() }))
-      .filter(({ text }) => /^(-\s*)?uses:\s*[^.\s]/.test(text)),
-  );
-
-const dependabot = () =>
-  existsSync(DEPENDABOT) ? readFileSync(DEPENDABOT, 'utf8') : '';
 
 /**
  * The config with its YAML comments removed. ASSERT ON THIS, never on the
  * raw text.
  *
  * These checks read source text, and this file DOCUMENTS the very patterns it
- * is checked for — the sub-path note spells out `patterns: ["actions/cache*"]`
- * verbatim. Matched against the raw text, that prose SATISFIES the sub-path
- * guard on its own: the repo could reference `actions/cache` at three
- * sub-paths with no group whatsoever and still go green, and the position of
- * the comment (above the groups) makes the ordering check pass too. Caught by
- * mutation while adding that ordering check.
+ * is checked for. Matched against the raw text, that prose SATISFIES a guard
+ * on its own: shyden.co.uk's note spelled out `patterns: ["actions/cache*"]`
+ * and passed its sub-path guard with no group configured (issue shyden-labs/repo-template#23).
  */
-const configBody = () => withoutYamlComments(dependabot());
+const configBody = () => withoutYamlComments(readFileSync(DEPENDABOT, 'utf8'));
 
-/**
- * The config split into one text block per `package-ecosystem:` entry, so a
- * group's position is judged against the catch-all of ITS OWN ecosystem
- * rather than whichever one happens to appear first in the file.
- */
-const ecosystemBlocks = () =>
-  configBody()
-    .split(/(?=^\s*-\s*package-ecosystem:)/m)
-    .filter((block) => /package-ecosystem:/.test(block));
-
-/**
- * Every `owner/repo` referenced at MORE THAN ONE sub-path, with the distinct
- * refs seen for it — the ones Dependabot would otherwise bump one sub-path at
- * a time, leaving the siblings behind.
- */
-const subPathRepos = (): [string, Set<string>][] => {
-  const refs = new Map<string, Set<string>>();
-  for (const { text } of externalUses()) {
-    const ref = text.match(/uses:\s*([^@\s]+)@/)?.[1];
-    if (!ref) continue;
-    const [owner, repo] = ref.split('/');
-    const key = `${owner}/${repo}`;
-    if (!refs.has(key)) refs.set(key, new Set());
-    refs.get(key)!.add(ref);
-  }
-  return [...refs.entries()].filter(([, seen]) => seen.size > 1);
-};
-
-describe('the CI supply chain is pinned', () => {
-  it('there is something to check', () => {
-    expect(externalUses().length).toBeGreaterThan(0);
-  });
-
-  it('every third-party action is pinned to a full commit SHA', () => {
-    const unpinned = externalUses()
-      .filter(({ text }) => !/@[0-9a-f]{40}(?=\s|$)/.test(text))
-      .map(({ where, text }) => `${where} ${text}`);
-
-    expect(unpinned, 'a mutable tag can be repointed under us').toEqual([]);
-  });
-
-  it('every pinned action names the version its SHA resolves to', () => {
-    const opaque = externalUses()
-      .filter(({ text }) => !/@[0-9a-f]{40}\s+#\s*v\d/.test(text))
-      .map(({ where, text }) => `${where} ${text}`);
-
-    expect(opaque, 'a bare SHA bump is unreviewable by a human').toEqual([]);
-  });
-});
+/** How many times `pattern` occurs in `text`. */
+const count = (text: string, pattern: RegExp) => text.split(pattern).length - 1;
 
 describe('Dependabot keeps the pins from rotting', () => {
   /**
-   * ShyTalk shipped this bug, so it is guarded here before it can happen.
-   *
-   * Dependabot treats `actions/cache`, `actions/cache/restore` and
-   * `actions/cache/save` as three SEPARATE dependencies. Ungrouped, they
-   * arrive as three PRs, each moving one sub-path's SHA while its siblings
-   * lag — a one-SHA-per-repo violation by construction, and for codeql-action
-   * a runtime version mismatch ("Loaded a configuration file for version
-   * '4.36.3', but running version '4.37.1'"). ShyTalk's SHY-0226.
-   *
-   * Dormant today: this repo uses no sub-path actions. It fails the moment
-   * one is added without a matching Dependabot group. Verified by mutation,
-   * not by watching it pass.
+   * Declaring the group is not enough: it has to be the ONLY group that can
+   * hold the package. Dependabot scores every group that matches, and a group
+   * with no patterns outscores any wildcard, so a catch-all must exclude each
+   * pattern group's patterns (Shyden 2026-10-20; issue shyden-labs/repo-template#39). Order decides
+   * nothing. The model and its planted cases are in dependabot-groups.test.ts.
    */
-  it('an action repo used at more than one sub-path is grouped into one PR', () => {
-    const config = configBody();
-    const ungrouped = subPathRepos()
-      .filter(([key]) => !withoutYamlQuotes(config).includes(`${key}*`))
-      .map(([key, refs]) => `${key} used at ${refs.size} sub-paths, ungrouped`);
-
-    expect(
-      ungrouped,
-      'separate PRs per sub-path break the one-SHA-per-repo invariant',
-    ).toEqual([]);
-  });
-
-  /**
-   * Declaring the group is not enough — it has to WIN.
-   *
-   * Dependabot assigns a dependency to the FIRST group whose patterns match
-   * and then stops looking. `patch-updates` is a catch-all keyed on
-   * update-type, so it swallows a patch bump of `actions/cache/restore`
-   * before an `actions/cache*` group declared BELOW it is ever consulted.
-   * The group is present, the config reads correct, and the sub-paths still
-   * arrive in separate PRs — SHY-0226 all over again. Order is the control,
-   * not presence, so the presence test above cannot stand alone.
-   *
-   * Dormant today (this repo uses no sub-path actions) and verified by
-   * mutation, not by watching it pass.
-   */
-  it('a sub-path group is declared before the catch-all that would swallow it', () => {
-    const misordered = subPathRepos().flatMap(([key]) =>
-      ecosystemBlocks()
-        .filter((block) => withoutYamlQuotes(block).includes(`${key}*`))
-        .filter((block) => {
-          const catchAll = block.indexOf('patch-updates:');
-          return (
-            catchAll !== -1 &&
-            catchAll < withoutYamlQuotes(block).indexOf(`${key}*`)
-          );
-        })
-        .map(() => `${key} grouped after patch-updates`),
-    );
-
-    expect(
-      misordered,
-      'Dependabot assigns to the FIRST matching group and stops',
-    ).toEqual([]);
+  it("each pattern group's packages can land in that group alone, judged over every group read", () => {
+    const ecosystems = parseGroups(withoutYamlQuotes(configBody()));
+    expect({
+      judged: ecosystems.map(({ ecosystem, groups }) => [ecosystem, groups.map(({ name }) => name)]),
+      leaks: ecosystems.flatMap(leaks),
+    }).toEqual({
+      judged: [
+        ['npm', ['vitest', 'patch-updates']],
+        ['github-actions', ['actions-subpaths', 'patch-updates']],
+        ['docker', []],
+      ],
+      leaks: [],
+    });
   });
 
   it('a Dependabot config exists', () => {
@@ -183,24 +64,181 @@ describe('Dependabot keeps the pins from rotting', () => {
   it('watches npm AND the GitHub Actions themselves', () => {
     const config = configBody();
 
-    expect(config, 'npm dependencies unwatched').toMatch(
-      /package-ecosystem:\s*["']?npm["']?/,
-    );
-    expect(config, 'the actions that run CI are unwatched').toMatch(
-      /package-ecosystem:\s*["']?github-actions["']?/,
+    expect(config, 'npm dependencies unwatched').toMatch(/package-ecosystem:\s*["']?npm["']?/);
+    expect(config, 'the actions that run CI are unwatched').toMatch(/package-ecosystem:\s*["']?github-actions["']?/);
+  });
+
+  // One `main` (design, Branching): with no target-branch, every pull request goes to the default branch.
+  it('names no target-branch, so every PR goes to the default branch', () => {
+    const config = configBody();
+
+    expect(count(config, /package-ecosystem:/), 'no ecosystems declared').toBeGreaterThan(0);
+    expect(config).not.toMatch(/target-branch:/);
+  });
+
+  // zizmor's dependabot-cooldown audit; security updates are not delayed by it (Dependabot's options reference).
+  it('has every updater wait 7 days before proposing a new version', () => {
+    const config = configBody();
+
+    expect(count(config, /\n {4}cooldown:\n {6}default-days: 7(?=\n|$)/)).toBe(count(config, /package-ecosystem:/));
+  });
+
+  // `/` alone reads only .github/workflows and a root action.yml, so the SHA pins in .github/actions would rot.
+  it('has the github-actions updater read the workflows and every local action', () => {
+    expect(configBody()).toContain(["  - package-ecosystem: 'github-actions'", "    directories: ['/', '/.github/actions/*']"].join('\n'));
+  });
+});
+
+const workflowFiles = () => readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f));
+/** The exact Node the Dockerfile pins, or what is wrong with it: one line, `FROM node:26.<minor>.<patch>`, at or above 26.3.0. */
+const nodePin = (text: string): { version: string } | { wrong: string } => {
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  // shyden-labs/repo-template#188 (Sonar docker:S6471): the image never runs as root.
+  if (lines.length !== 2) return { wrong: `holds ${lines.length} lines, not two` };
+  const [line, user] = lines as [string, string];
+  if (user !== 'USER node') return { wrong: `${user} is not USER node` };
+  const pin = /^FROM node:26\.(\d+)\.(\d+)$/.exec(line);
+  if (pin === null) return { wrong: `${line} is not FROM node:26.<minor>.<patch>` };
+  if (Number(pin[1]) < 3) return { wrong: `${line} is below 26.3.0` };
+  return { version: `26.${pin[1] as string}.${pin[2] as string}` };
+};
+
+describe('the template runs one Node and one runner, pinned exactly', () => {
+  // No version is written here: a second copy would turn every Dependabot pull request red until edited by hand (reference-supply-chain.md, 2026-10-30).
+  it('reads an exact Node 26 from the one file Dependabot bumps, whatever patch Dependabot moved it to', () => {
+    const pin = nodePin(readFileSync('docker/node/Dockerfile', 'utf8'));
+    // A refused file prints `wrong: <its reason>` here, with no branch left unrun on a valid file.
+    expect(
+      Object.entries(pin)
+        .map(([key, value]) => `${key}: ${value}`)
+        .join('\n'),
+    ).toMatch(/^version: 26\.\d+\.\d+$/);
+  });
+
+  it.each([
+    ['a bare major', 'FROM node:26\nUSER node\n', 'FROM node:26 is not FROM node:26.<minor>.<patch>'],
+    ['a major and minor', 'FROM node:26.12\nUSER node\n', 'FROM node:26.12 is not FROM node:26.<minor>.<patch>'],
+    ['lts', 'FROM node:lts\nUSER node\n', 'FROM node:lts is not FROM node:26.<minor>.<patch>'],
+    ['latest', 'FROM node:latest\nUSER node\n', 'FROM node:latest is not FROM node:26.<minor>.<patch>'],
+    ['a digest', 'FROM node@sha256:abc\nUSER node\n', 'FROM node@sha256:abc is not FROM node:26.<minor>.<patch>'],
+    ['another image', 'FROM nodejs:26.12.1\nUSER node\n', 'FROM nodejs:26.12.1 is not FROM node:26.<minor>.<patch>'],
+    ['a suffixed tag', 'FROM node:26.12.1-alpine\nUSER node\n', 'FROM node:26.12.1-alpine is not FROM node:26.<minor>.<patch>'],
+    ['another major', 'FROM node:27.0.0\nUSER node\n', 'FROM node:27.0.0 is not FROM node:26.<minor>.<patch>'],
+    ['a version below 26.3.0', 'FROM node:26.2.9\nUSER node\n', 'FROM node:26.2.9 is below 26.3.0'],
+    ['two FROM lines', 'FROM node:26.12.1\nFROM node:26.13.0\nUSER node\n', 'holds 3 lines, not two'],
+    ['no USER line', 'FROM node:26.12.1\n', 'holds 1 lines, not two'],
+    ['a root user', 'FROM node:26.12.1\nUSER root\n', 'USER root is not USER node'],
+    ['nothing', '', 'holds 0 lines, not two'],
+  ])('refuses a Dockerfile holding %s', (_, text, wrong) => {
+    expect(nodePin(text)).toEqual({ wrong });
+  });
+
+  it('accepts a pin with no final newline', () => {
+    expect(nodePin('FROM node:26.3.0\nUSER node')).toEqual({ version: '26.3.0' });
+  });
+
+  // GitHub refuses Dependabot's Docker pull requests under .github/ (shyden-labs/repo-template#181, proven by shyden-labs/shyden.co.uk#1117).
+  it('keeps the pin out of .github/, with nothing left naming the old path', () => {
+    const readers = ['README.md', '.github/dependabot.yml', ...workflowFiles().map((file) => join(WORKFLOWS, file))];
+    expect([existsSync('.github/node'), readers.filter((file) => readFileSync(file, 'utf8').includes('.github/node'))]).toEqual([
+      false,
+      [],
+    ]);
+  });
+
+  it('has Dependabot bump the Dockerfile within major 26', () => {
+    expect(configBody()).toContain(
+      [
+        "  - package-ecosystem: 'docker'",
+        "    directory: '/docker/node'",
+        '    schedule:',
+        "      interval: 'weekly'",
+        '    ignore:',
+        "      - dependency-name: 'node'",
+        '        update-types:',
+        "          - 'version-update:semver-major'",
+      ].join('\n'),
     );
   });
 
-  it('opens every PR against develop, never straight at main', () => {
-    const config = configBody();
-    const ecosystems = (config.match(/package-ecosystem:/g) ?? []).length;
-    const onDevelop = config.match(/target-branch:\s*["']?develop["']?/g) ?? [];
+  interface Manifest {
+    engines?: unknown;
+    devDependencies?: Record<string, string>;
+    allowScripts?: Record<string, boolean>;
+  }
+  const manifest = (): Manifest => JSON.parse(readFileSync('package.json', 'utf8')) as Manifest;
+  const lockRoot = (): Manifest | undefined =>
+    (JSON.parse(readFileSync('package-lock.json', 'utf8')) as { packages?: Record<string, Manifest> }).packages?.[''];
 
-    expect(ecosystems, 'no ecosystems declared').toBeGreaterThan(0);
-    expect(
-      onDevelop.length,
-      'an ecosystem defaults to the default branch, bypassing the develop gate',
-    ).toBe(ecosystems);
-    expect(config).not.toMatch(/target-branch:\s*["']?main["']?/);
+  // The lockfile keeps its own copy, and npm ci never checks the two agree.
+  it('engines.node allows exactly 24.16+ within 24, or 26.3 and later, in package.json and its lockfile', () => {
+    expect([manifest().engines, lockRoot()?.engines]).toEqual([{ node: '^24.16.0 || >=26.3.0' }, { node: '^24.16.0 || >=26.3.0' }]);
+  });
+
+  it('@types/node is pinned exactly within major 26', () => {
+    expect(manifest().devDependencies?.['@types/node']).toMatch(/^26\.\d+\.\d+$/);
+  });
+
+  // npm 11 skips every dependency install script that allowScripts does not name, and warns about it. The only
+  // install script fsevents has is the `node-gyp rebuild` npm adds for a package published with a binding.gyp,
+  // but its tarball ships no binding.gyp, only a prebuilt universal fsevents.node that loads without it (shyden-labs/repo-template#70).
+  // esbuild's postinstall only checks, and speeds up, the binary its optional platform package already ships;
+  // the bundler runs without it (measured: `npx esbuild --version` printed 0.28.2 with the script skipped).
+  it('allowScripts denies esbuild and fsevents and approves nothing', () => {
+    expect(manifest().allowScripts).toEqual({ esbuild: false, fsevents: false });
+  });
+
+  // An allow-scripts line in .npmrc approves packages past allowScripts, so the file is pinned whole.
+  it('.npmrc holds engine-strict alone, so nothing approves an install script past allowScripts', () => {
+    expect(readFileSync('.npmrc', 'utf8')).toBe('engine-strict=true\n');
+  });
+
+  // The lockfile says which packages carry install scripts: one missing from allowScripts is the warning on
+  // the next `npm ci`, and an entry naming no such package is stale.
+  it('allowScripts decides every lockfile package with an install script, and only those', () => {
+    const packages = (JSON.parse(readFileSync('package-lock.json', 'utf8')) as { packages: Record<string, { hasInstallScript?: boolean }> })
+      .packages;
+    const withScripts = Object.entries(packages)
+      .filter(([, entry]) => entry.hasInstallScript === true)
+      .map(([path]) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length));
+    expect([withScripts.sort(), Object.keys({ ...manifest().allowScripts }).sort()]).toEqual([
+      ['esbuild', 'fsevents'],
+      ['esbuild', 'fsevents'],
+    ]);
+  });
+});
+
+/**
+ * No workflow runs a tool through npx (shyden-labs/repo-template#248; SonarCloud
+ * githubactions:S8543/S6505): when the installed copy is missing, npx fetches whatever the
+ * registry serves at that moment, unpinned and unlocked. A workflow runs the project's own
+ * binary from node_modules/.bin instead.
+ */
+const npxLines = (text: string): string[] =>
+  withoutYamlQuotes(withoutYamlComments(text))
+    .split('\n')
+    .filter((line) => /(^|[\s;&|(])npx\s/.test(line))
+    .map((line) => line.trim());
+
+describe('no workflow fetches a tool through npx', () => {
+  it('runs no npx in any workflow, judged over every workflow read', () => {
+    const files = workflowFiles();
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.flatMap((file) => npxLines(readFileSync(join(WORKFLOWS, file), 'utf8')).map((line) => `${file}: ${line}`))).toEqual([]);
+  });
+
+  it('names an npx run', () => {
+    expect(npxLines('      - name: Browser\n        run: npx playwright install chromium\n')).toEqual([
+      'run: npx playwright install chromium',
+    ]);
+  });
+
+  it('names an npx after another command on the line', () => {
+    expect(npxLines('        run: cd web && npx eslint .\n')).toEqual(['run: cd web && npx eslint .']);
+  });
+
+  it('reads no npx from a comment', () => {
+    expect(npxLines('      # npx playwright install was here\n        run: node_modules/.bin/playwright install\n')).toEqual([]);
   });
 });

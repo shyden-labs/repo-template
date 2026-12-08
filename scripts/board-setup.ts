@@ -10,8 +10,9 @@
  * each field only if it is missing, and reads both back.
  */
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { assertTitle } from './board-progress.ts';
+import { runIfEntry } from './cli.ts';
+import { toolPath } from './tools.ts';
 
 interface Field {
   name: string;
@@ -24,9 +25,7 @@ export function planEstimateField(fields: Field[]): 'create' | 'exists' {
   const found = fields.find((f) => f.name === 'Estimate');
   if (found === undefined) return 'create';
   if (found.dataType !== 'NUMBER') {
-    throw new Error(
-      `the board has an "Estimate" field of type ${found.dataType}; it must be NUMBER: rename or delete it first`,
-    );
+    throw new Error(`the board has an "Estimate" field of type ${found.dataType}; it must be NUMBER: rename or delete it first`);
   }
   return 'exists';
 }
@@ -40,8 +39,7 @@ export const PRIORITY_OPTIONS = [
   {
     name: 'P0',
     color: 'RED',
-    description:
-      'Now: a live defect, a vulnerability, broken CI or deploy, or a release blocker.',
+    description: 'Now: a live defect, a vulnerability, broken CI or deploy, or a release blocker.',
   },
   {
     name: 'P1',
@@ -65,9 +63,7 @@ export function planPriorityField(fields: Field[]): 'create' | 'exists' {
   const found = fields.find((f) => f.name === 'Priority');
   if (found === undefined) return 'create';
   if (found.dataType !== 'SINGLE_SELECT') {
-    throw new Error(
-      `the board has a "Priority" field of type ${found.dataType}; it must be SINGLE_SELECT: rename or delete it first`,
-    );
+    throw new Error(`the board has a "Priority" field of type ${found.dataType}; it must be SINGLE_SELECT: rename or delete it first`);
   }
   const have = (found.options ?? []).map((o) => o.name);
   const want = PRIORITY_OPTIONS.map((o) => o.name);
@@ -82,7 +78,7 @@ export function planPriorityField(fields: Field[]): 'create' | 'exists' {
 function gql(query: string, vars: Record<string, string>): unknown {
   const args = ['api', 'graphql', '-f', `query=${query}`];
   for (const [k, v] of Object.entries(vars)) args.push('-f', `${k}=${v}`);
-  return JSON.parse(execFileSync('gh', args, { encoding: 'utf8' }));
+  return JSON.parse(execFileSync(toolPath('gh'), args, { encoding: 'utf8' }));
 }
 
 interface Board {
@@ -95,12 +91,12 @@ const READ = `query($id: ID!) { node(id: $id) { ... on ProjectV2 { title
 
 const CREATE_PRIORITY = `mutation($id: ID!) { createProjectV2Field(input: {
   projectId: $id, dataType: SINGLE_SELECT, name: "Priority",
-  singleSelectOptions: [${PRIORITY_OPTIONS.map(
-    (o) => `{ name: "${o.name}", color: ${o.color}, description: "${o.description}" }`,
-  ).join(', ')}] }) { clientMutationId } }`;
+  singleSelectOptions: [${PRIORITY_OPTIONS.map((o) => `{ name: "${o.name}", color: ${o.color}, description: "${o.description}" }`).join(
+    ', ',
+  )}] }) { clientMutationId } }`;
 
-function main(): void {
-  const [id, title] = process.argv.slice(2);
+export function main(args: string[]): number {
+  const [id, title] = args;
   if (id === undefined || title === undefined) {
     throw new Error('usage: node scripts/board-setup.ts <board-node-id> "<board title>"');
   }
@@ -108,10 +104,9 @@ function main(): void {
   const before = read().data.node;
   assertTitle(before.title, title);
   if (planEstimateField(before.fields.nodes) === 'create') {
-    gql(
-      `mutation($id: ID!) { createProjectV2Field(input: { projectId: $id, dataType: NUMBER, name: "Estimate" }) { clientMutationId } }`,
-      { id },
-    );
+    gql(`mutation($id: ID!) { createProjectV2Field(input: { projectId: $id, dataType: NUMBER, name: "Estimate" }) { clientMutationId } }`, {
+      id,
+    });
   }
   if (planPriorityField(before.fields.nodes) === 'create') {
     gql(CREATE_PRIORITY, { id });
@@ -123,14 +118,8 @@ function main(): void {
   if (planPriorityField(after.fields.nodes) !== 'exists') {
     throw new Error('the Priority field was not there on reading back');
   }
-  process.stdout.write(
-    `"${after.title}" has a Number field "Estimate" and a single-select field "Priority" (P0-P5).\n`,
-  );
+  process.stdout.write(`"${after.title}" has a Number field "Estimate" and a single-select field "Priority" (P0-P5).\n`);
+  return 0;
 }
 
-if (
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
-  main();
-}
+await runIfEntry(import.meta.url, main);

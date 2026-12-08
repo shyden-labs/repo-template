@@ -1,59 +1,48 @@
 # Shyden Labs repo template
 
-Start every new Shyden Labs repository from this one. It carries the supply-chain
-configuration that is **mandatory in every repo**, and the test that stops it
-rotting.
+**Progress page:** none for repo-template itself. A new project replaces
+this line with a link to its own progress page (a Claude artifact, also
+listed in `~/.claude/progress-pages.json`) when it is created
+(shyden-labs/repo-template#198).
 
-## What is here, and why each piece exists
+A starter kit: a new Shyden Labs repository starts with CI and repository
+settings already in place, and nothing it doesn't need on day one (shyden-labs/repo-template#149).
 
-| File | Why |
+**How a ticket reaches production:** [docs/release-process.md](docs/release-process.md), the one release process every project follows (shyden-labs/repo-template#231).
+
+## What is here
+
+| File | What it does |
 | --- | --- |
-| `.github/dependabot.yml` | Version updates are **not** inheritable org-wide — only *security* updates are. Every repo needs its own file, covering every ecosystem present **and** `github-actions`. |
-| `.github/workflows/ci.yml` | Demonstrates the SHA-pinning convention with real, current pins. |
-| `tests/unit/supply-chain.test.ts` | Asserts the rules below, so a new unpinned action or an undeclared ecosystem fails CI instead of being noticed years later. |
-| `tests/unit/source-text.ts` | Comment stripping. A guard that reads a file as text must never be satisfiable by that file's own documentation. |
-| `.npmrc` | `engine-strict=true` turns the `engines` floor from a warning into a hard install failure. |
-| `package-lock.json` | `npm ci` refuses to run without it, so CI installs exactly what was tested. |
-| `LICENSE` | Apache-2.0, the default for new Shyden Labs code. |
-| `.github/ISSUE_TEMPLATE/story.yml` | A story is fully defined at filing: story line, context, complete acceptance criteria, and an Estimate on the board. |
-| `scripts/board-setup.ts`, `scripts/board-progress.ts`, `docs/project-board.md` | Every board has a Number field `Estimate`. Every close-out reports progress by tickets and by effort, measured from the board. |
-| `scripts/branch-rules-setup.ts` | `develop` and `main` each carry a ruleset naming the branch, with strict required checks, so two pull requests that pass alone can never land untested together (issue #8). |
-| `docs/api-docs.md` | Every API a repository builds has a fully capable Swagger interface; a private API's docs are private (operator ruling 2026-10-15). The standard, its four decisions, and what a project does. |
+| `.github/workflows/checks.yml`, `.github/workflows/self-test.yml`, `.github/workflows/pull-request.yml`, `tests/fixtures/ci/` | The pull-request checks (install, build, format, lint, typecheck, unit tests with coverage, Codecov, dependency review, pull request title, SonarCloud), and a self-test that runs them on stand-in projects and fails unless each ends as expected (shyden-labs/repo-template#292). |
+| `.github/workflows/workflow-lint.yml`, `scripts/workflow-lint/`, `.github/workflows/actions.lock` | Every workflow and action is checked on every pull request by GitHub's own workflow checker, shellcheck, zizmor and the lockfile check; `actions.lock` (`gh actions-lock`) holds the commit of every action a workflow names by its exact tag (shyden-labs/repo-template#292). |
+| `.github/workflows/build-release.yml` | The release build: installs, builds, attests (GitHub artifact attestations) and uploads one release file, built once per tag; each web project's entry workflow publishes it (shyden-labs/repo-template#292). |
+| `.github/workflows/token-expiry.yml`, `.github/workflows/daily.yml`, `.github/actions/heartbeat/` | Once a day, fails naming every token whose `<TOKEN>_EXPIRES` variable is within 30 days, and pings its Healthchecks.io check with the outcome, which emails Shyden when a run fails or none arrives (shyden-labs/repo-template#292). |
+| `.github/dependabot.yml`, `.github/workflows/dependabot-automerge.yml` | Version updates for npm, GitHub Actions (workflows and local actions) and the Node pin, each to the default branch after a 7-day cooldown; patch and minor updates merge themselves once every check passes. |
+| `docker/node/Dockerfile` | CI's one exact Node version (`FROM node:<major>.<minor>.<patch>`), bumped by Dependabot as a pull request of its own (shyden-labs/repo-template#143). |
+| `scripts/npm-ci.ts` | Every workflow installs through it: `npm ci` that fails on any warning npm prints, naming each line (shyden-labs/repo-template#140), and streams its output as it arrives, one `npm http` line per finished download, so a stalled install names its last download (shyden-labs/repo-template#276). |
+| `scripts/repo-setup.ts` | Sets the `main` and `hotfix/*` rulesets (squash only, strict checks each pinned to the app that posts it, CodeQL, signed commits, no force push, no bypass) and deletes every other repository ruleset, squash merging titled by the pull request, auto-merge, merged-branch deletion and immutable releases, and reads each back. |
+| `scripts/board-*.ts`, `scripts/file-story.ts`, `.github/ISSUE_TEMPLATE/story.yml`, `docs/project-board.md` | The project board: filing stories, Estimate and Priority fields, the next ticket, progress, and orphaned In Progress tickets. |
+| `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`, `docs/static-checks.md` | Strict typecheck, lint and format, in CI ([docs/static-checks.md](docs/static-checks.md)). |
+| `.husky/pre-commit`, `lint-staged` in `package.json` | Before each commit, Prettier formats and ESLint checks the staged files only, waiting its turn in the machine-wide queue ([docs/static-checks.md](docs/static-checks.md)). |
+| `LICENSE`, `NOTICE` | Apache-2.0, the ASF's text verbatim in `LICENSE`; the copyright line in `NOTICE`, as the ASF advises (shyden-labs/repo-template#147). |
 
-## The four rules
+## The rules
 
-1. **Every repo gets Dependabot**, covering every ecosystem present and `github-actions`.
-2. **Pin actions to SHAs, never tags.** A tag is mutable and can be repointed by anyone who can push to that action's repo. Keep the trailing `# vX.Y.Z` comment: it is what makes a bump reviewable rather than an opaque hex swap.
-3. **Target `develop`, never `main`.** A PR against a protected default branch either cannot merge or bypasses the dev gate.
-4. **Group same-repo sub-path actions, above the catch-all.** Dependabot assigns to the **first** matching group and stops, so a group declared below `patch-updates` never runs.
-
-## The rule behind the rules
-
-**Test the invariant, don't trust the config.** Each rule above is asserted by
-`tests/unit/supply-chain.test.ts` — and every one of those assertions has been
-mutation-verified: break the thing it protects, watch it fail, restore it, watch
-it pass.
-
-That is not ceremony. `shyden.co.uk` shipped a guard asserting `dependabot.yml`
-contained `"actions/cache*"`, and the file's own explanatory **note** spelled
-that pattern out verbatim. The check passed with **no group configured at all**
-(issue #23). Three more of the same shape have been found since. The vacuity is
-invisible until you break something and watch.
-
-So: **strip comments before asserting**, assert **order** where order carries
-meaning, prefer an exact set to a substring test, and never trust a guard you
-have not watched fail. Note that this repo's `dependabot.yml` *configures* the
-sub-path group rather than describing it in a comment — that distinction is the
-whole lesson.
+1. **Actions are locked by GitHub's workflow lockfile**: workflows name each action by its exact version tag and `.github/workflows/actions.lock` holds its commit, checked on every pull request; actions in `.github/actions/`, which a lockfile cannot cover, pin full commit SHAs with a trailing `# vX.Y.Z` comment.
+2. **Dependabot covers every ecosystem and `github-actions`**, opening each pull request against the default branch.
+3. **`main` is the one branch and the default** ([docs/release-process.md](docs/release-process.md)); repo-template itself moves from `develop` to it under shyden-labs/repo-template#292.
+4. **Warnings are build failures**: a vite or node warning fails the unit run.
+5. **A unit test runs in under 1 s and starts no process and opens no connection** (`tests/setup/unit-refusal.ts`).
+6. **Comments and docs cite issues in full**, as `owner/repo#N`, never a bare `#N` (`tests/unit/issue-refs.test.ts`; shyden-labs/repo-template#146). A repository made from this template copies every file, so a template reference such as `shyden-labs/repo-template#115` keeps pointing at the template's issue, and the new repository cites its own issues the same way. Test titles and messages are strings and are left as they are.
+7. **CI caches every download, and still takes a newer version** (shyden-labs/repo-template#224): each file a job downloads from outside GitHub's own caches (a runtime, a browser, a scanner, OS packages, tool binaries) goes through `actions/cache`, and package managers use their own cache (`setup-node` `cache: 'npm'`). The cache never blocks a newer version: its key names the exact version a pin or Dependabot moves (Node, keyed on `docker/node/Dockerfile`), or it is restored by prefix while the tool still asks its source for the latest. Each download step has its own `timeout-minutes`, so a stall fails on the step that names what it was fetching. **A job holding a secret or a write permission restores nothing from the cache**: a key is a name, not a lock, so a job that installs dependencies could plant a binary under any key, to run beside the token (here the Sonar scan downloads fresh). A job's `container:` image is pulled before any step, so it stays pinned by digest and Dependabot-bumped instead.
 
 ## Using it
 
-1. **Use this template** on GitHub, or `gh repo create <name> --public --template shyden-labs/repo-template`. New repos are public and open source: `LICENSE` is Apache-2.0, and a repo carrying game, art or learning content adds its own content licence on top.
-2. Create `develop` and make it the default branch before Dependabot first runs: `.github/dependabot.yml` targets `develop`, and a repository created from a template copies only the default branch.
-3. **Require up-to-date pull requests on `develop` and `main`, each by its own ruleset.** As the operator (rulesets need admin rights): `node scripts/branch-rules-setup.ts <owner/repo> <required check>...`. Each ruleset names its branch, requires pull requests, signed commits and the named checks with *require branches to be up to date* (strict), so what lands is exactly what CI tested. It refuses a ruleset that targets `~DEFAULT_BRANCH`: that target moves when the default branch changes, which is how ShyTalk's `main` lost its rules (2026-10-13).
-4. Add the ecosystems your repo actually uses to `.github/dependabot.yml`.
-5. `npm ci && npm run test:unit` — the supply-chain suite must be green before anything else is written.
-6. Enable Dependabot alerts and security updates on the new repo. Org defaults now cover new repositories, but check rather than assume.
-7. Set up the project board as `docs/project-board.md` describes: record its node id and title, run `node scripts/board-setup.ts`, give every story an Estimate when it is filed, and run `node scripts/board-orphans.ts` in the required PR checks so no ticket stays In Progress without a branch or pull request.
-8. **Fill in `.github/workflows/deploy-dev.yml`.** Every merge into `develop` deploys to dev by this trigger; replace its last step with your own deploy, acting only on the areas in `changed-files.txt`. Until then it fails, naming that step. A repository that hosts nothing deletes the workflow and `tests/unit/deploy-dev.test.ts`, and says why in its README.
-9. **Every API gets a Swagger interface.** If the repository serves any API (an HTTP route, a function, a webhook), follow `docs/api-docs.md` before its first route ships: a hand-written OpenAPI spec with contract tests, self-hosted Swagger UI, and private docs behind the operator's sign-in.
+1. `gh repo create <name> --public --template shyden-labs/repo-template`. A repo carrying game, art or learning content adds its own content licence.
+2. Keep `main` as the one branch and the default.
+3. Set up SonarCloud as `docs/sonarcloud.md` describes (CI fails until `SONAR_TOKEN` is set). Then, as the operator, set up the repository: `node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...`, one `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368, Codecov 254, SonarCloud 12526), for example `--check "checks / verify"=15368 --check "sonarcloud / sonarcloud"=15368`. Then add a policy in Settings, Actions, Policies (New policy, Active, All workflows) with "Require lockfile" ticked, which no API sets. Run it again whenever the project adds a check.
+4. Add the ecosystems your repo uses to `.github/dependabot.yml`, and enable Dependabot alerts and security updates.
+5. `npm ci && npm run test:unit`. `npm ci` also installs the pre-commit hook.
+6. Set up the project board as `docs/project-board.md` describes.
+7. Create the repository's Healthchecks.io check (daily, email alerts), store its ping address as the Actions secret `HEALTHCHECK_DAILY_URL`, and record each token's expiry date as the variable `<TOKEN>_EXPIRES` (`YYYY-MM-DD`); `daily.yml` fails until the secret is set.

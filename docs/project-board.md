@@ -1,15 +1,31 @@
 # The project board
 
 Every Shyden Labs project has one GitHub Project board for its stories. Every
-session close-out states the project's progress **twice**, by tickets and by
-effort, each with a % complete and an ETA. The board carries what both need.
+session close-out states the project's progress **twice**, each with an ETA:
+by tickets, as a % complete, and by effort, as the points remaining on open
+tickets, never a percentage (Shyden, 2026-10-12). The board carries what both
+need.
 
 ## Setting up a new board
 
 1. Create the board under the `shyden-labs` organisation and record its node
    id and title in the repo's `CLAUDE.md`. Every script and every write
    resolves the board from that node id and checks the title first.
-2. Give it the Number field `Estimate` and the single-select field
+
+   **Never under a personal account.** The project's agent acts as its own
+   GitHub App, and no App can reach a board a user owns. GitHub's REST docs
+   say each user-board endpoint "does not work with GitHub App user access
+   tokens, GitHub App installation access tokens, or fine-grained personal
+   access tokens", and the only Projects permission an App can hold is an
+   organisation one. On a user-owned board every board read and write
+   (progress, closing a story, setting an Estimate) needs the operator's own
+   login (found on steadyhand, 2026-10-05).
+2. Give the project's App the organisation permission **Projects: Read and
+   write** (`organization_projects: write` in its manifest) and record the
+   board's node id and number on the App, so the agent's board calls run as
+   the App. Keep the repository in the same organisation, so one
+   installation covers both.
+3. Give it the Number field `Estimate` and the single-select field
    `Priority`:
 
    ```sh
@@ -19,6 +35,31 @@ effort, each with a % complete and an ETA. The board carries what both need.
    The script refuses a board whose title differs, creates each field only if
    it is missing (and refuses a same-named field of another type, or a
    `Priority` with other options), and reads both back.
+
+## Filing a ticket
+
+Every project files a ticket the same way (Shyden, 2026-10-16: "the whole
+procedure"; issue shyden-labs/repo-template#20). The story form (`.github/ISSUE_TEMPLATE/story.yml`)
+asks for the Story, Context, Acceptance criteria, Announce and Definition of
+done, all required. Then:
+
+1. **Search the open board first.** On a duplicate, add what is new to the
+   original instead.
+2. **Add the issue to the board**, checking the board's title before you write.
+3. **Set its Estimate** (1, 2, 3, 5, 8 or 13), scored from the acceptance
+   criteria against similar closed stories. Anything larger is an epic: split it.
+4. **Set its Priority**, P0 to P5 as defined below. A blocker takes at least the
+   level of what waits on it.
+5. **Add a Blocked-by link** for each issue it waits on. A "Depends on" section
+   is context, not the record.
+6. **Set its epic as its parent.**
+7. **Close it by hand.** Commits and pull requests write `Refs #N`, never a
+   closing keyword. Close it once every criterion is verified.
+
+`node scripts/file-story.ts <board-node-id> "<board title>" <story.json>` does
+steps 1 to 6 and prints every field it reads back. A ticket is In Progress only
+while a branch or open pull request names it (see below), and the next ticket
+comes from `scripts/board-next.ts`, never a handover file.
 
 ## Priorities and the next ticket
 
@@ -43,7 +84,7 @@ node scripts/board-next.ts <board-node-id> "<board title>"
 
 It refuses, naming them, while any open issue has no Priority.
 
-**A blocker inherits, it is not P1** (operator 2026-10-13, #6). A ticket that
+**A blocker inherits, it is not P1** (operator 2026-10-13, shyden-labs/repo-template#6). A ticket that
 blocks others is raised to at least the Priority of the highest open issue
 waiting on it, and `board-next` refuses, naming each pair, while an open
 blocker sits below an issue it blocks. A blocker that is not on the board
@@ -69,6 +110,8 @@ naming the epics, rather than calling the board empty.
   one, until its stories exist.
 - Work after the release is labelled `post-launch`, and it is left out of the
   release-ready figures.
+- An issue closed as not planned or as a duplicate is no work done, so it is
+  left out of the figures too: the count, the total, the pace and the points.
 
 ## Reporting progress
 
@@ -80,7 +123,7 @@ This prints the two close-out lines, for example:
 
 ```text
 By tickets: 13% complete (32 of 254 in-scope stories closed; 9 epics and 2 post-launch left out). Measured pace 8.00 a day over the last 4 days (10, 14, 8, 0). ETA at that pace: 2026-11-01, before outside waits.
-By effort: 14% complete (160 of 1114 points closed). Measured pace 40.00 points a day over the last 4 days (64, 53, 43, 0). ETA at that pace: 2026-10-28, before outside waits.
+By effort: 954 points remaining across 222 open tickets (160 points closed). Measured pace 40.00 points a day over the last 4 days (64, 53, 43, 0). ETA at that pace: 2026-10-28, before outside waits.
 ```
 
 - The pace is measured over the last 7 days, or fewer while the board's oldest
@@ -105,10 +148,14 @@ once; when a ticket is picked up, its branch is named `<issue>-<slug>`.
 `scripts/board-orphans.ts <board-node-id> "<board title>" <owner/repo>` fails,
 naming each, while an open issue is In Progress and no open pull request names it
 (`#<n>` in its title or body, a closing reference, or a head branch starting
-`<n>-`) and no remote branch starts `<n>-`. A branch counts only while it has no
-closed pull request, merged or not (operator: *"Branch counts until its PR
-closes"*), so a leftover branch cannot hide an abandoned ticket. It fails closed when it cannot read the
-board, the pull requests or the branches. Run it in the repository's required PR
+`<n>-`) and no remote branch starts `<n>-`. A branch stops counting once a pull
+request of it closes without merging (operator: *"Branch counts until its PR
+closes"*), so a leftover branch cannot hide an abandoned ticket. A branch whose
+pull request merged keeps counting until its ticket closes (global ruling
+2026-10-16), so merged work waiting for its hand close is not an orphan. Every
+closed pull request of the branch is read with its `mergedAt`. It fails closed when
+it cannot read the board, the pull requests or the branches, or when a closed pull
+request comes back without `mergedAt`. Run it in the repository's required PR
 checks, with a token that can read the board (`GITHUB_TOKEN` cannot read an
 organisation's project: use the repository's GitHub App token).
 
