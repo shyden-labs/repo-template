@@ -49,7 +49,7 @@ describe('Dependabot keeps the pins from rotting', () => {
       leaks: ecosystems.flatMap(leaks),
     }).toEqual({
       judged: [
-        ['npm', ['vitest', 'patch-updates']],
+        ['npm', ['vitest', 'playwright', 'patch-updates']],
         ['github-actions', ['actions-subpaths', 'patch-updates']],
         ['docker', []],
       ],

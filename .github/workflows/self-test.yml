@@ -176,6 +176,54 @@ jobs:
             exit 1
           fi
 
+  # The stand-in page matches its committed baseline.
+  visual-pass:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/visual.yml
+    with:
+      working-directory: tests/fixtures/ci/visual-pass
+
+  assert-visual-pass:
+    needs: visual-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: visual.yml on visual-pass ended success
+        env:
+          RESULT: ${{ needs.visual-pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test visual-pass::visual.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # The same baseline, with one colour of the page changed.
+  visual-fail:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/visual.yml
+    with:
+      working-directory: tests/fixtures/ci/visual-fail
+
+  assert-visual-fail:
+    needs: visual-fail
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: visual.yml on visual-fail ended failure
+        env:
+          RESULT: ${{ needs.visual-fail.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test visual-fail::visual.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
   # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
   fail-licence:
     permissions:

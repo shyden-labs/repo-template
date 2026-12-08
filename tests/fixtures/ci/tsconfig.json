@@ -1,0 +1,9 @@
+{
+  "//": "The visual stand-ins drive a browser, so their project adds the DOM types Playwright's own types need; the root project, which runs in Node only, keeps without them (shyden-labs/repo-template#333). npm run typecheck checks both.",
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom"]
+  },
+  "include": ["visual-*/**/*.mjs"],
+  "exclude": ["visual-*/node_modules"]
+}
