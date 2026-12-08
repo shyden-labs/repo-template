@@ -31,7 +31,7 @@ jobs:
       sonar-organization: shyden-labs
       sonar-project-key: shyden-labs_repo-template
       # Every tracked path but the tests is code, so the two sets are disjoint with nothing excluded.
-      sonar-sources: .github,docker,docs,scripts,eslint.config.js,vitest.unit.config.ts
+      sonar-sources: .github,docker,docs,scripts,workers,eslint.config.js,vitest.unit.config.ts
       sonar-tests: tests
     secrets:
       sonar-token: ${{ secrets.SONAR_TOKEN }}
