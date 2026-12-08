@@ -150,6 +150,124 @@ export function desiredSettings(): { repository: Record<string, boolean | string
   };
 }
 
+/** What a repository hosts: a starter (repo-template) deploys nothing; a web app deploys DEV, TEST and PROD. */
+export type Kind = 'starter' | 'web';
+
+type BranchPolicy = { protected_branches: boolean; custom_branch_policies: boolean } | null;
+
+export interface EnvironmentBody {
+  name: string;
+  body: { deployment_branch_policy: BranchPolicy; reviewers?: { type: 'User'; id: number }[] };
+  tagPolicies: string[];
+}
+
+/** An environment as GitHub reads it back, with its deployment branch and tag policies. */
+export interface FoundEnvironment {
+  name: string;
+  deployment_branch_policy: BranchPolicy;
+  protection_rules: { type: string; reviewers?: { type: string; reviewer: { id: number } }[]; [key: string]: unknown }[];
+  branch_policies: { name: string; type: string }[];
+}
+
+const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
+
+/**
+ * The CI design's only environments (Shyden, 2026-12-07: "the only environments are DEV, TEST, PROD"):
+ * `dev` takes any branch, so every pull request can deploy its preview; `test` and `prod` take release
+ * tags `v*` alone; `prod` holds the production credentials, so Shyden reviews every deploy to it.
+ */
+export function desiredEnvironments(kind: Kind, reviewerId: number): EnvironmentBody[] {
+  if (kind === 'starter') return [];
+  return [
+    { name: 'dev', body: { deployment_branch_policy: null }, tagPolicies: [] },
+    { name: 'test', body: { deployment_branch_policy: TAGS_ONLY }, tagPolicies: ['v*'] },
+    {
+      name: 'prod',
+      body: { deployment_branch_policy: TAGS_ONLY, reviewers: [{ type: 'User', id: reviewerId }] },
+      tagPolicies: ['v*'],
+    },
+  ];
+}
+
+const describeReviewers = (ids: number[]): string => (ids.length === 0 ? 'none' : ids.map((id) => `user ${id}`).join(', '));
+
+/** Every way the found environments differ from the design, each naming its environment. */
+export function auditEnvironments(found: FoundEnvironment[], reviewerId: number, kind: Kind): string[] {
+  const desired = desiredEnvironments(kind, reviewerId);
+  const problems: string[] = [];
+  for (const want of desired) {
+    const env = found.find((e) => e.name === want.name);
+    if (env === undefined) {
+      problems.push(`${want.name}: missing`);
+      continue;
+    }
+    const policy = JSON.stringify(env.deployment_branch_policy);
+    const wantPolicy = JSON.stringify(want.body.deployment_branch_policy);
+    if (policy !== wantPolicy) problems.push(`${want.name}: deployment branch policy is ${policy}, wants ${wantPolicy}`);
+    const policies = env.branch_policies.map((p) => `${p.type} ${p.name}`).join(', ');
+    const wantPolicies = want.tagPolicies.map((name) => `tag ${name}`).join(', ');
+    if (want.tagPolicies.length > 0 && policies !== wantPolicies) {
+      problems.push(`${want.name}: policies are ${policies}, wants ${wantPolicies}`);
+    }
+    const reviewers = env.protection_rules
+      .filter((rule) => rule.type === 'required_reviewers')
+      .flatMap((rule) => (rule.reviewers ?? []).map((r) => r.reviewer.id));
+    const wantReviewers = (want.body.reviewers ?? []).map((r) => r.id);
+    if (reviewers.join() !== wantReviewers.join()) {
+      problems.push(`${want.name}: reviewers are ${describeReviewers(reviewers)}, wants ${describeReviewers(wantReviewers)}`);
+    }
+  }
+  // Never deleted here: an environment may hold secrets nobody can read back, so removing one is Shyden's call.
+  for (const env of found) {
+    if (!desired.some((want) => want.name === env.name)) problems.push(`unexpected environment ${env.name}`);
+  }
+  return problems;
+}
+
+/** The security settings as GitHub reads them back. */
+export interface FoundSecurity {
+  securityAndAnalysis: Record<string, { status: string } | undefined>;
+  vulnerabilityAlerts: boolean;
+  automatedSecurityFixes: { enabled: boolean; paused: boolean };
+  codeScanningDefaultSetup: { state: string };
+}
+
+const SECRET_SCANNING = ['secret_scanning', 'secret_scanning_push_protection'] as const;
+
+/**
+ * The CI design's security settings for every repository: secret scanning with push protection, and CodeQL's
+ * default setup. Dependabot alerts and security updates are switches with no body, turned on by their own calls.
+ */
+export function desiredSecurity(): {
+  repository: { security_and_analysis: Record<(typeof SECRET_SCANNING)[number], { status: 'enabled' }> };
+  codeScanningDefaultSetup: { state: 'configured' };
+} {
+  return {
+    repository: {
+      security_and_analysis: {
+        secret_scanning: { status: 'enabled' },
+        secret_scanning_push_protection: { status: 'enabled' },
+      },
+    },
+    codeScanningDefaultSetup: { state: 'configured' },
+  };
+}
+
+/** Every security setting that is not on, each by name. */
+export function auditSecurity(found: FoundSecurity): string[] {
+  const problems: string[] = [];
+  for (const key of SECRET_SCANNING) {
+    const status = found.securityAndAnalysis[key]?.status ?? 'missing';
+    if (status !== 'enabled') problems.push(`${key} is ${status}, wants enabled`);
+  }
+  if (!found.vulnerabilityAlerts) problems.push('Dependabot alerts are off');
+  if (!found.automatedSecurityFixes.enabled) problems.push('Dependabot security updates are off');
+  else if (found.automatedSecurityFixes.paused) problems.push('Dependabot security updates are paused');
+  const state = found.codeScanningDefaultSetup.state;
+  if (state !== 'configured') problems.push(`CodeQL default setup is ${state}, wants configured`);
+  return problems;
+}
+
 function parseArgs(args: string[]): { repo: string; checks: RequiredCheck[] } {
   const [repo, ...rest] = args;
   if (repo === undefined || !/^[^/\s]+\/[^/\s]+$/.test(repo) || rest.length === 0 || rest.length % 2 !== 0) {
