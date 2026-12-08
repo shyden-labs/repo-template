@@ -354,7 +354,7 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
 
 ### Task 8: One `main`, and repo-template's first release
 
-- [ ] **Step 1 (Shyden):** `main`'s live ruleset (read 2026-12-07) requires a pull request, takes merge commits
+- [x] **Step 1 (Shyden):** `main`'s live ruleset (read 2026-12-07) requires a pull request, takes merge commits
       only, has no bypass, and requires `build-and-test`, `coverage`, `sonarcloud / sonarcloud` and `release-cut`,
       all deleted in Task 3. So first replace those required checks with the new jobs (as Task 3 Step 7 did for
       `develop`), then merge a pull request from `develop` into `main` with a merge commit, make
@@ -362,12 +362,15 @@ zizmor's default `dependabot-cooldown` audit requires and which leaves security 
       confirm CodeQL default setup and secret scanning with push protection are on, and run
       `node scripts/repo-setup.ts shyden-labs/repo-template --check ...` with each required job of
       `pull-request.yml` and `self-test.yml` and Codecov's and SonarCloud's ids from Task 1.
-- [ ] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
-      request to `main`.
-- [ ] **Step 3:** A session creates repo-template's first release on `main`'s head, as the App:
-      `gh release create v1.0.0 --target main --generate-notes` (a starter release is not a pre-release and
-      has no asset, so immutable releases need no draft step).
-- [ ] **Step 4: Verify:** `gh release view v1.0.0` shows it; its tag is recorded on shyden-labs/repo-template#292
+      Done 2026-12-08 in one script: PR 308 from `release/2026-12-08-one-main` (cut at 42ca117) merged as
+      26e1adc; rulesets `main` and `hotfix` written and read back, `develop`'s deleted.
+- [x] **Step 2:** Add `shyden-labs/repo-template` to `~/.claude/one-main-repos.json`; retarget any open pull
+      request to `main`. Done 2026-12-08 (PR 125 retargeted, after `release-from-a-cut.py` learned the list).
+- [x] **Step 3:** A session creates repo-template's first release on `main`'s head, as the App:
+      `gh release create v0.1.0 --target main --generate-notes` (a starter release is not a pre-release and
+      has no asset, so immutable releases need no draft step). The major stays 0 until a full, stable release
+      (Shyden 2026-12-08: "don't start the major at 1 until it's a full, stable release, start at 0").
+- [x] **Step 4: Verify:** `gh release view v0.1.0` shows it; its tag is recorded on shyden-labs/repo-template#292
       as the release each project copies from.
 - [ ] **Step 5:** Once that first release exists (the design's point for deleting `develop`), Shyden deletes
       `develop` and its old ruleset.
