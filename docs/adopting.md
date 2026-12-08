@@ -183,7 +183,9 @@ roll back. Do the switch between releases, with nothing waiting to go to product
 7. **Each old deploy or rollback workflow goes only in the pull request that adds its replacement**,
    together with everything step 3 kept for it: the preview and DEV workflows replace the old DEV deploy
    (template v0.2.0); the release, TEST, PROD and rollback workflows replace the old release, PROD deploy
-   and rollback (v0.3.0). Until then the old ones stay.
+   and rollback (v0.3.0). Until then the old ones stay. The template's deploy workflows expect Workers: a
+   project still on Cloudflare Pages first moves each environment to Workers, as
+   [Moving a project from Cloudflare Pages to Workers](pages-to-workers.md) says.
 
 A project whose `main` still moves by merge commit from `develop` keeps that ruleset until step 4: switching
 `main` to squash only earlier would refuse its own step 2.
