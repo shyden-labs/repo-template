@@ -34,6 +34,14 @@ on:
         description: Dependency review's head; empty means the pull request's head.
         type: string
         default: ''
+      pr-title:
+        description: The title the (Refs #N) rule reads; empty means the pull request's own. The self-test sets it.
+        type: string
+        default: ''
+      pr-author:
+        description: The author the rule exempts when it is Dependabot; empty means the pull request's own.
+        type: string
+        default: ''
     secrets:
       codecov-token:
         description: Codecov's upload token, used only on Dependabot's pull requests, which get no OIDC upload.
@@ -130,10 +138,39 @@ jobs:
 
   pr-title:
     permissions:
+      contents: read
       pull-requests: read
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # The ticket's number gives the preview its address, so a ticket pull request ends its title with
+      # (Refs #N) or (Refs owner/repo#N); Dependabot's have no ticket (shyden-labs/repo-template#316). The rule
+      # is scripts/pr-title.ts, which needs Node alone: nothing is installed.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      # The title and author reach the script only through the environment, never spliced into the script.
+      - name: The title ends with its ticket
+        env:
+          TITLE: ${{ inputs.pr-title || github.event.pull_request.title }}
+          AUTHOR: ${{ inputs.pr-author || github.event.pull_request.user.login }}
+        run: node scripts/pr-title.ts
       # Conventional Commits, and the ticket goes at the end as (Refs #N), never straight after the type.
       - uses: amannn/action-semantic-pull-request@v6.1.4
         env:
