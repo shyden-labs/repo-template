@@ -34,6 +34,14 @@ on:
         description: Dependency review's head; empty means the pull request's head.
         type: string
         default: ''
+      pr-title:
+        description: The title the (Refs #N) rule reads; empty means the pull request's own. The self-test sets it.
+        type: string
+        default: ''
+      pr-author:
+        description: The author the rule exempts when it is Dependabot; empty means the pull request's own.
+        type: string
+        default: ''
     secrets:
       codecov-token:
         description: Codecov's upload token, used only on Dependabot's pull requests, which get no OIDC upload.

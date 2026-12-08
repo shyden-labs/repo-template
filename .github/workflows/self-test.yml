@@ -380,3 +380,89 @@ jobs:
             echo "::error title=self-test expiry-soon::token-expiry.yml ended $RESULT naming '$EXPIRING', expected failure naming IN_29_DAYS_EXPIRES PAST_EXPIRES"
             exit 1
           fi
+
+  # The (Refs #N) title rule (shyden-labs/repo-template#316): a title ending in a reference passes, one
+  # without fails, and Dependabot's pull requests pass without one.
+  title-pass:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      pr-title: 'feat: x (Refs #1)'
+      pr-author: ShydenMcM
+
+  assert-title-pass:
+    needs: title-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on title-pass ended success
+        env:
+          RESULT: ${{ needs.title-pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test title-pass::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  title-fail:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      pr-title: 'feat: x'
+      pr-author: ShydenMcM
+
+  assert-title-fail:
+    needs: title-fail
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on title-fail ended failure
+        env:
+          RESULT: ${{ needs.title-fail.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test title-fail::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  title-dependabot:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      pr-title: 'chore(deps): bump x'
+      pr-author: dependabot[bot]
+
+  assert-title-dependabot:
+    needs: title-dependabot
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on title-dependabot ended success
+        env:
+          RESULT: ${{ needs.title-dependabot.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test title-dependabot::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
