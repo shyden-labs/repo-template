@@ -188,6 +188,17 @@ roll back. Do the switch between releases, with nothing waiting to go to product
 A project whose `main` still moves by merge commit from `develop` keeps that ruleset until step 4: switching
 `main` to squash only earlier would refuse its own step 2.
 
+## Session tools
+
+Three scripts a project's session runs from the laptop, where `gh` acts as the project's App (the CI
+design: no CI job holds the App's key). Copy them with the rest of `scripts/` (shyden-labs/repo-template#317).
+
+| Script | When | What it does |
+| --- | --- | --- |
+| `node scripts/dependabot-update.ts <owner/repo>` | Whenever a Dependabot pull request is behind `main` | Brings each one up to date with `gh pr update-branch`, which starts its checks again; an update by a CI job's own token would start none. |
+| `node scripts/release-notes.ts <owner/repo> <vX.Y.Z tag>` | Before a candidate goes to PROD, in the project's checkout with its tags fetched | Prints a draft: the Story line of every ticket the commits name since the last release that went live, then the tickets with none. The session rewrites it in the product's public voice and checks it before PROD; the draft is never published as printed. |
+| `node scripts/device-signoff.ts <owner/repo> <vX.Y.Z tag> --devices "<device>, ..."` | Only once Shyden has signed off the full real-device run | Posts a success status named `release / device-sign-off` on the tag's commit, the context the PROD gate reads, and reads it back: it fails unless the newest one is a success an App posted. |
+
 ## The script contract
 
 The template's workflows call these npm scripts, and each project provides every one. A test
