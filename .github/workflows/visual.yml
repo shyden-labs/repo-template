@@ -26,49 +26,19 @@ on:
 permissions: {}
 
 jobs:
-  image:
-    permissions:
-      contents: read
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    outputs:
-      image: ${{ steps.image.outputs.image }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Read the exact Node version
-        id: node
-        env:
-          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
-        run: |
-          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
-          if [ -z "$version" ]; then
-            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v7.2.0
-        timeout-minutes: 5
-        with:
-          node-version: ${{ steps.node.outputs.version }}
-          package-manager-cache: false
-      - name: The Playwright image of the locked version
-        id: image
-        env:
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-        run: echo "image=$(node scripts/playwright-image.ts "$WORKING_DIRECTORY")" >> "$GITHUB_OUTPUT"
-
   visual:
-    needs: image
     permissions:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     # Playwright's Docker docs recommend --init (no zombie processes under PID 1) and --ipc=host (Chromium
     # can run out of memory and crash without it).
+    # One literal image pinned by digest, never chosen by an expression: the lockfile cannot check an image
+    # chosen at runtime (gh-actions-lock's troubleshooting). The first step checks it is the image of the
+    # project's locked @playwright/test; a Dependabot bump of that stays red until the image (tag and digest,
+    # from mcr.microsoft.com) moves with it, here and in that step.
     container:
-      image: ${{ needs.image.outputs.image }}
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
       options: --init --ipc=host
     defaults:
       run:
@@ -94,6 +64,12 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - name: The image is the locked Playwright's
+        working-directory: .
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        run: node scripts/playwright-image.ts "$WORKING_DIRECTORY" "$PLAYWRIGHT_IMAGE"
       - name: Install
         timeout-minutes: 10
         run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"

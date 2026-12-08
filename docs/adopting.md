@@ -37,7 +37,7 @@ From the template release named in the pull request, copy:
 | `.github/workflows/pull-request.yml`, `checks.yml`, `sonarcloud.yml` | The pull-request checks. Edit `pull-request.yml`'s SonarCloud project key and source folders. |
 | `.github/workflows/workflow-lint.yml`, `scripts/workflow-lint/` | The workflow checks (GitHub's checker, shellcheck, zizmor, the lockfile). |
 | `.github/workflows/build-release.yml` | The release build. |
-| `.github/workflows/visual.yml`, `visual-capture.yml`, `scripts/playwright-image.ts` | A web app's visual baseline check and its by-hand baseline capture; call `visual.yml` from the pull-request workflow. |
+| `.github/workflows/visual.yml`, `visual-capture.yml`, `scripts/playwright-image.ts` | A web app's visual baseline check and its by-hand baseline capture; call `visual.yml` from the pull-request workflow. Its image is one literal pinned by digest: set it, in both places, to the image of the project's locked `@playwright/test`, and move it with every bump of that (the check's first step fails until it does). |
 | `.github/workflows/daily.yml`, `token-expiry.yml`, `.github/actions/heartbeat/` | The daily jobs and their heartbeat (step 4). |
 | `.github/workflows/dependabot-automerge.yml`, `.github/dependabot.yml` | Dependabot. List the project's own ecosystems in `dependabot.yml`. |
 | `scripts/npm-ci.ts`, `scripts/cli.ts`, `scripts/tools.ts`, `scripts/pr-title.ts` | Scripts the workflows run. |
