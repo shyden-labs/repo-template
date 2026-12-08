@@ -21,6 +21,7 @@ settings already in place, and nothing it doesn't need on day one (shyden-labs/r
 | `scripts/repo-setup.ts` | Sets the `main` and `hotfix/*` rulesets (squash only, strict checks each pinned to the app that posts it, CodeQL, signed commits, no force push, no bypass) and deletes every other repository ruleset, squash merging titled by the pull request, auto-merge, merged-branch deletion and immutable releases, and reads each back. |
 | `scripts/board-*.ts`, `scripts/file-story.ts`, `.github/ISSUE_TEMPLATE/story.yml`, `docs/project-board.md` | The project board: filing stories, Estimate and Priority fields, the next ticket, progress, and orphaned In Progress tickets. |
 | `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`, `docs/static-checks.md` | Strict typecheck, lint and format, in CI ([docs/static-checks.md](docs/static-checks.md)). |
+| `.husky/pre-commit`, `lint-staged` in `package.json` | Before each commit, Prettier formats and ESLint checks the staged files only, waiting its turn in the machine-wide queue ([docs/static-checks.md](docs/static-checks.md)). |
 | `LICENSE`, `NOTICE` | Apache-2.0, the ASF's text verbatim in `LICENSE`; the copyright line in `NOTICE`, as the ASF advises (shyden-labs/repo-template#147). |
 
 ## The rules
@@ -39,5 +40,5 @@ settings already in place, and nothing it doesn't need on day one (shyden-labs/r
 2. Create `develop` and make it the default branch before Dependabot first runs. CI fails until this is done.
 3. Set up SonarCloud as `docs/sonarcloud.md` describes (CI fails until `SONAR_TOKEN` is set). Then, as the operator, set up the repository: `node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...`, one `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368, Codecov 254, SonarCloud 12526), for example `--check build-and-test=15368 --check "sonarcloud / sonarcloud"=15368`. Then add a policy in Settings, Actions, Policies (New policy, Active, All workflows) with "Require lockfile" ticked, which no API sets. Run it again whenever the project adds a check.
 4. Add the ecosystems your repo uses to `.github/dependabot.yml`, and enable Dependabot alerts and security updates.
-5. `npm ci && npm run test:unit`.
+5. `npm ci && npm run test:unit`. `npm ci` also installs the pre-commit hook.
 6. Set up the project board as `docs/project-board.md` describes.
