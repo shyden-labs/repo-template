@@ -207,11 +207,12 @@ describe('main', () => {
   const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
   /** The web environments as GitHub's list answers them, before their tag policies are read. */
   const WEB_FOUND = [
-    { name: 'dev', deployment_branch_policy: null, protection_rules: [] },
-    { name: 'test', deployment_branch_policy: TAGS_ONLY, protection_rules: [] },
+    { name: 'dev', deployment_branch_policy: null, can_admins_bypass: true, protection_rules: [] },
+    { name: 'test', deployment_branch_policy: TAGS_ONLY, can_admins_bypass: false, protection_rules: [] },
     {
       name: 'prod',
       deployment_branch_policy: TAGS_ONLY,
+      can_admins_bypass: false,
       protection_rules: [
         { id: 1, type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: SHYDEN_ID, login: 'ShydenMcM' } }] },
       ],
@@ -239,6 +240,7 @@ describe('main', () => {
       existingPolicies?: { name: string; type: string }[];
       environments?: unknown[];
       policies?: { name: string; type: string }[];
+      environmentCount?: number;
     } = {},
   ): void {
     const [main, hotfix] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody];
@@ -294,7 +296,7 @@ describe('main', () => {
       }
     }
     const listed = (overrides.environments ?? (kind === 'web' ? WEB_FOUND : [])) as { deployment_branch_policy: unknown }[];
-    gh.mockReturnValueOnce(json({ total_count: listed.length, environments: listed }));
+    gh.mockReturnValueOnce(json({ total_count: overrides.environmentCount ?? listed.length, environments: listed }));
     for (const env of listed) {
       if (env.deployment_branch_policy !== null) {
         const policies = overrides.policies ?? [{ name: 'v*', type: 'tag' }];
@@ -343,7 +345,7 @@ describe('main', () => {
       [['api', 'repos/shyden-labs/demo/vulnerability-alerts'], undefined],
       [['api', 'repos/shyden-labs/demo/automated-security-fixes'], undefined],
       [['api', 'repos/shyden-labs/demo/code-scanning/default-setup'], undefined],
-      [['api', 'repos/shyden-labs/demo/environments'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments?per_page=100'], undefined],
     ]);
     expect(gh.mock.calls.every(([file]) => file === '/fixed/gh')).toBe(true);
     expect(out.join('')).toBe(
@@ -435,20 +437,20 @@ describe('main', () => {
       [['api', 'users/ShydenMcM'], undefined],
       [['api', '-X', 'PUT', 'repos/shyden-labs/demo/environments/dev', '--input', '-'], json(envs[0]?.body)],
       [['api', '-X', 'PUT', 'repos/shyden-labs/demo/environments/test', '--input', '-'], json(envs[1]?.body)],
-      [['api', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies?per_page=100'], undefined],
       [
         ['api', '-X', 'POST', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies', '--input', '-'],
         json({ name: 'v*', type: 'tag' }),
       ],
       [['api', '-X', 'PUT', 'repos/shyden-labs/demo/environments/prod', '--input', '-'], json(envs[2]?.body)],
-      [['api', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies?per_page=100'], undefined],
       [
         ['api', '-X', 'POST', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies', '--input', '-'],
         json({ name: 'v*', type: 'tag' }),
       ],
-      [['api', 'repos/shyden-labs/demo/environments'], undefined],
-      [['api', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies'], undefined],
-      [['api', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments?per_page=100'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies?per_page=100'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies?per_page=100'], undefined],
     ]);
     expect(out.at(-1)).toContain(
       'shyden-labs/demo: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; environments as a web app: dev (any branch), test and prod (v* tags), prod reviewed by ShydenMcM.\n',
@@ -469,6 +471,11 @@ describe('main', () => {
     queue([], { environments: [{ name: 'dev-rehearsal', deployment_branch_policy: null, protection_rules: [] }] });
     expect(() => main(ARGS)).toThrow('read back, the environments fall short:\n  unexpected environment dev-rehearsal');
     expect(calls().some(([args]) => (args as string[]).includes('DELETE'))).toBe(false);
+  });
+
+  it('fails when GitHub counts more environments than one page answered, so none goes unread', () => {
+    queue([], { environmentCount: 101 });
+    expect(() => main(ARGS)).toThrow('read back, GitHub counts 101 environments but answered 0; rerun once fewer than 101 exist');
   });
 
   it('fails naming a prod environment read back without its reviewer', () => {

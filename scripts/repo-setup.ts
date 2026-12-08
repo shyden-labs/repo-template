@@ -160,7 +160,7 @@ type BranchPolicy = { protected_branches: boolean; custom_branch_policies: boole
 
 export interface EnvironmentBody {
   name: string;
-  body: { deployment_branch_policy: BranchPolicy; reviewers?: { type: 'User'; id: number }[] };
+  body: { deployment_branch_policy: BranchPolicy; can_admins_bypass?: false; reviewers?: { type: 'User'; id: number }[] };
   tagPolicies: string[];
 }
 
@@ -168,6 +168,8 @@ export interface EnvironmentBody {
 export interface FoundEnvironment {
   name: string;
   deployment_branch_policy: BranchPolicy;
+  /** GitHub's default, and its reading when the field is left out, is true. */
+  can_admins_bypass?: boolean;
   protection_rules: { type: string; reviewers?: { type: string; reviewer: { id: number } }[]; [key: string]: unknown }[];
   branch_policies: { name: string; type: string }[];
 }
@@ -177,16 +179,18 @@ const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
 /**
  * The CI design's only environments (Shyden, 2026-12-07: "the only environments are DEV, TEST, PROD"):
  * `dev` takes any branch, so every pull request can deploy its preview; `test` and `prod` take release
- * tags `v*` alone; `prod` holds the production credentials, so Shyden reviews every deploy to it.
+ * tags `v*` alone; `prod` holds the production credentials, so Shyden reviews every deploy to it. Admins
+ * cannot bypass `test`'s or `prod`'s rules (GitHub lets them by default), so no deploy skips the tag rule or
+ * the review. Self-review stays allowed: Shyden is the only reviewer, so a deploy he starts must be his to approve.
  */
 export function desiredEnvironments(kind: Kind, reviewerId: number): EnvironmentBody[] {
   if (kind === 'starter') return [];
   return [
     { name: 'dev', body: { deployment_branch_policy: null }, tagPolicies: [] },
-    { name: 'test', body: { deployment_branch_policy: TAGS_ONLY }, tagPolicies: ['v*'] },
+    { name: 'test', body: { deployment_branch_policy: TAGS_ONLY, can_admins_bypass: false }, tagPolicies: ['v*'] },
     {
       name: 'prod',
-      body: { deployment_branch_policy: TAGS_ONLY, reviewers: [{ type: 'User', id: reviewerId }] },
+      body: { deployment_branch_policy: TAGS_ONLY, can_admins_bypass: false, reviewers: [{ type: 'User', id: reviewerId }] },
       tagPolicies: ['v*'],
     },
   ];
@@ -207,6 +211,9 @@ export function auditEnvironments(found: FoundEnvironment[], reviewerId: number,
     const policy = JSON.stringify(env.deployment_branch_policy);
     const wantPolicy = JSON.stringify(want.body.deployment_branch_policy);
     if (policy !== wantPolicy) problems.push(`${want.name}: deployment branch policy is ${policy}, wants ${wantPolicy}`);
+    if (want.body.can_admins_bypass === false && env.can_admins_bypass !== false) {
+      problems.push(`${want.name}: admins can bypass its rules, wants no bypass`);
+    }
     const policies = env.branch_policies.map((p) => `${p.type} ${p.name}`).join(', ');
     const wantPolicies = want.tagPolicies.map((name) => `tag ${name}`).join(', ');
     if (want.tagPolicies.length > 0 && policies !== wantPolicies) {
@@ -331,7 +338,7 @@ function writeEnvironments(repo: string, kind: Kind): number {
     const path = `repos/${repo}/environments/${encodeURIComponent(env.name)}`;
     gh(['api', '-X', 'PUT', path, '--input', '-'], JSON.stringify(env.body));
     if (env.tagPolicies.length === 0) continue;
-    const { branch_policies } = gh(['api', `${path}/deployment-branch-policies`]) as FoundEnvironment;
+    const { branch_policies } = gh(['api', `${path}/deployment-branch-policies?per_page=100`]) as FoundEnvironment;
     for (const name of env.tagPolicies) {
       if (branch_policies.some((p) => p.name === name && p.type === 'tag')) continue;
       gh(['api', '-X', 'POST', `${path}/deployment-branch-policies`, '--input', '-'], JSON.stringify({ name, type: 'tag' }));
@@ -342,14 +349,23 @@ function writeEnvironments(repo: string, kind: Kind): number {
 
 /** Every environment of the repository, each with its deployment branch and tag policies. */
 function readEnvironments(repo: string): FoundEnvironment[] {
-  const { environments } = gh(['api', `repos/${repo}/environments`]) as { environments: Omit<FoundEnvironment, 'branch_policies'>[] };
+  // One page of 100, GitHub's largest: a count above what came back fails rather than audit a partial list.
+  const { total_count, environments } = gh(['api', `repos/${repo}/environments?per_page=100`]) as {
+    total_count: number;
+    environments: Omit<FoundEnvironment, 'branch_policies'>[];
+  };
+  if (total_count > environments.length) {
+    throw new Error(
+      `read back, GitHub counts ${total_count} environments but answered ${environments.length}; rerun once fewer than 101 exist`,
+    );
+  }
   return environments.map((env) => ({
     ...env,
     branch_policies:
       env.deployment_branch_policy === null
         ? []
         : (
-            gh(['api', `repos/${repo}/environments/${encodeURIComponent(env.name)}/deployment-branch-policies`]) as {
+            gh(['api', `repos/${repo}/environments/${encodeURIComponent(env.name)}/deployment-branch-policies?per_page=100`]) as {
               branch_policies: { name: string; type: string }[];
             }
           ).branch_policies.map(({ name, type }) => ({ name, type })),

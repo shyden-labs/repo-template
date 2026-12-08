@@ -23,6 +23,8 @@ function found(name: string, overrides: Partial<FoundEnvironment> = {}): FoundEn
   return {
     name,
     deployment_branch_policy: name === 'dev' ? null : tagOnly,
+    // GitHub's default is true; test and prod are set to false, so no admin skips their rules.
+    can_admins_bypass: name === 'dev',
     protection_rules: name === 'prod' ? [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: SHYDEN } }] }] : [],
     branch_policies: name === 'dev' ? [] : [{ name: 'v*', type: 'tag' }],
     ...overrides,
@@ -36,13 +38,14 @@ describe('desiredEnvironments', () => {
       { name: 'dev', body: { deployment_branch_policy: null }, tagPolicies: [] },
       {
         name: 'test',
-        body: { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } },
+        body: { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }, can_admins_bypass: false },
         tagPolicies: ['v*'],
       },
       {
         name: 'prod',
         body: {
           deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+          can_admins_bypass: false,
           reviewers: [{ type: 'User', id: SHYDEN }],
         },
         tagPolicies: ['v*'],
@@ -119,6 +122,20 @@ describe('auditEnvironments', () => {
       protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: SHYDEN } }] }],
     });
     expect(auditEnvironments([found('dev'), test, found('prod')], SHYDEN, 'web')).toEqual(['test: reviewers are user 4242, wants none']);
+  });
+
+  it('names a prod environment whose rules an admin can bypass', () => {
+    const prod = found('prod', { can_admins_bypass: true });
+    expect(auditEnvironments([found('dev'), found('test'), prod], SHYDEN, 'web')).toEqual([
+      'prod: admins can bypass its rules, wants no bypass',
+    ]);
+  });
+
+  it('reads a bypass setting GitHub leaves out as its default, which lets admins bypass', () => {
+    const { can_admins_bypass: _dropped, ...test } = found('test');
+    expect(auditEnvironments([found('dev'), test, found('prod')], SHYDEN, 'web')).toEqual([
+      'test: admins can bypass its rules, wants no bypass',
+    ]);
   });
 
   it('reads a reviewers rule that lists nobody as no reviewer', () => {
