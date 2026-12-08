@@ -1,0 +1,23 @@
+// The front door's Wrangler config (shyden-labs/repo-template#312). A project copies it and replaces every
+// example value: example.com with its domain, example with its product name, and example-nonprod with its
+// non-prod account's workers.dev subdomain. It is deployed to the PRODUCTION account, through the `prod`
+// environment alone (deploy-front-door.yml), since it answers on the product's own domain.
+{
+  "name": "example-front-door",
+  "main": "front-door.ts",
+  "compatibility_date": "2026-12-01",
+  // The door is reached only on the product's own addresses, never on workers.dev or a preview address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "dev.example.com", "custom_domain": true },
+    { "pattern": "test.example.com", "custom_domain": true },
+    // Every pull request's preview, <n>-dev.example.com, over a proxied wildcard DNS record.
+    { "pattern": "*-dev.example.com/*", "zone_name": "example.com" },
+  ],
+  "vars": {
+    "PRODUCT": "example",
+    "DOMAIN": "example.com",
+    "NONPROD_SUBDOMAIN": "example-nonprod",
+  },
+}
