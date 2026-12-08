@@ -185,12 +185,14 @@ How the non-prod addresses work (front doors, free; measured 2026-12-07):
   valid Access token for that application (Cloudflare's documented check at the origin, "validate the JWT"),
   so its `workers.dev` address, which the door forwards to and which Indonesia blocks for people anyway,
   answers nothing on its own. TEST is public, so its Worker needs no such check.
-- The door works out each target from the address alone (`<ticket>-dev.<domain>` goes to the non-prod Worker
-  `<product>-dev-<ticket>`), so opening or closing a preview changes nothing in the production account; a
+- The door works out each target from the address alone (`<ticket>-dev.<domain>` goes to the DEV Worker's
+  Workers Preview `t<ticket>`, at `t<ticket>-<product>-dev.<subdomain>.workers.dev`), so opening or closing a preview changes nothing in the production account; a
   preview that does not exist answers 404. The door itself is deployed only through the `prod` environment,
   with Shyden's approval, like any production change.
 - The PROD Worker sets `"workers_dev": false`; non-prod Workers keep `workers.dev` on as the door's target;
-  every Worker sets `"preview_urls": false`.
+  every Worker sets `"preview_urls": false`, except the DEV Worker, which sets it true because each pull
+  request's preview is a Cloudflare Workers Preview on `workers.dev` (the vendor's recommended path,
+  adopted 2026-12-08; `docs/superpowers/specs/2026-12-08-v0.2.0-pull-request-side-design.md`).
 - Open previews are capped per product by the free plan (10 D1 databases and 100 Workers per non-prod
   account, beside DEV main and TEST): about 6 to 8 at once. GitHub Actions has no counting lock, so a
   preview deploy over the cap fails at once naming the pull requests holding the slots (fail fast naming
