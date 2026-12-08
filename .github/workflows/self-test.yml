@@ -224,16 +224,6 @@ jobs:
             exit 1
           fi
 
-  # TEMPORARY (shyden-labs/repo-template#333): makes the stand-in's first baseline on CI's runner, since
-  # visual-capture.yml can only be started by hand once it is on main. Removed before this pull request merges.
-  visual-first-baseline:
-    permissions:
-      contents: read
-    uses: $/.github/workflows/visual.yml
-    with:
-      working-directory: tests/fixtures/ci/visual-pass
-      update: true
-
   # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
   fail-licence:
     permissions:
