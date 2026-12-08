@@ -309,7 +309,9 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
 
 Every project today is Node and TypeScript (the web apps, the library, the extension, and the planned
 React Native app), so the shared checks call one contract of npm scripts: `build`, `format:check`, `lint`,
-`typecheck` and `test:coverage`, each failing on any finding. A project in another language, or a kind not
+`typecheck` and `test:coverage`, each failing on any finding. The full list, the deploy side's scripts
+included, is the contract table in `docs/adopting.md` (shyden-labs/repo-template#314), which a test keeps in
+step with the workflows. A project in another language, or a kind not
 listed above, does not bend its build into npm scripts: its checks job is written into repo-template first,
 with a passing and a failing fixture in the self-test, before that project's turn, as the mobile kind will
 be. A package registry is published to with its trusted publishing where it offers one (npm does; another
