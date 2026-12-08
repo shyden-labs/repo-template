@@ -5,10 +5,13 @@
  * each pinned to the app that posts it, CodeQL through the code-scanning rule, signed commits, no force
  * push, no bypass; `main` also forbids deletion), then squash merges titled by the pull request,
  * auto-merge, merged-branch deletion and immutable releases. Every other repository ruleset is deleted, after
- * the new ones are written, since rulesets that match a branch all apply at once. Every write is read back, and the run fails
- * naming what still falls short. Run by the operator (rulesets need admin rights):
+ * the new ones are written, since rulesets that match a branch all apply at once. Then secret scanning with
+ * push protection, Dependabot alerts and security updates, and CodeQL's default setup; and, for a web app,
+ * the `dev`, `test` and `prod` environments (shyden-labs/repo-template#315). Every write is read back, and the
+ * run fails naming what still falls short, an environment outside the kind's list included (never deleted
+ * here: it may hold secrets). Run by the operator (rulesets and environments need admin rights):
  *
- *   node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...
+ *   node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...
  *
  * GitHub documents no API for the "Require lockfile" Actions policy (checked 2026-12-07), so the closing
  * line names that Settings step.
@@ -42,7 +45,7 @@ interface ChecksParameters {
   required_status_checks: { context: string; integration_id?: number }[];
 }
 
-const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...';
+const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...';
 
 const RULESET_BRANCHES = [
   { name: 'main', ref: 'refs/heads/main', deletion: true },
@@ -268,18 +271,24 @@ export function auditSecurity(found: FoundSecurity): string[] {
   return problems;
 }
 
-function parseArgs(args: string[]): { repo: string; checks: RequiredCheck[] } {
+function parseArgs(args: string[]): { repo: string; kind: Kind; checks: RequiredCheck[] } {
   const [repo, ...rest] = args;
-  if (repo === undefined || !/^[^/\s]+\/[^/\s]+$/.test(repo) || rest.length === 0 || rest.length % 2 !== 0) {
-    throw new Error(USAGE);
-  }
+  if (repo === undefined || !/^[^/\s]+\/[^/\s]+$/.test(repo) || rest.length % 2 !== 0) throw new Error(USAGE);
   const checks: RequiredCheck[] = [];
+  const kinds: string[] = [];
   for (let i = 0; i < rest.length; i += 2) {
-    const match = /^(.+)=(\d+)$/.exec(rest[i + 1] as string);
+    const value = rest[i + 1] as string;
+    if (rest[i] === '--kind') {
+      kinds.push(value);
+      continue;
+    }
+    const match = /^(.+)=(\d+)$/.exec(value);
     if (rest[i] !== '--check' || match === null) throw new Error(USAGE);
     checks.push({ context: match[1] as string, integrationId: Number(match[2]) });
   }
-  return { repo, checks };
+  const [kind] = kinds;
+  if (checks.length === 0 || kinds.length !== 1 || (kind !== 'starter' && kind !== 'web')) throw new Error(USAGE);
+  return { repo, kind, checks };
 }
 
 /** gh's JSON answer; a write GitHub answers with no body (204) gives `undefined`. */
@@ -290,8 +299,68 @@ function gh(args: string[], input?: string): unknown {
 
 const fallsShort = (what: string, problems: string[]): Error => new Error(`read back, ${what}:\n  ${problems.join('\n  ')}`);
 
+/** Turns every security setting on, reads each back, and fails naming any still off. */
+function setSecurity(repo: string): void {
+  const { repository, codeScanningDefaultSetup } = desiredSecurity();
+  gh(['api', '-X', 'PATCH', `repos/${repo}`, '--input', '-'], JSON.stringify(repository));
+  gh(['api', '-X', 'PUT', `repos/${repo}/vulnerability-alerts`]);
+  gh(['api', '-X', 'PUT', `repos/${repo}/automated-security-fixes`]);
+  gh(['api', '-X', 'PATCH', `repos/${repo}/code-scanning/default-setup`, '--input', '-'], JSON.stringify(codeScanningDefaultSetup));
+  const { security_and_analysis } = gh(['api', `repos/${repo}`]) as { security_and_analysis?: FoundSecurity['securityAndAnalysis'] };
+  // GitHub answers 204 when Dependabot alerts are on and 404 when they are off; gh exits non-zero on the 404.
+  let vulnerabilityAlerts = true;
+  try {
+    gh(['api', `repos/${repo}/vulnerability-alerts`]);
+  } catch {
+    vulnerabilityAlerts = false;
+  }
+  const problems = auditSecurity({
+    securityAndAnalysis: security_and_analysis ?? {},
+    vulnerabilityAlerts,
+    automatedSecurityFixes: gh(['api', `repos/${repo}/automated-security-fixes`]) as FoundSecurity['automatedSecurityFixes'],
+    codeScanningDefaultSetup: gh(['api', `repos/${repo}/code-scanning/default-setup`]) as FoundSecurity['codeScanningDefaultSetup'],
+  });
+  if (problems.length > 0) throw fallsShort('security falls short', problems);
+}
+
+/** Writes the kind's environments, adding each tag policy only where missing (GitHub refuses a duplicate). */
+function writeEnvironments(repo: string, kind: Kind): number {
+  if (kind === 'starter') return 0;
+  const reviewerId = (gh(['api', `users/${REVIEWER}`]) as { id: number }).id;
+  for (const env of desiredEnvironments(kind, reviewerId)) {
+    const path = `repos/${repo}/environments/${encodeURIComponent(env.name)}`;
+    gh(['api', '-X', 'PUT', path, '--input', '-'], JSON.stringify(env.body));
+    if (env.tagPolicies.length === 0) continue;
+    const { branch_policies } = gh(['api', `${path}/deployment-branch-policies`]) as FoundEnvironment;
+    for (const name of env.tagPolicies) {
+      if (branch_policies.some((p) => p.name === name && p.type === 'tag')) continue;
+      gh(['api', '-X', 'POST', `${path}/deployment-branch-policies`, '--input', '-'], JSON.stringify({ name, type: 'tag' }));
+    }
+  }
+  return reviewerId;
+}
+
+/** Every environment of the repository, each with its deployment branch and tag policies. */
+function readEnvironments(repo: string): FoundEnvironment[] {
+  const { environments } = gh(['api', `repos/${repo}/environments`]) as { environments: Omit<FoundEnvironment, 'branch_policies'>[] };
+  return environments.map((env) => ({
+    ...env,
+    branch_policies:
+      env.deployment_branch_policy === null
+        ? []
+        : (
+            gh(['api', `repos/${repo}/environments/${encodeURIComponent(env.name)}/deployment-branch-policies`]) as {
+              branch_policies: { name: string; type: string }[];
+            }
+          ).branch_policies.map(({ name, type }) => ({ name, type })),
+  }));
+}
+
+/** The one person every `prod` deploy waits for. */
+const REVIEWER = 'ShydenMcM';
+
 export function main(args: string[]): number {
-  const { repo, checks } = parseArgs(args);
+  const { repo, kind, checks } = parseArgs(args);
   const input = { checks };
   // Repository rulesets only: an organization's rulesets cannot be changed here.
   const list = () => gh(['api', `repos/${repo}/rulesets?includes_parents=false`]) as { id: number; name: string }[];
@@ -339,8 +408,17 @@ export function main(args: string[]): number {
   if (!(gh(['api', `repos/${repo}/immutable-releases`]) as { enabled: boolean }).enabled) {
     throw new Error('read back, immutable releases are off');
   }
+  setSecurity(repo);
+  const reviewerId = writeEnvironments(repo, kind);
+  const environmentProblems = auditEnvironments(readEnvironments(repo), reviewerId, kind);
+  if (environmentProblems.length > 0) throw fallsShort('the environments fall short', environmentProblems);
+  const environments =
+    kind === 'starter'
+      ? 'environments as a starter: none'
+      : `environments as a web app: dev (any branch), test and prod (v* tags), prod reviewed by ${REVIEWER}`;
   process.stdout.write(
     `${repo}: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n` +
+      `${repo}: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; ${environments}.\n` +
       'Last step, by hand (no API sets it): Settings > Actions > Policies > New policy (Active, All workflows), tick "Require lockfile".\n',
   );
   return 0;

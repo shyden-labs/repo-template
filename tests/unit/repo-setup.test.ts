@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { auditRulesets, desiredRulesets, desiredSettings, main, type RequiredCheck, type RulesetBody } from '../../scripts/repo-setup.ts';
+import {
+  auditRulesets,
+  desiredEnvironments,
+  desiredRulesets,
+  desiredSecurity,
+  desiredSettings,
+  main,
+  type RequiredCheck,
+  type RulesetBody,
+} from '../../scripts/repo-setup.ts';
 
 // `gh` is stood in: a unit test starts no process. Each test queues gh's replies in call order.
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
@@ -13,7 +22,7 @@ const CHECKS: RequiredCheck[] = [
   { context: 'codecov/patch', integrationId: 254 },
 ];
 const INPUT = { checks: CHECKS };
-const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...';
+const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...';
 
 const byName = (name: string): RulesetBody => {
   const found = desiredRulesets(INPUT).find((r) => r.name === name);
@@ -191,7 +200,23 @@ describe('main', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const ARGS = ['shyden-labs/demo', '--check', 'build=15368', '--check', 'codecov/patch=254'];
+  const ARGS = ['shyden-labs/demo', '--kind', 'starter', '--check', 'build=15368', '--check', 'codecov/patch=254'];
+  const WEB_ARGS = ['shyden-labs/demo', '--kind', 'web', '--check', 'build=15368', '--check', 'codecov/patch=254'];
+  const SHYDEN_ID = 4242;
+  const SECURE = desiredSecurity().repository.security_and_analysis;
+  const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
+  /** The web environments as GitHub's list answers them, before their tag policies are read. */
+  const WEB_FOUND = [
+    { name: 'dev', deployment_branch_policy: null, protection_rules: [] },
+    { name: 'test', deployment_branch_policy: TAGS_ONLY, protection_rules: [] },
+    {
+      name: 'prod',
+      deployment_branch_policy: TAGS_ONLY,
+      protection_rules: [
+        { id: 1, type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: SHYDEN_ID, login: 'ShydenMcM' } }] },
+      ],
+    },
+  ];
   const json = (value: unknown) => JSON.stringify(value);
   const SETTINGS = desiredSettings().repository;
 
@@ -206,6 +231,14 @@ describe('main', () => {
       after?: { id: number; name: string }[];
       repository?: Record<string, unknown>;
       immutable?: unknown;
+      kind?: 'starter' | 'web';
+      security?: Record<string, unknown> | null;
+      alertsOff?: boolean;
+      fixes?: unknown;
+      codeql?: unknown;
+      existingPolicies?: { name: string; type: string }[];
+      environments?: unknown[];
+      policies?: { name: string; type: string }[];
     } = {},
   ): void {
     const [main, hotfix] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody];
@@ -228,12 +261,55 @@ describe('main', () => {
     gh.mockReturnValueOnce(json({ ...SETTINGS, ...overrides.repository, name: 'demo' }));
     gh.mockReturnValueOnce('');
     gh.mockReturnValueOnce(json(overrides.immutable ?? { enabled: true, enforced_by_owner: false }));
+    // Security: four writes, then four reads.
+    gh.mockReturnValueOnce(json({}));
+    gh.mockReturnValueOnce('');
+    gh.mockReturnValueOnce('');
+    gh.mockReturnValueOnce(json({ run_id: 1, run_url: 'x' }));
+    gh.mockReturnValueOnce(
+      json(
+        overrides.security === null
+          ? { ...SETTINGS, name: 'demo' }
+          : { ...SETTINGS, name: 'demo', security_and_analysis: overrides.security ?? SECURE },
+      ),
+    );
+    if (overrides.alertsOff === true) {
+      gh.mockImplementationOnce(() => {
+        throw new Error('gh: Not Found (HTTP 404)');
+      });
+    } else gh.mockReturnValueOnce('');
+    gh.mockReturnValueOnce(json(overrides.fixes ?? { enabled: true, paused: false }));
+    gh.mockReturnValueOnce(json(overrides.codeql ?? { state: 'configured', languages: ['javascript-typescript'] }));
+    // Environments: a web app's are written (each tag policy only when missing), then all are read back.
+    const kind = overrides.kind ?? 'starter';
+    if (kind === 'web') {
+      gh.mockReturnValueOnce(json({ id: SHYDEN_ID, login: 'ShydenMcM' }));
+      for (const env of desiredEnvironments('web', SHYDEN_ID)) {
+        gh.mockReturnValueOnce(json({ name: env.name }));
+        if (env.tagPolicies.length > 0) {
+          const existing = overrides.existingPolicies ?? [];
+          gh.mockReturnValueOnce(json({ total_count: existing.length, branch_policies: existing }));
+          if (!existing.some((p) => p.name === 'v*' && p.type === 'tag')) gh.mockReturnValueOnce(json({ id: 9, name: 'v*', type: 'tag' }));
+        }
+      }
+    }
+    const listed = (overrides.environments ?? (kind === 'web' ? WEB_FOUND : [])) as { deployment_branch_policy: unknown }[];
+    gh.mockReturnValueOnce(json({ total_count: listed.length, environments: listed }));
+    for (const env of listed) {
+      if (env.deployment_branch_policy !== null) {
+        const policies = overrides.policies ?? [{ name: 'v*', type: 'tag' }];
+        gh.mockReturnValueOnce(json({ total_count: policies.length, branch_policies: policies.map((p, i) => ({ id: i + 1, ...p })) }));
+      }
+    }
   }
   const calls = () => gh.mock.calls.map(([, args, options]) => [args, (options as { input?: string }).input]);
 
   it.each([
     ['no arguments', []],
-    ['no check', ['shyden-labs/demo']],
+    ['no check', ['shyden-labs/demo', '--kind', 'starter']],
+    ['no kind', ['shyden-labs/demo', '--check', 'build=15368']],
+    ['an unknown kind', ['shyden-labs/demo', '--kind', 'library', '--check', 'build=15368']],
+    ['two kinds', ['shyden-labs/demo', '--kind', 'web', '--kind', 'starter', '--check', 'build=15368']],
     ['a repository without its owner', ['demo', '--check', 'build=15368']],
     ['another flag', ['shyden-labs/demo', '--app-id', 'build=15368']],
     ['a check with no value after it', ['shyden-labs/demo', '--check']],
@@ -259,11 +335,21 @@ describe('main', () => {
       [['api', 'repos/shyden-labs/demo'], undefined],
       [['api', '-X', 'PUT', 'repos/shyden-labs/demo/immutable-releases'], undefined],
       [['api', 'repos/shyden-labs/demo/immutable-releases'], undefined],
+      [['api', '-X', 'PATCH', 'repos/shyden-labs/demo', '--input', '-'], json(desiredSecurity().repository)],
+      [['api', '-X', 'PUT', 'repos/shyden-labs/demo/vulnerability-alerts'], undefined],
+      [['api', '-X', 'PUT', 'repos/shyden-labs/demo/automated-security-fixes'], undefined],
+      [['api', '-X', 'PATCH', 'repos/shyden-labs/demo/code-scanning/default-setup', '--input', '-'], json({ state: 'configured' })],
+      [['api', 'repos/shyden-labs/demo'], undefined],
+      [['api', 'repos/shyden-labs/demo/vulnerability-alerts'], undefined],
+      [['api', 'repos/shyden-labs/demo/automated-security-fixes'], undefined],
+      [['api', 'repos/shyden-labs/demo/code-scanning/default-setup'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments'], undefined],
     ]);
     expect(gh.mock.calls.every(([file]) => file === '/fixed/gh')).toBe(true);
     expect(out.join('')).toBe(
       'main: create\nhotfix: create\n' +
         'shyden-labs/demo: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n' +
+        'shyden-labs/demo: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; environments as a starter: none.\n' +
         'Last step, by hand (no API sets it): Settings > Actions > Policies > New policy (Active, All workflows), tick "Require lockfile".\n',
     );
   });
@@ -318,5 +404,76 @@ describe('main', () => {
   it('fails when immutable releases read back off', () => {
     queue([], { immutable: { enabled: false, enforced_by_owner: false } });
     expect(() => main(ARGS)).toThrow('read back, immutable releases are off');
+  });
+
+  it('fails naming each security setting that reads back off', () => {
+    queue([], {
+      security: { secret_scanning: { status: 'enabled' }, secret_scanning_push_protection: { status: 'disabled' } },
+      alertsOff: true,
+      fixes: { enabled: true, paused: true },
+      codeql: { state: 'not-configured' },
+    });
+    expect(() => main(ARGS)).toThrow(
+      'read back, security falls short:\n  secret_scanning_push_protection is disabled, wants enabled\n  Dependabot alerts are off\n' +
+        '  Dependabot security updates are paused\n  CodeQL default setup is not-configured, wants configured',
+    );
+  });
+
+  it('fails naming both secret scanning settings when GitHub hides them from a caller without admin rights', () => {
+    queue([], { security: null });
+    expect(() => main(ARGS)).toThrow(
+      'read back, security falls short:\n  secret_scanning is missing, wants enabled\n  secret_scanning_push_protection is missing, wants enabled',
+    );
+  });
+
+  it("creates a web app's three environments, adds the v* tag policy where missing, and reads them back", () => {
+    queue([], { kind: 'web' });
+    expect(main(WEB_ARGS)).toBe(0);
+    const tail = calls().slice(18);
+    const envs = desiredEnvironments('web', SHYDEN_ID);
+    expect(tail).toEqual([
+      [['api', 'users/ShydenMcM'], undefined],
+      [['api', '-X', 'PUT', 'repos/shyden-labs/demo/environments/dev', '--input', '-'], json(envs[0]?.body)],
+      [['api', '-X', 'PUT', 'repos/shyden-labs/demo/environments/test', '--input', '-'], json(envs[1]?.body)],
+      [['api', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies'], undefined],
+      [
+        ['api', '-X', 'POST', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies', '--input', '-'],
+        json({ name: 'v*', type: 'tag' }),
+      ],
+      [['api', '-X', 'PUT', 'repos/shyden-labs/demo/environments/prod', '--input', '-'], json(envs[2]?.body)],
+      [['api', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies'], undefined],
+      [
+        ['api', '-X', 'POST', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies', '--input', '-'],
+        json({ name: 'v*', type: 'tag' }),
+      ],
+      [['api', 'repos/shyden-labs/demo/environments'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments/test/deployment-branch-policies'], undefined],
+      [['api', 'repos/shyden-labs/demo/environments/prod/deployment-branch-policies'], undefined],
+    ]);
+    expect(out.at(-1)).toContain(
+      'shyden-labs/demo: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; environments as a web app: dev (any branch), test and prod (v* tags), prod reviewed by ShydenMcM.\n',
+    );
+  });
+
+  it('does not add a v* tag policy that is already there', () => {
+    queue([], { kind: 'web', existingPolicies: [{ name: 'v*', type: 'tag' }] });
+    expect(main(WEB_ARGS)).toBe(0);
+    const policyPosts = calls().filter(([args]) => {
+      const list = args as string[];
+      return list.includes('POST') && list.some((arg) => arg.endsWith('/deployment-branch-policies'));
+    });
+    expect(policyPosts).toEqual([]);
+  });
+
+  it('fails naming an environment the starter should not have, and deletes nothing', () => {
+    queue([], { environments: [{ name: 'dev-rehearsal', deployment_branch_policy: null, protection_rules: [] }] });
+    expect(() => main(ARGS)).toThrow('read back, the environments fall short:\n  unexpected environment dev-rehearsal');
+    expect(calls().some(([args]) => (args as string[]).includes('DELETE'))).toBe(false);
+  });
+
+  it('fails naming a prod environment read back without its reviewer', () => {
+    const [dev, test, prod] = WEB_FOUND;
+    queue([], { kind: 'web', environments: [dev, test, { ...prod, protection_rules: [] }] });
+    expect(() => main(WEB_ARGS)).toThrow('read back, the environments fall short:\n  prod: reviewers are none, wants user 4242');
   });
 });

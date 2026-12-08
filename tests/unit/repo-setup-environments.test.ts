@@ -121,6 +121,11 @@ describe('auditEnvironments', () => {
     expect(auditEnvironments([found('dev'), test, found('prod')], SHYDEN, 'web')).toEqual(['test: reviewers are user 4242, wants none']);
   });
 
+  it('reads a reviewers rule that lists nobody as no reviewer', () => {
+    const prod = found('prod', { protection_rules: [{ type: 'required_reviewers' }] });
+    expect(auditEnvironments([found('dev'), found('test'), prod], SHYDEN, 'web')).toEqual(['prod: reviewers are none, wants user 4242']);
+  });
+
   it('reads a protection rule of another type as no reviewer', () => {
     const prod = found('prod', { protection_rules: [{ type: 'wait_timer', wait_timer: 5 }] });
     expect(auditEnvironments([found('dev'), found('test'), prod], SHYDEN, 'web')).toEqual(['prod: reviewers are none, wants user 4242']);
