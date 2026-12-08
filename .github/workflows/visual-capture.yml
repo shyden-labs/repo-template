@@ -1,0 +1,24 @@
+# Rewrites a web app's visual baselines, by hand only (shyden-labs/repo-template#333): Actions, visual-capture,
+# Run workflow, on the ticket branch whose change moves a picture. It runs visual.yml with `update` on, in the
+# same Playwright image the check compares in, and uploads the new baselines as the `visual-baselines`
+# artifact. A session downloads them (`gh run download <run> -n visual-baselines`), looks at each picture, and
+# commits them on that branch; the pull request's visual check then compares against them.
+name: visual-capture
+on:
+  workflow_dispatch:
+    inputs:
+      working-directory:
+        description: The project's folder.
+        type: string
+        default: .
+
+permissions: {}
+
+jobs:
+  capture:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/visual.yml
+    with:
+      working-directory: ${{ inputs.working-directory }}
+      update: true
