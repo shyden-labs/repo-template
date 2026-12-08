@@ -50,3 +50,10 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/workflow-lint.yml
+
+  # Dependabot's patch and minor updates merge themselves once every required check passes.
+  dependabot-automerge:
+    permissions:
+      contents: write # the squash merge, when auto-merge fires
+      pull-requests: write # turning auto-merge on
+    uses: $/.github/workflows/dependabot-automerge.yml

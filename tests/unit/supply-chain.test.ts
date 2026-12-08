@@ -68,16 +68,24 @@ describe('Dependabot keeps the pins from rotting', () => {
     expect(config, 'the actions that run CI are unwatched').toMatch(/package-ecosystem:\s*["']?github-actions["']?/);
   });
 
-  it('opens every PR against develop, never straight at main', () => {
+  // One `main` (design, Branching): with no target-branch, every pull request goes to the default branch.
+  it('names no target-branch, so every PR goes to the default branch', () => {
     const config = configBody();
-    const ecosystems = count(config, /package-ecosystem:/);
 
-    expect(ecosystems, 'no ecosystems declared').toBeGreaterThan(0);
-    expect(
-      count(config, /target-branch:\s*["']?develop["']?/),
-      'an ecosystem defaults to the default branch, bypassing the develop gate',
-    ).toBe(ecosystems);
-    expect(config).not.toMatch(/target-branch:\s*["']?main["']?/);
+    expect(count(config, /package-ecosystem:/), 'no ecosystems declared').toBeGreaterThan(0);
+    expect(config).not.toMatch(/target-branch:/);
+  });
+
+  // zizmor's dependabot-cooldown audit; security updates are not delayed by it (Dependabot's options reference).
+  it('has every updater wait 7 days before proposing a new version', () => {
+    const config = configBody();
+
+    expect(count(config, /\n {4}cooldown:\n {6}default-days: 7(?=\n|$)/)).toBe(count(config, /package-ecosystem:/));
+  });
+
+  // `/` alone reads only .github/workflows and a root action.yml, so the SHA pins in .github/actions would rot.
+  it('has the github-actions updater read the workflows and every local action', () => {
+    expect(configBody()).toContain(["  - package-ecosystem: 'github-actions'", "    directories: ['/', '/.github/actions/*']"].join('\n'));
   });
 });
 
@@ -139,12 +147,11 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
     ]);
   });
 
-  it('has Dependabot bump the Dockerfile within major 26, on develop', () => {
+  it('has Dependabot bump the Dockerfile within major 26', () => {
     expect(configBody()).toContain(
       [
         "  - package-ecosystem: 'docker'",
         "    directory: '/docker/node'",
-        "    target-branch: 'develop'",
         '    schedule:',
         "      interval: 'weekly'",
         '    ignore:',
