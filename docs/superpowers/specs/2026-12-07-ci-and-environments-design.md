@@ -145,8 +145,12 @@ Chosen: pilot then one by one.
    used `amannn/action-semantic-pull-request`. The ticket goes at the end as `(Refs #N)`, never right
    after the type: GitHub closes an issue on "fix: #N" (Shyden's rule; his `no-closing-keywords` hook
    refuses that form).
-6. End-to-end and integration tests: web apps against the ticket's own DEV; the library and the extension
-   in the pull request itself (Playwright loads the built extension in Chromium).
+6. Integration tests (real processes and local servers, nothing outside the runner): the `integration`
+   job, `npm run test:integration`. Visual baselines: a required check in the pinned Playwright image
+   (shyden-labs/repo-template#333). End-to-end tests: web apps against the ticket's own DEV, sharded the way
+   Playwright documents; the library and the extension in the pull request itself (Playwright loads the
+   built extension in Chromium). Where each kind of test runs is Shyden's ruling on
+   shyden-labs/repo-template#327 (2026-12-08), recorded in `docs/adopting.md`.
 7. The workflow checks: GitHub's workflow checker, shellcheck, zizmor and the lockfile check (see Checking
    the CI itself).
 

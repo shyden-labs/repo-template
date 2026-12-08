@@ -128,6 +128,21 @@ node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<ap
   `gh api repos/<owner/repo>/branches/<branch>/protection` answers for a branch, delete that protection by
   hand once the rulesets read back.
 
+## Where each kind of test runs
+
+Shyden's rulings (shyden-labs/repo-template#327, 2026-12-08), each researched against Google's test sizes
+("Software Engineering at Google", chapters 11 and 23), Microsoft's test levels ("Shift testing left with
+unit tests") and Playwright's documentation. A project's old suites move to these places, or go.
+
+| Kind | What it may use | Where it runs |
+| --- | --- | --- |
+| Unit, and in-process suites such as guards and simulations | One process, mocks for every service; file reads allowed; each test under 1 s | The unit suite (`test:coverage`), on every pull request |
+| Integration | Real processes and local servers (scripts, git in a temporary repository, a local Functions server), nothing outside the runner | The `integration` check (`test:integration`), on every pull request |
+| Visual baselines | The built site on localhost, in the pinned Playwright image the baselines were made in | A required check on every pull request; baselines are rewritten only by a by-hand capture workflow in the same image. The template's job is shyden-labs/repo-template#333; until it lands, a project keeps its own |
+| End-to-end | A deployed environment through real browsers, sharded the way Playwright documents (one job per shard, merged blob reports) | Against each pull request's preview (template v0.2.0), and again on TEST at the release gate (v0.3.0) |
+| Release evidence (such as `capture`) | A deployed release candidate | The release gate (v0.3.0) |
+| Smoke | The environment just deployed | After each deploy to DEV, TEST and PROD, never before a merge; a pre-merge "sanity" copy of the smoke tests goes |
+
 ## A live web app's switch order
 
 A web app already deploying from an old CI has pull requests merging into `develop`, required checks the old
@@ -204,4 +219,5 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `lint` | `checks.yml` | Every lint finding in every source file, framework files included; no warning allowed. | `eslint --max-warnings 0 .` |
 | `typecheck` | `checks.yml` | Every type error in every source file the project ships, framework files included. | `tsc --noEmit -p .` |
 | `test:coverage` | `checks.yml` | Every failing unit test, and coverage under the project's one overall threshold; it writes `coverage/lcov.info`. | `vitest run --config vitest.unit.config.ts --coverage.enabled` |
+| `test:integration` | `checks.yml` | Every failing integration test: tests that start real processes or local servers, with nothing outside the runner. | `vitest run --config vitest.integration.config.ts` |
 | `workflow-lint` | `workflow-lint.yml` | Every finding from GitHub's workflow checker, shellcheck and zizmor, and a stale lockfile. | `node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs`, copied as is. |
