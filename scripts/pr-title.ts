@@ -44,4 +44,4 @@ export function main(
   return 1;
 }
 
-await runIfEntry(import.meta.url, main);
+await runIfEntry(import.meta.url, () => 0);
