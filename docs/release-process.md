@@ -1,83 +1,63 @@
-# How a ticket reaches production (issue shyden-labs/repo-template#231)
+# How a ticket reaches production
 
-Every Shyden Labs project releases the same way, as Shyden ruled on
-2026-11-29. There are three environments:
+Every Shyden Labs project releases the same way: GitHub flow with tagged releases, as Shyden approved on
+2026-12-07 (the design: [docs/superpowers/specs/2026-12-07-ci-and-environments-design.md](superpowers/specs/2026-12-07-ci-and-environments-design.md);
+rolled out under shyden-labs/repo-template#292). It replaces the two-branch process of
+shyden-labs/repo-template#231. Each project switches at its turn; until then its old steps stand, and
+repo-template itself keeps `develop` until its own switch (plan Task 8).
 
-- **DEV**: the work in progress on `develop`, possibly several tickets at once.
-- **TEST**: a release believed to be stable, for beta testing before it goes
-  live. It is identical to production but has its own database.
-- **PROD**: what the public uses. `main` always holds exactly this.
+There are three environments:
 
-DEV and TEST deploy with no approval. Only the production deploy waits for
-Shyden, and only once every automated check on the release is green.
+- **DEV**: each pull request gets its own, at `<ticket>-dev.<domain>` with fresh data, and every merge to
+  `main` deploys DEV main at `dev.<domain>`. Both sit behind Cloudflare Access.
+- **TEST**: the release candidate, a public beta with its own data, identical to production otherwise.
+- **PROD**: what the public uses.
 
-`main` is the default branch, because it holds the stable, live code.
-`develop` is where work happens. There are no release branches: a release is
-a version tag.
+## Branches and merges
 
-## Steps
+1. **One branch, `main`, the default.** Each ticket's branch comes off `main`. Tests are written first and
+   seen failing, then the code, so commits on a ticket branch may be red.
+2. **Every check runs on every pull request**, all required: build, format, lint, typecheck and unit tests;
+   Codecov's patch coverage; SonarCloud's gate; dependency review (known vulnerabilities, and GPL, AGPL and
+   SSPL refused); CodeQL; the title's Conventional Commits type, with the ticket at the end as
+   `(Refs #N)`; the workflow checks (GitHub's checker, shellcheck, zizmor and the lockfile check); and, for
+   web apps, the end-to-end and integration suites against the pull request's own DEV.
+3. **A pull request is squash-merged into `main`** once every required check has passed on its head and it
+   is up to date with `main`; the squash commit takes the pull request's title. A session merges a ticket's
+   pull request without asking. Every merge to `main` is green.
+4. **Dependabot's patch and minor updates merge themselves** when every check passes
+   (`.github/workflows/dependabot-automerge.yml`); majors wait for a session to read them.
 
-1. **A ticket gets its own branch off develop.** One branch per ticket. Tests
-   are written first and seen failing, then the code. Every branch takes
-   `main` in, by a merge and never a rebase (shyden-labs/repo-template#236): before each push
-   the pre-push hook merges `origin/main` into a branch that lacks it and stops,
-   so the next push runs every check on the merged code; a conflict stops it
-   naming the files. Then it waits its turn in the machine-wide queue and runs
-   format, lint and typecheck. CI fails any pull request whose branch lacks
-   `origin/main`.
-2. **Its pull request is squash-merged into develop when every check is
-   green.** CI runs the full suite, coverage and SonarCloud on the pull
-   request. A session merges it without asking once every check has passed on
-   the pull request's head commit, as one commit per ticket.
-3. **develop deploys to DEV.** Every push to `develop` deploys DEV, with no
-   approval. When the deploy finishes, the smoke checks DEV is healthy, and a
-   failed smoke fails the deploy (README, "After each deploy"). TEST and
-   production run the same smoke after their deploys once their workflows
-   exist (shyden-labs/repo-template#244).
-4. **Shyden says when to release.** A session cuts a release only when Shyden
-   asks, or asks him once a milestone's tickets are all closed and `develop`
-   is green. A release is a semantic version tag, `vX.Y.Z`, on a `develop`
-   commit: the first number for a breaking change, the second for a new
-   feature, the third for a fix. Versions only go up, including releases that
-   never reach production.
-5. **The tag deploys to TEST.** Pushing the tag deploys that commit to TEST
-   automatically, with no approval. It also publishes a GitHub pre-release for
-   the tag holding two change logs since the previous release: a technical
-   one (each ticket's squashed commit and its ticket) and one in plain
-   English (each ticket's story). A package publishes the tag to npm under
-   the `next` label instead.
-6. **TEST is tested.** The end-to-end suites run against TEST automatically,
-   and the full device run (every phone and browser) posts its result on the
-   tag's commit. Beta testing happens here.
-7. **A bad release is never promoted.** It stays on TEST and never goes live.
-   The fix goes forward on `develop` and ships as a new tag, whose change logs
-   say what changed since the bad one.
-8. **Production waits for every check, then for Shyden.** The production
-   deploy of a tag first refuses, naming each one, while any check on the
-   tag's commit is missing or red: CI, the end-to-end suites on TEST and the
-   device run. Only then does it wait for Shyden's one approval. After the
-   deploy it runs the project's checks against production.
-9. **main moves to the live tag.** Once production is verified, the deploy job
-   fast-forwards `main` to the tag (never a force push), and marks the GitHub
-   release as the latest, with both change logs since the previous release
-   that went live. Nothing else deploys on a push to `main`.
-10. **Security fixes from Dependabot land on main first.** GitHub opens
-    Dependabot's security pull requests only against the default branch.
-    Each one is released from `main` the same way: tag, TEST, every check,
-    Shyden's approval. `main` then reaches `develop` through the next branch
-    that takes it in, whose pull request lands as a merge commit, never a
-    squash, so `main`'s history stays inside `develop` and the next release can
-    still fast-forward `main` (the git-flow standard). That is the only merge
-    commit `develop` takes: CI refuses one that brings nothing from `main`.
-    Routine version updates target `develop`.
-11. **A rollback redeploys the previous good tag.** When fixing forward is too
-    slow, Shyden approves a production deploy of the last good tag, through
-    the same job, with no checks re-run since that tag already passed them.
-    `main` never moves backwards. An open issue tracks the rollback until a
-    fixed tag goes live. An urgent fix otherwise takes the normal path above.
+## Releases
 
-## Where each part lives
+5. **Shyden says when to release.** A session pushes the tag `vX.Y.Z` on `main`'s latest commit, acting as
+   the project's App. The version follows the titles since the last release: a breaking change raises the
+   major number, a feature the minor, a fix the patch.
+6. **The tag builds the release once.** `build-release.yml` installs, builds, attests the build (GitHub
+   artifact attestations) and hands it on; the project's entry workflow verifies the attestation and
+   creates the GitHub pre-release with the build and its SHA-256 attached. Releases are immutable: a
+   published release's files and tag never change. The same run deploys that build to TEST.
+7. **TEST is tested.** TEST's data is bookmarked and migrated, the build is deployed and the smoke checks
+   it is healthy, then the end-to-end and integration suites run against TEST. Beta testers report through
+   the project's support form; a session files each report and labels the blocking ones.
+8. **Production waits for everything, then for Shyden.** Before PROD: every automated check on the
+   candidate green, the full real-device run with Shyden's sign-off posted on the tag's commit, and at least
+   24 hours on TEST with no open `blocking` issue. A session starts the promotion, Shyden approves, the
+   attestation is verified again, PROD's data is bookmarked and migrated, the same build goes live and the
+   smoke runs. The release is then marked latest, with plain-English notes drawn from each ticket's story.
+9. **A failed candidate is never promoted.** The fix is a new ticket merged to `main`, and the next release
+   takes the next version.
+10. **Rollback** deploys the previous release's build, which also waits for Shyden's approval. Every
+    schema change is backward-compatible (expand and contract), so the previous build runs on the new
+    schema.
+11. **An urgent fix while `main` holds unreleased work** merges to `main` first and is cherry-picked to a
+    short-lived `hotfix/vX.Y.Z` branch from the live tag, where a session tags the patch release; the
+    branch is deleted after. The candidate it replaced on TEST is redeployed, and its 24 hours start again.
 
-The workflows and scripts that carry out these steps are built under issues
-shyden-labs/repo-template#232 to shyden-labs/repo-template#236, and every
-project adopts them under shyden-labs/repo-template#237.
+## What repo-template provides
+
+repo-template hosts nothing, so it holds the parts every project copies and proves them with its
+self-test (`.github/workflows/self-test.yml`): the pull-request checks (`checks.yml`, `sonarcloud.yml`,
+`workflow-lint.yml`), the release build (`build-release.yml`), Dependabot automation, and the token-expiry
+check with its heartbeat (`token-expiry.yml`, `.github/actions/heartbeat`). The deploys, front doors and
+the entry workflow that publishes a release are first built and proven in the shyden.co.uk pilot.
