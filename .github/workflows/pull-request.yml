@@ -41,6 +41,8 @@ jobs:
       contents: read
       pull-requests: read
       id-token: write
+      # build-release.yml attests the stand-in project's build.
+      attestations: write
     uses: $/.github/workflows/self-test.yml
 
   # GitHub's checker and shellcheck, zizmor and the lockfile check, on every workflow and action.

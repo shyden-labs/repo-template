@@ -1,0 +1,105 @@
+# The release build (shyden-labs/repo-template#292, Task 5; design, Releases): each web project's
+# tag-triggered entry workflow calls this once per release tag. It installs, builds, attests the build
+# with GitHub's artifact attestation (`actions/attest`) and uploads it as a workflow artifact, so every
+# later step (the pre-release asset, TEST, then PROD) takes this same file. Publishing the pre-release
+# holds `contents: write`, so it lives in the entry workflow, built and proven in the shyden.co.uk pilot:
+# GitHub checks every job's permissions against its caller's before a run starts, skipped jobs included,
+# so a publish job here would make the pull-request self-test that proves this build grant write too.
+name: build-release
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The project's folder; the self-test points it at a stand-in project.
+        type: string
+        default: .
+      node-version-file:
+        description: >-
+          The file holding the exact Node version, read from the repository root: a Dockerfile whose line
+          `FROM node:<major>.<minor>.<patch>` Dependabot bumps.
+        type: string
+        default: docker/node/Dockerfile
+      build-command:
+        description: The command that builds the release file, run in the working directory.
+        type: string
+        required: true
+      artifact-path:
+        description: The one file the build makes, relative to the working directory.
+        type: string
+        required: true
+    outputs:
+      artifact-name:
+        description: The workflow artifact holding the build.
+        value: ${{ jobs.build.outputs.artifact-name }}
+      sha256:
+        description: The build's SHA-256.
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+      # The attestation is signed with GitHub's OIDC token and stored in the repository.
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      artifact-name: release-build
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # This job holds write permissions, so it restores no cache: setup-node would turn npm's cache on by
+      # itself when package.json names npm.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
+      - name: Install
+        timeout-minutes: 10
+        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+      - name: Build
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+        run: bash -c "$BUILD_COMMAND"
+      - name: The build's SHA-256
+        id: digest
+        env:
+          ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        run: |
+          if [ ! -f "$ARTIFACT_PATH" ]; then
+            echo "::error title=build-release::The build made no file at $ARTIFACT_PATH"
+            exit 1
+          fi
+          echo "sha256=$(sha256sum "$ARTIFACT_PATH" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-build
+          path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
+          if-no-files-found: error
+          # The entry workflow takes the file in the same run; the pre-release asset is the kept copy.
+          retention-days: 1

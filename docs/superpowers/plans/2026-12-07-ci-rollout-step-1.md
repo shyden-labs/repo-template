@@ -278,19 +278,23 @@ which calls `build-release.yml` and deploys TEST, is built in the shyden.co.uk p
 
 **Interfaces:**
 
-- Produces: `build-release.yml` (`workflow_call`, inputs `build-command`, `artifact-path`, `upload`
-  (`release` default, or `artifact` for the self-test)): checks out the tag,
-  runs the build, attests it (`actions/attest`; `attest-build-provenance` is now a wrapper on it, and its README says new
-  workflows use `actions/attest`), and with `release` creates the pre-release with the build and its SHA-256
-  attached (`gh release create "$TAG" --verify-tag --prerelease --generate-notes <files>`: draft, attach,
-  publish, GitHub's order for immutable releases) (no cache restore; `id-token`, `attestations` and
-  `contents: write` permissions). Each web project's entry workflow runs it on `push: tags: v*`.
+- Produces: `build-release.yml` (`workflow_call`, inputs `working-directory`, `node-version-file`,
+  `build-command`, `artifact-path`; outputs `artifact-name`, `sha256`): checks out the calling ref (the tag,
+  in an entry workflow), installs, runs the build, attests it (`actions/attest`; `attest-build-provenance` is
+  now a wrapper on it, and its README says new workflows use `actions/attest`) and uploads it as a workflow
+  artifact (no cache restore; `contents: read`, `id-token: write`, `attestations: write`).
+- Changed 2026-12-08 (ledger): publishing the pre-release (`gh release create "$TAG" --verify-tag --prerelease
+  --generate-notes <file> <file>.sha256`: draft, attach, publish, GitHub's order for immutable releases) needs
+  `contents: write`, and GitHub checks every nested job's permissions against its caller's before a run starts,
+  skipped jobs included; a publish job here would make the pull-request self-test grant write. So the
+  publish job, with `gh attestation verify` on the file first, belongs to each web project's entry workflow
+  (`push: tags: v*`), built and proven in the shyden.co.uk pilot.
 - repo-template is a starter kit, not a product: its releases are not pre-releases, and it builds no release asset of its own; `build-release.yml` is proven by the self-test only.
 
 - [ ] **Step 1: Write the failing self-test:** a `build-release` scenario that builds
-      `tests/fixtures/ci/pass` to a tarball with `upload: artifact` (a self-test input: a workflow artifact
-      instead of a release asset, so a pull request job creates no tag or release), then an assert job that
-      runs `gh attestation verify --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml`
+      `tests/fixtures/ci/pass` to a tarball (`npm pack`; a workflow artifact, so a pull request job creates
+      no tag or release), then an assert job that
+      runs `gh attestation verify --signer-workflow <repository>/.github/workflows/build-release.yml`
       on it and checks its SHA-256 matches. The release-asset upload is first proven by the shyden.co.uk
       pilot's first release (repo-template builds no release asset). The self-test job needs `id-token` and
       `attestations: write` on Dependabot's pull requests too; Task 6's permission reading confirms it, and a
