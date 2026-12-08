@@ -7,6 +7,10 @@ design is `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md`; thi
 Every step below is one pull request on a ticket branch, made with `git switch -c` in the project's own
 checkout. Each pull request names the template release it copies from, such as `v0.2.0`.
 
+Steps 1 to 5 are the order for a repository that deploys nothing (`--kind starter`). A live web app keeps
+deploying and merging throughout its switch, so it follows [A live web app's switch
+order](#a-live-web-apps-switch-order), which uses the same steps in a different order.
+
 ## 1. List the old CI, then remove it
 
 The design starts over: the old CI goes, rather than being merged with the new one. Before removing
@@ -84,6 +88,46 @@ node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<ap
 - It reads everything back and fails naming what falls short, including any environment outside its kind.
   It never deletes an environment.
 - The "Require lockfile" Actions policy has no API: add it by hand in Settings, Actions, Policies.
+- It writes the new `main` and `hotfix/*` rulesets first, then deletes every other repository ruleset
+  (`develop`'s included). It does not touch classic branch protection: if
+  `gh api repos/<owner/repo>/branches/<branch>/protection` answers for a branch, delete that protection by
+  hand once the rulesets read back.
+
+## A live web app's switch order
+
+A web app already deploying from an old CI has pull requests merging into `develop`, required checks the old
+workflows post, and deploy and rollback workflows that must keep working until their replacements exist. No
+step below may leave a pull request unable to merge, or the app unable to deploy or roll back. Do the switch
+between releases, with nothing waiting to go to production.
+
+1. **List the old CI** as in step 1, and also note: each workflow's triggers and which checks each branch
+   requires (rulesets and classic protection). Mark each workflow as a check, a deploy or rollback, or a
+   scheduled job.
+2. **Stop `main` deploying production on a push** (on `develop`, the old way, with the old checks). Each
+   workflow that deploys PROD on a push to `main` changes to start only by hand from a release tag
+   (`workflow_dispatch`), still waiting for Shyden's approval in its environment. Each workflow that deploys
+   DEV on a push to `develop` adds `main` to its branches, so DEV keeps deploying after `develop` goes. Then
+   Shyden moves `develop` to `main` the old way, one last time; `develop` and `main` must then hold the same
+   tree.
+3. **Open the checks pull request against `main`**, and do not merge it yet. It holds steps 1 to 3 for the
+   checks only: the old check workflows, their scripts, tests and git hooks removed; the template's
+   pull-request checks, workflow checks, Dependabot and local hook copied in; `gh actions-lock` run. It
+   keeps every deploy, rollback and scheduled workflow. A pull request runs the workflows on its own branch,
+   so its new checks run on it while the old required ones never report. Make it green before step 4.
+4. **Shyden runs `repo-setup.ts`** (step 5) with the new checks, and deletes any classic protection.
+   `main` now requires the new checks, squash only, and `develop` has no ruleset. Then, in the same sitting:
+   make `main` the default branch, move every open pull request to it (`gh pr edit <n> --base main`), and
+   delete `develop` once `git diff origin/develop origin/main` is empty. Until step 5 merges, only the checks
+   pull request can merge: the others wait for checks that exist only on its branch.
+5. **Merge the checks pull request.** Every later pull request targets `main`, runs the new checks, and
+   merges by squash; each merge deploys DEV through the old DEV workflow.
+6. **Scheduled jobs** as in step 4, one pull request.
+7. **Each old deploy or rollback workflow goes only in the pull request that adds its replacement**: the
+   preview and DEV workflows replace the old DEV deploy (template v0.2.0); the release, TEST, PROD and
+   rollback workflows replace the old production deploy and rollback (v0.3.0). Until then the old ones stay.
+
+A project whose `main` still moves by merge commit from `develop` keeps that ruleset until step 4: switching
+`main` to squash only earlier would refuse its own step 2.
 
 ## The script contract
 
