@@ -5,10 +5,13 @@
  * each pinned to the app that posts it, CodeQL through the code-scanning rule, signed commits, no force
  * push, no bypass; `main` also forbids deletion), then squash merges titled by the pull request,
  * auto-merge, merged-branch deletion and immutable releases. Every other repository ruleset is deleted, after
- * the new ones are written, since rulesets that match a branch all apply at once. Every write is read back, and the run fails
- * naming what still falls short. Run by the operator (rulesets need admin rights):
+ * the new ones are written, since rulesets that match a branch all apply at once. Then secret scanning with
+ * push protection, Dependabot alerts and security updates, and CodeQL's default setup; and, for a web app,
+ * the `dev`, `test` and `prod` environments (shyden-labs/repo-template#315). Every write is read back, and the
+ * run fails naming what still falls short, an environment outside the kind's list included (never deleted
+ * here: it may hold secrets). Run by the operator (rulesets and environments need admin rights):
  *
- *   node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...
+ *   node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...
  *
  * GitHub documents no API for the "Require lockfile" Actions policy (checked 2026-12-07), so the closing
  * line names that Settings step.
@@ -42,7 +45,7 @@ interface ChecksParameters {
   required_status_checks: { context: string; integration_id?: number }[];
 }
 
-const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --check <context>=<app id>...';
+const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...';
 
 const RULESET_BRANCHES = [
   { name: 'main', ref: 'refs/heads/main', deletion: true },
@@ -150,18 +153,149 @@ export function desiredSettings(): { repository: Record<string, boolean | string
   };
 }
 
-function parseArgs(args: string[]): { repo: string; checks: RequiredCheck[] } {
-  const [repo, ...rest] = args;
-  if (repo === undefined || !/^[^/\s]+\/[^/\s]+$/.test(repo) || rest.length === 0 || rest.length % 2 !== 0) {
-    throw new Error(USAGE);
+/** What a repository hosts: a starter (repo-template) deploys nothing; a web app deploys DEV, TEST and PROD. */
+export type Kind = 'starter' | 'web';
+
+type BranchPolicy = { protected_branches: boolean; custom_branch_policies: boolean } | null;
+
+export interface EnvironmentBody {
+  name: string;
+  body: { deployment_branch_policy: BranchPolicy; can_admins_bypass?: false; reviewers?: { type: 'User'; id: number }[] };
+  tagPolicies: string[];
+}
+
+/** An environment as GitHub reads it back, with its deployment branch and tag policies. */
+export interface FoundEnvironment {
+  name: string;
+  deployment_branch_policy: BranchPolicy;
+  /** GitHub's default, and its reading when the field is left out, is true. */
+  can_admins_bypass?: boolean;
+  protection_rules: { type: string; reviewers?: { type: string; reviewer: { id: number } }[]; [key: string]: unknown }[];
+  branch_policies: { name: string; type: string }[];
+}
+
+const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
+
+/**
+ * The CI design's only environments (Shyden, 2026-12-07: "the only environments are DEV, TEST, PROD"):
+ * `dev` takes any branch, so every pull request can deploy its preview; `test` and `prod` take release
+ * tags `v*` alone; `prod` holds the production credentials, so Shyden reviews every deploy to it. Admins
+ * cannot bypass `test`'s or `prod`'s rules (GitHub lets them by default), so no deploy skips the tag rule or
+ * the review. Self-review stays allowed: Shyden is the only reviewer, so a deploy he starts must be his to approve.
+ */
+export function desiredEnvironments(kind: Kind, reviewerId: number): EnvironmentBody[] {
+  if (kind === 'starter') return [];
+  return [
+    { name: 'dev', body: { deployment_branch_policy: null }, tagPolicies: [] },
+    { name: 'test', body: { deployment_branch_policy: TAGS_ONLY, can_admins_bypass: false }, tagPolicies: ['v*'] },
+    {
+      name: 'prod',
+      body: { deployment_branch_policy: TAGS_ONLY, can_admins_bypass: false, reviewers: [{ type: 'User', id: reviewerId }] },
+      tagPolicies: ['v*'],
+    },
+  ];
+}
+
+const describeReviewers = (ids: number[]): string => (ids.length === 0 ? 'none' : ids.map((id) => `user ${id}`).join(', '));
+
+/** Every way the found environments differ from the design, each naming its environment. */
+export function auditEnvironments(found: FoundEnvironment[], reviewerId: number, kind: Kind): string[] {
+  const desired = desiredEnvironments(kind, reviewerId);
+  const problems: string[] = [];
+  for (const want of desired) {
+    const env = found.find((e) => e.name === want.name);
+    if (env === undefined) {
+      problems.push(`${want.name}: missing`);
+      continue;
+    }
+    const policy = JSON.stringify(env.deployment_branch_policy);
+    const wantPolicy = JSON.stringify(want.body.deployment_branch_policy);
+    if (policy !== wantPolicy) problems.push(`${want.name}: deployment branch policy is ${policy}, wants ${wantPolicy}`);
+    if (want.body.can_admins_bypass === false && env.can_admins_bypass !== false) {
+      problems.push(`${want.name}: admins can bypass its rules, wants no bypass`);
+    }
+    const policies = env.branch_policies.map((p) => `${p.type} ${p.name}`).join(', ');
+    const wantPolicies = want.tagPolicies.map((name) => `tag ${name}`).join(', ');
+    if (want.tagPolicies.length > 0 && policies !== wantPolicies) {
+      problems.push(`${want.name}: policies are ${policies}, wants ${wantPolicies}`);
+    }
+    const reviewers = env.protection_rules
+      .filter((rule) => rule.type === 'required_reviewers')
+      .flatMap((rule) => (rule.reviewers ?? []).map((r) => r.reviewer.id));
+    const wantReviewers = (want.body.reviewers ?? []).map((r) => r.id);
+    if (reviewers.join() !== wantReviewers.join()) {
+      problems.push(`${want.name}: reviewers are ${describeReviewers(reviewers)}, wants ${describeReviewers(wantReviewers)}`);
+    }
   }
+  // Never deleted here: an environment may hold secrets nobody can read back, so removing one is Shyden's call.
+  for (const env of found) {
+    if (!desired.some((want) => want.name === env.name)) problems.push(`unexpected environment ${env.name}`);
+  }
+  return problems;
+}
+
+/** The security settings as GitHub reads them back. */
+export interface FoundSecurity {
+  securityAndAnalysis: Record<string, { status: string } | undefined>;
+  vulnerabilityAlerts: boolean;
+  automatedSecurityFixes: { enabled: boolean; paused: boolean };
+  codeScanningDefaultSetup: { state: string };
+}
+
+const SECRET_SCANNING = ['secret_scanning', 'secret_scanning_push_protection'] as const;
+
+/**
+ * The CI design's security settings for every repository: secret scanning with push protection, and CodeQL's
+ * default setup. Dependabot alerts and security updates are switches with no body, turned on by their own calls.
+ */
+export function desiredSecurity(): {
+  repository: { security_and_analysis: Record<(typeof SECRET_SCANNING)[number], { status: 'enabled' }> };
+  codeScanningDefaultSetup: { state: 'configured' };
+} {
+  return {
+    repository: {
+      security_and_analysis: {
+        secret_scanning: { status: 'enabled' },
+        secret_scanning_push_protection: { status: 'enabled' },
+      },
+    },
+    codeScanningDefaultSetup: { state: 'configured' },
+  };
+}
+
+/** Every security setting that is not on, each by name. */
+export function auditSecurity(found: FoundSecurity): string[] {
+  const problems: string[] = [];
+  for (const key of SECRET_SCANNING) {
+    const status = found.securityAndAnalysis[key]?.status ?? 'missing';
+    if (status !== 'enabled') problems.push(`${key} is ${status}, wants enabled`);
+  }
+  if (!found.vulnerabilityAlerts) problems.push('Dependabot alerts are off');
+  if (!found.automatedSecurityFixes.enabled) problems.push('Dependabot security updates are off');
+  else if (found.automatedSecurityFixes.paused) problems.push('Dependabot security updates are paused');
+  const state = found.codeScanningDefaultSetup.state;
+  if (state !== 'configured') problems.push(`CodeQL default setup is ${state}, wants configured`);
+  return problems;
+}
+
+function parseArgs(args: string[]): { repo: string; kind: Kind; checks: RequiredCheck[] } {
+  const [repo, ...rest] = args;
+  if (repo === undefined || !/^[^/\s]+\/[^/\s]+$/.test(repo) || rest.length % 2 !== 0) throw new Error(USAGE);
   const checks: RequiredCheck[] = [];
+  const kinds: string[] = [];
   for (let i = 0; i < rest.length; i += 2) {
-    const match = /^(.+)=(\d+)$/.exec(rest[i + 1] as string);
+    const value = rest[i + 1] as string;
+    if (rest[i] === '--kind') {
+      kinds.push(value);
+      continue;
+    }
+    const match = /^(.+)=(\d+)$/.exec(value);
     if (rest[i] !== '--check' || match === null) throw new Error(USAGE);
     checks.push({ context: match[1] as string, integrationId: Number(match[2]) });
   }
-  return { repo, checks };
+  const [kind] = kinds;
+  if (checks.length === 0 || kinds.length !== 1 || (kind !== 'starter' && kind !== 'web')) throw new Error(USAGE);
+  return { repo, kind, checks };
 }
 
 /** gh's JSON answer; a write GitHub answers with no body (204) gives `undefined`. */
@@ -172,8 +306,77 @@ function gh(args: string[], input?: string): unknown {
 
 const fallsShort = (what: string, problems: string[]): Error => new Error(`read back, ${what}:\n  ${problems.join('\n  ')}`);
 
+/** Turns every security setting on, reads each back, and fails naming any still off. */
+function setSecurity(repo: string): void {
+  const { repository, codeScanningDefaultSetup } = desiredSecurity();
+  gh(['api', '-X', 'PATCH', `repos/${repo}`, '--input', '-'], JSON.stringify(repository));
+  gh(['api', '-X', 'PUT', `repos/${repo}/vulnerability-alerts`]);
+  gh(['api', '-X', 'PUT', `repos/${repo}/automated-security-fixes`]);
+  gh(['api', '-X', 'PATCH', `repos/${repo}/code-scanning/default-setup`, '--input', '-'], JSON.stringify(codeScanningDefaultSetup));
+  const { security_and_analysis } = gh(['api', `repos/${repo}`]) as { security_and_analysis?: FoundSecurity['securityAndAnalysis'] };
+  // GitHub answers 204 when Dependabot alerts are on and 404 when they are off; gh exits non-zero on the 404.
+  let vulnerabilityAlerts = true;
+  try {
+    gh(['api', `repos/${repo}/vulnerability-alerts`]);
+  } catch {
+    vulnerabilityAlerts = false;
+  }
+  const problems = auditSecurity({
+    securityAndAnalysis: security_and_analysis ?? {},
+    vulnerabilityAlerts,
+    automatedSecurityFixes: gh(['api', `repos/${repo}/automated-security-fixes`]) as FoundSecurity['automatedSecurityFixes'],
+    codeScanningDefaultSetup: gh(['api', `repos/${repo}/code-scanning/default-setup`]) as FoundSecurity['codeScanningDefaultSetup'],
+  });
+  if (problems.length > 0) throw fallsShort('security falls short', problems);
+}
+
+/** Writes the kind's environments, adding each tag policy only where missing (GitHub refuses a duplicate). */
+function writeEnvironments(repo: string, kind: Kind): number {
+  if (kind === 'starter') return 0;
+  const reviewerId = (gh(['api', `users/${REVIEWER}`]) as { id: number }).id;
+  for (const env of desiredEnvironments(kind, reviewerId)) {
+    const path = `repos/${repo}/environments/${encodeURIComponent(env.name)}`;
+    gh(['api', '-X', 'PUT', path, '--input', '-'], JSON.stringify(env.body));
+    if (env.tagPolicies.length === 0) continue;
+    const { branch_policies } = gh(['api', `${path}/deployment-branch-policies?per_page=100`]) as FoundEnvironment;
+    for (const name of env.tagPolicies) {
+      if (branch_policies.some((p) => p.name === name && p.type === 'tag')) continue;
+      gh(['api', '-X', 'POST', `${path}/deployment-branch-policies`, '--input', '-'], JSON.stringify({ name, type: 'tag' }));
+    }
+  }
+  return reviewerId;
+}
+
+/** Every environment of the repository, each with its deployment branch and tag policies. */
+function readEnvironments(repo: string): FoundEnvironment[] {
+  // One page of 100, GitHub's largest: a count above what came back fails rather than audit a partial list.
+  const { total_count, environments } = gh(['api', `repos/${repo}/environments?per_page=100`]) as {
+    total_count: number;
+    environments: Omit<FoundEnvironment, 'branch_policies'>[];
+  };
+  if (total_count > environments.length) {
+    throw new Error(
+      `read back, GitHub counts ${total_count} environments but answered ${environments.length}; rerun once fewer than 101 exist`,
+    );
+  }
+  return environments.map((env) => ({
+    ...env,
+    branch_policies:
+      env.deployment_branch_policy === null
+        ? []
+        : (
+            gh(['api', `repos/${repo}/environments/${encodeURIComponent(env.name)}/deployment-branch-policies?per_page=100`]) as {
+              branch_policies: { name: string; type: string }[];
+            }
+          ).branch_policies.map(({ name, type }) => ({ name, type })),
+  }));
+}
+
+/** The one person every `prod` deploy waits for. */
+const REVIEWER = 'ShydenMcM';
+
 export function main(args: string[]): number {
-  const { repo, checks } = parseArgs(args);
+  const { repo, kind, checks } = parseArgs(args);
   const input = { checks };
   // Repository rulesets only: an organization's rulesets cannot be changed here.
   const list = () => gh(['api', `repos/${repo}/rulesets?includes_parents=false`]) as { id: number; name: string }[];
@@ -221,8 +424,17 @@ export function main(args: string[]): number {
   if (!(gh(['api', `repos/${repo}/immutable-releases`]) as { enabled: boolean }).enabled) {
     throw new Error('read back, immutable releases are off');
   }
+  setSecurity(repo);
+  const reviewerId = writeEnvironments(repo, kind);
+  const environmentProblems = auditEnvironments(readEnvironments(repo), reviewerId, kind);
+  if (environmentProblems.length > 0) throw fallsShort('the environments fall short', environmentProblems);
+  const environments =
+    kind === 'starter'
+      ? 'environments as a starter: none'
+      : `environments as a web app: dev (any branch), test and prod (v* tags), prod reviewed by ${REVIEWER}`;
   process.stdout.write(
     `${repo}: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n` +
+      `${repo}: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; ${environments}.\n` +
       'Last step, by hand (no API sets it): Settings > Actions > Policies > New policy (Active, All workflows), tick "Require lockfile".\n',
   );
   return 0;
