@@ -1,7 +1,8 @@
-# The self-test (shyden-labs/repo-template#292, Tasks 3 to 5): runs checks.yml, workflow-lint.yml and
-# build-release.yml on stand-in projects whose outcome is known, and fails unless each ends as expected. `pass` must succeed in the same run, so a
-# `fail-*` failure can come only from its own break. Each assert job reads its caller's result; a skipped
-# or cancelled caller counts as a failure, so a check that never ran can never read as a pass.
+# The self-test (shyden-labs/repo-template#292, Tasks 3 to 7): runs checks.yml, workflow-lint.yml,
+# build-release.yml and token-expiry.yml on stand-in projects whose outcome is known, and fails unless
+# each ends as expected. `pass` must succeed in the same run, so a `fail-*` failure can come only from its
+# own break. Each assert job reads its caller's result; a skipped or cancelled caller counts as a
+# failure, so a check that never ran can never read as a pass.
 # The two licence scenarios point dependency review at a fixture branch: its base is a commit of
 # `develop` and its head adds one dependency, so neither package ever enters `main`. The fixture sits in
 # `licence-cases/`, not under `tests/`: GitHub's dependency graph skips manifests under `tests/fixtures/`
@@ -311,3 +312,71 @@ jobs:
           files=(build/*)
           gh attestation verify "${files[0]}" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
+
+  # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.
+  expiry-dates:
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      ok: ${{ steps.dates.outputs.ok }}
+      soon: ${{ steps.dates.outputs.soon }}
+    steps:
+      - name: Dates 29 and 31 days from today
+        id: dates
+        run: |
+          in29="$(date -u -d '+29 days' +%F)"
+          in31="$(date -u -d '+31 days' +%F)"
+          echo "ok={\"IN_31_DAYS_EXPIRES\": \"$in31\", \"UNRELATED\": \"2000-01-01\"}" >> "$GITHUB_OUTPUT"
+          echo "soon={\"IN_31_DAYS_EXPIRES\": \"$in31\", \"IN_29_DAYS_EXPIRES\": \"$in29\", \"PAST_EXPIRES\": \"2000-01-01\"}" >> "$GITHUB_OUTPUT"
+
+  # A token 31 days from its expiry passes; a variable not named *_EXPIRES is not read.
+  expiry-ok:
+    needs: expiry-dates
+    permissions: {}
+    uses: $/.github/workflows/token-expiry.yml
+    with:
+      variables: ${{ needs.expiry-dates.outputs.ok }}
+      heartbeat: false
+
+  assert-expiry-ok:
+    needs: expiry-ok
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: token-expiry.yml on expiry-ok ended success
+        env:
+          RESULT: ${{ needs.expiry-ok.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test expiry-ok::token-expiry.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # A token 29 days from its expiry fails, and so does one past it, each named; the 31-day one is not.
+  expiry-soon:
+    needs: expiry-dates
+    permissions: {}
+    uses: $/.github/workflows/token-expiry.yml
+    with:
+      variables: ${{ needs.expiry-dates.outputs.soon }}
+      heartbeat: false
+
+  assert-expiry-soon:
+    needs: expiry-soon
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: token-expiry.yml on expiry-soon ended failure, naming IN_29_DAYS_EXPIRES and PAST_EXPIRES alone
+        env:
+          RESULT: ${{ needs.expiry-soon.result }}
+          EXPIRING: ${{ needs.expiry-soon.outputs.expiring }}
+        run: |
+          if [ "$RESULT" != failure ] || [ "$EXPIRING" != 'IN_29_DAYS_EXPIRES PAST_EXPIRES' ]; then
+            echo "::error title=self-test expiry-soon::token-expiry.yml ended $RESULT naming '$EXPIRING', expected failure naming IN_29_DAYS_EXPIRES PAST_EXPIRES"
+            exit 1
+          fi

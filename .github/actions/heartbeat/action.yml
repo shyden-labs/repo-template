@@ -1,0 +1,35 @@
+# A scheduled job's heartbeat (shyden-labs/repo-template#292, Task 7; design, Heartbeats): pings its
+# Healthchecks.io check with the run's outcome, which emails Shyden when a run fails or none arrives in
+# time. One attempt, no retry: a ping that cannot be sent fails the run, and the check then reports it late.
+name: heartbeat
+description: Pings a Healthchecks.io check, at <ping-url> on success or <ping-url>/fail on failure.
+inputs:
+  ping-url:
+    description: The check's ping address, from a secret.
+    required: true
+  status:
+    description: success or fail.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Ping the check
+      shell: bash
+      env:
+        PING_URL: ${{ inputs.ping-url }}
+        STATUS: ${{ inputs.status }}
+      run: |
+        if [ -z "$PING_URL" ]; then
+          echo "::error title=heartbeat::No ping address: store the check's address as the caller's secret"
+          exit 1
+        fi
+        case "$STATUS" in
+          success) url="$PING_URL" ;;
+          fail) url="$PING_URL/fail" ;;
+          *)
+            echo "::error title=heartbeat::status is '$STATUS', not success or fail"
+            exit 1
+            ;;
+        esac
+        curl --fail --silent --show-error --max-time 10 --output /dev/null "$url"
+        echo "Pinged the check: $STATUS"
