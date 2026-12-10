@@ -2,7 +2,7 @@
  * The release gate (shyden-labs/repo-template#318; the CI design's Releases, step 5, and "The other kinds"): a
  * release workflow runs it before it stages or deploys anything, and it passes only when
  *
- *   1. the tag's commit is on `main`, or heads a `hotfix/v*` branch;
+ *   1. the tag's commit is on `main`, or heads a `hotfix/vX.Y.Z` branch, and was merged into one of those;
  *   2. every required check passed on the pull request the commit was merged from (a squash merge makes a new
  *      commit that carries none of them: measured 2026-12-10 on shyden-labs/repo-template#336), reading both
  *      check runs and commit statuses (`codecov/patch` and `SonarCloud Code Analysis` are statuses);
@@ -50,6 +50,7 @@ interface PullRequest {
   merged_at: string | null;
   merge_commit_sha: string | null;
   head: { sha: string };
+  base: { ref: string };
 }
 
 interface Rule {
@@ -59,12 +60,18 @@ interface Rule {
 
 const short = (sha: string): string => sha.slice(0, 12);
 
+/** A branch a release may come from: `main`, or a hotfix branch named for its exact version, `hotfix/vX.Y.Z`. */
+export function isReleaseBranch(name: string): boolean {
+  if (name === 'main') return true;
+  return /^hotfix\/v\d+\.\d+\.\d+$/.test(name);
+}
+
 function onMainOrHotfix(input: GateInput, api: GhApi): string[] {
   const { status } = api(`repos/${input.repo}/compare/main...${input.sha}`) as { status: string };
   if (status === 'identical' || status === 'behind') return [];
   const heads = api(`repos/${input.repo}/commits/${input.sha}/branches-where-head`) as { name: string }[];
-  if (heads.some((branch) => /^hotfix\/v/.test(branch.name))) return [];
-  return [`${short(input.sha)} is not on main or a hotfix/* branch`];
+  if (heads.some((branch) => isReleaseBranch(branch.name))) return [];
+  return [`${short(input.sha)} is not on main or a hotfix/vX.Y.Z branch`];
 }
 
 function requiredNames(input: GateInput, api: GhApi): readonly string[] {
@@ -90,6 +97,9 @@ function requiredChecks(input: GateInput, api: GhApi): string[] {
   const pulls = api(`repos/${input.repo}/commits/${input.sha}/pulls`) as PullRequest[];
   const merged = pulls.find((pull) => pull.merged_at !== null && pull.merge_commit_sha === input.sha);
   if (merged === undefined) return [`${short(input.sha)} came from no merged pull request`];
+  if (!isReleaseBranch(merged.base.ref)) {
+    return [`${short(input.sha)} was merged into ${merged.base.ref}, not main or a hotfix/vX.Y.Z branch`];
+  }
   const head = merged.head.sha;
 
   const { check_runs: runs } = api(`repos/${input.repo}/commits/${head}/check-runs?per_page=100`) as { check_runs: CheckRun[] };

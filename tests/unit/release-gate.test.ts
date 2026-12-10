@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { USAGE, main, releaseGate, type GateInput, type GhApi } from '../../scripts/release-gate.ts';
+import { USAGE, isReleaseBranch, main, releaseGate, type GateInput, type GhApi } from '../../scripts/release-gate.ts';
 
 /**
  * The release gate (shyden-labs/repo-template#318): before a release is staged, the tag's commit must be on
@@ -26,7 +26,9 @@ function passing(): Answers {
   return {
     [`repos/${REPO}/compare/main...${SHA}`]: { status: 'identical' },
     [`repos/${REPO}/commits/${SHA}/branches-where-head`]: [{ name: 'main' }],
-    [`repos/${REPO}/commits/${SHA}/pulls`]: [{ number: 7, merged_at: '2026-12-10T10:35:01Z', merge_commit_sha: SHA, head: { sha: HEAD } }],
+    [`repos/${REPO}/commits/${SHA}/pulls`]: [
+      { number: 7, merged_at: '2026-12-10T10:35:01Z', merge_commit_sha: SHA, head: { sha: HEAD }, base: { ref: 'main' } },
+    ],
     [`repos/${REPO}/rules/branches/main`]: [
       { type: 'pull_request', parameters: {} },
       {
@@ -56,6 +58,19 @@ function apiFrom(answers: Answers): GhApi {
 
 const gate = (answers: Answers, input: GateInput = INPUT): string[] => releaseGate(input, apiFrom(answers));
 
+describe('isReleaseBranch', () => {
+  it.each(['main', 'hotfix/v0.4.1', 'hotfix/v10.20.30'])('accepts %s', (name) => {
+    expect(isReleaseBranch(name)).toBe(true);
+  });
+
+  it.each(['mainline', 'feature/main', 'hotfix/vanity', 'hotfix/v0.4', 'hotfix/v0.4.1-rc.1', 'hotfix/v0.4.1/x', 'x/hotfix/v0.4.1', ''])(
+    'refuses %j',
+    (name) => {
+      expect(isReleaseBranch(name)).toBe(false);
+    },
+  );
+});
+
 describe('releaseGate', () => {
   it('passes a commit on main with every required check green and the App sign-off', () => {
     expect(gate(passing())).toEqual([]);
@@ -71,7 +86,7 @@ describe('releaseGate', () => {
     const answers = passing();
     answers[`repos/${REPO}/compare/main...${SHA}`] = { status: 'diverged' };
     answers[`repos/${REPO}/commits/${SHA}/branches-where-head`] = [{ name: 'stray' }];
-    expect(gate(answers)).toEqual(['5346bba02150 is not on main or a hotfix/* branch']);
+    expect(gate(answers)).toEqual(['5346bba02150 is not on main or a hotfix/vX.Y.Z branch']);
   });
 
   it('accepts a commit at the head of a hotfix/v* branch', () => {
@@ -81,11 +96,36 @@ describe('releaseGate', () => {
     expect(gate(answers)).toEqual([]);
   });
 
+  it('refuses a branch whose name only starts like a hotfix branch', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/compare/main...${SHA}`] = { status: 'ahead' };
+    answers[`repos/${REPO}/commits/${SHA}/branches-where-head`] = [{ name: 'hotfix/vanity' }, { name: 'hotfix/v0.4.1-extra' }];
+    expect(gate(answers)).toEqual(['5346bba02150 is not on main or a hotfix/vX.Y.Z branch']);
+  });
+
+  it('refuses a commit merged into a branch other than main or a hotfix branch', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/commits/${SHA}/pulls`] = [
+      { number: 7, merged_at: '2026-12-10T10:35:01Z', merge_commit_sha: SHA, head: { sha: HEAD }, base: { ref: 'feature/x' } },
+    ];
+    expect(gate(answers)).toEqual(['5346bba02150 was merged into feature/x, not main or a hotfix/vX.Y.Z branch']);
+  });
+
+  it('accepts a commit merged into a hotfix/vX.Y.Z branch', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/compare/main...${SHA}`] = { status: 'ahead' };
+    answers[`repos/${REPO}/commits/${SHA}/branches-where-head`] = [{ name: 'hotfix/v0.4.1' }];
+    answers[`repos/${REPO}/commits/${SHA}/pulls`] = [
+      { number: 7, merged_at: '2026-12-10T10:35:01Z', merge_commit_sha: SHA, head: { sha: HEAD }, base: { ref: 'hotfix/v0.4.1' } },
+    ];
+    expect(gate(answers)).toEqual([]);
+  });
+
   it('names a commit that came from no merged pull request', () => {
     const answers = passing();
     answers[`repos/${REPO}/commits/${SHA}/pulls`] = [
-      { number: 8, merged_at: null, merge_commit_sha: SHA, head: { sha: HEAD } },
-      { number: 9, merged_at: '2026-12-10T10:35:01Z', merge_commit_sha: HEAD, head: { sha: HEAD } },
+      { number: 8, merged_at: null, merge_commit_sha: SHA, head: { sha: HEAD }, base: { ref: 'main' } },
+      { number: 9, merged_at: '2026-12-10T10:35:01Z', merge_commit_sha: HEAD, head: { sha: HEAD }, base: { ref: 'main' } },
     ];
     expect(gate(answers)).toEqual(['5346bba02150 came from no merged pull request']);
   });
