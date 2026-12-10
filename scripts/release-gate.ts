@@ -156,7 +156,7 @@ function parseArgs(args: string[]): GateInput {
   }
   const values = new Map<string, string>();
   for (let i = 0; i < flags.length; i += 2) {
-    const flag = flags[i] ?? '';
+    const flag = flags[i] as string;
     const value = flags[i + 1];
     if (!['--signoff-context', '--signoff-app', '--required-checks'].includes(flag) || value === undefined) throw new Error(USAGE);
     values.set(flag, value);

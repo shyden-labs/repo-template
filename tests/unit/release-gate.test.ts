@@ -192,6 +192,36 @@ describe('releaseGate', () => {
     expect(gate(answers)).toEqual(['checks / verify: failure']);
   });
 
+  it('takes a re-run still going over a finished run', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/commits/${HEAD}/check-runs?per_page=100`] = {
+      check_runs: [
+        { id: 1, name: 'checks / verify', conclusion: 'success', completed_at: '2026-12-10T10:00:00Z' },
+        { id: 2, name: 'checks / verify', conclusion: null, completed_at: null },
+      ],
+    };
+    expect(gate(answers)).toEqual(['checks / verify: not finished']);
+  });
+
+  it('breaks a tie in completion time by the later run id, whichever comes first', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/commits/${HEAD}/check-runs?per_page=100`] = {
+      check_runs: [
+        { id: 2, name: 'checks / verify', conclusion: 'success', completed_at: '2026-12-10T10:00:00Z' },
+        { id: 3, name: 'checks / verify', conclusion: 'failure', completed_at: '2026-12-10T10:00:00Z' },
+      ],
+    };
+    expect(gate(answers)).toEqual(['checks / verify: failure']);
+  });
+
+  it('names a finished check with no conclusion', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/commits/${HEAD}/check-runs?per_page=100`] = {
+      check_runs: [{ id: 1, name: 'checks / verify', conclusion: null, completed_at: '2026-12-10T10:00:00Z' }],
+    };
+    expect(gate(answers)).toEqual(['checks / verify: no conclusion']);
+  });
+
   it('names a check still running', () => {
     const answers = passing();
     answers[`repos/${REPO}/commits/${HEAD}/check-runs?per_page=100`] = {
@@ -207,6 +237,12 @@ describe('releaseGate', () => {
 
   it('refuses an empty required-checks list', () => {
     expect(gate(passing(), { ...INPUT, requiredChecks: [] })).toEqual(['no required checks named']);
+  });
+
+  it('refuses a required-checks rule that names no checks', () => {
+    const answers = passing();
+    answers[`repos/${REPO}/rules/branches/main`] = [{ type: 'required_status_checks' }];
+    expect(gate(answers)).toEqual(['no required checks named']);
   });
 
   it('refuses when main has no required checks', () => {
@@ -280,6 +316,7 @@ describe('main', () => {
     ['a repository without its owner', ['demo', SHA, '--signoff-context', CTX, '--signoff-app', APP]],
     ['a short SHA', [REPO, '5346bba', '--signoff-context', CTX, '--signoff-app', APP]],
     ['no sign-off app', [REPO, SHA, '--signoff-context', CTX]],
+    ['no sign-off context', [REPO, SHA, '--signoff-app', APP]],
     ['an unknown flag', [...ARGS, '--required', 'x']],
   ])('refuses %s, naming the usage, and calls nothing', (_case, args) => {
     expect(() => main(args, say)).toThrow(USAGE);
@@ -315,6 +352,14 @@ describe('main', () => {
     answerAsGh(passing());
     expect(main(ARGS, say)).toBe(0);
     expect(out).toEqual(['release gate: passed on 5346bba02150']);
+  });
+
+  it('writes to stdout when no writer is given', () => {
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    answerAsGh(passing());
+    expect(main(ARGS)).toBe(0);
+    expect(write).toHaveBeenCalledWith('release gate: passed on 5346bba02150\n');
+    write.mockRestore();
   });
 
   it('prints each failure as an error annotation and returns 1', () => {
