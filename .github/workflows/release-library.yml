@@ -152,7 +152,18 @@ jobs:
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          # TODO(shyden): fail unless TAG is v<version> and the tarball's package.json version is that version
+          version="${TAG#v}"
+          if [ "$version" = "$TAG" ]; then
+            echo "::error title=release-library::The tag '$TAG' is not v<version>"
+            exit 1
+          fi
+          packed="$(tar -xzOf release/package.tgz package/package.json |
+            node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)')"
+          if [ "$packed" != "$version" ]; then
+            echo "::error title=release-library::The tag is $TAG, but the tarball's package.json says $packed"
+            exit 1
+          fi
+          echo "The tarball's version $packed is the tag's"
       # Staged publishing needs npm 11.15.0 or later (docs.npmjs.com/staged-publishing); the pinned Node carries
       # it (26.13.1 ships npm 11.20.0, nodejs.org/dist/index.json, read 2026-12-10). An older npm fails here
       # with an unknown command.
