@@ -1,0 +1,65 @@
+# Red stage stub (shyden-labs/repo-template#318, plan Task 3 Step 2): the self-test's library cases are
+# written first and must fail by name before this workflow exists. It carries the final workflow's actions so
+# one `gh actions-lock` covers both stages. Replaced by the real workflow in the next commit.
+name: release-library
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        type: boolean
+        default: false
+      sha:
+        type: string
+        default: ''
+      tag:
+        type: string
+        default: ''
+      working-directory:
+        type: string
+        default: .
+      signoff-context:
+        type: string
+        default: release / device-sign-off
+      signoff-app:
+        type: string
+        default: ''
+      required-checks:
+        type: string
+        default: ''
+    outputs:
+      staged:
+        value: ''
+
+permissions: {}
+
+jobs:
+  gate:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Not written yet
+        run: exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          package-manager-cache: false
+
+  stage:
+    needs: gate
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Not written yet
+        run: exit 1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-build
+      - uses: actions/setup-node@v7.2.0
+        with:
+          package-manager-cache: false

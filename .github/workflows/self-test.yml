@@ -540,3 +540,115 @@ jobs:
             echo "::error title=self-test title-dependabot::checks.yml ended $RESULT, expected success"
             exit 1
           fi
+
+  # The library release (shyden-labs/repo-template#318). PASS_SHA is main's 5346bba (PR
+  # shyden-labs/repo-template#336): every required check passed on its pull request's head, and
+  # repo-template's App posted the fixture sign-off on it once (`self-test / fixture-sign-off`, never the
+  # real device context). Its required checks are named, not read from main's rules, so adding a check to
+  # main later cannot turn this case red. All three stage with npm's dry-run, so nothing reaches npm.
+  library-pass:
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  assert-library-pass:
+    needs: library-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: release-library.yml on the library staged the fixture
+        env:
+          RESULT: ${{ needs.library-pass.result }}
+          STAGED: ${{ needs.library-pass.outputs.staged }}
+        run: |
+          if [ "$RESULT" != success ] || [ "$STAGED" != "@shyden-labs/ci-fixture-library@0.0.0" ]; then
+            echo "::error title=self-test library-pass::release-library.yml ended $RESULT staging '$STAGED', expected success staging @shyden-labs/ci-fixture-library@0.0.0"
+            exit 1
+          fi
+
+  # The pull request's own head: not on main, merged from no pull request, and no sign-off.
+  library-gate-fail:
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: ${{ github.event.pull_request.head.sha }}
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  # The tarball says 0.0.1 but the tag says v0.0.0.
+  library-version-mismatch:
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library-version-mismatch
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  assert-library-fails:
+    needs: [library-gate-fail, library-version-mismatch]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Each case failed at its own job, and nothing after it ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.library-gate-fail.result }}
+          VERSION_RESULT: ${{ needs.library-version-mismatch.result }}
+        run: |
+          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | [.name, (.conclusion // "none")] | @tsv')"
+          conclusion() { awk -F'\t' -v suffix="$1" 'index($1, suffix) && substr($1, length($1) - length(suffix) + 1) == suffix { print $2 }' <<<"$jobs"; }
+          failed=0
+          expect() {
+            local got
+            got="$(conclusion "$1")"
+            if [ "$got" != "$2" ]; then
+              echo "::error title=self-test library-fails::job '$1' ended '${got:-missing}', expected $2"
+              failed=1
+            fi
+          }
+          [ "$GATE_RESULT" = failure ] || { echo "::error title=self-test library-gate-fail::ended $GATE_RESULT, expected failure"; failed=1; }
+          [ "$VERSION_RESULT" = failure ] || { echo "::error title=self-test library-version-mismatch::ended $VERSION_RESULT, expected failure"; failed=1; }
+          expect "library-gate-fail / gate" failure
+          expect "library-gate-fail / stage" skipped
+          expect "library-version-mismatch / gate" success
+          expect "library-version-mismatch / stage" failure
+          exit "$failed"
