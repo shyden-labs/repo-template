@@ -493,8 +493,10 @@ shyden.co.uk 4).
    old CI (it hosts nothing, so it cannot prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
    deploys, the front door and Access are proven here, along with its move from Cloudflare Pages to Workers.
-3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
-   playwright-devices (library kind), then steadyhand (extension kind). The mobile kind is built when
+3. Then one project at a time, each by its own session: playwright-devices (library kind), then Yawelo
+   Idle, ShyDesk, ShyTalk (web), then steadyhand (extension kind). Shyden moved playwright-devices first on
+   2026-12-10, because its security release waits on the switch (shyden-labs/repo-template#318,
+   shyden-labs/playwright-devices#137). The mobile kind is built when
    ShyTalk's native app work starts.
 4. Other projects stay frozen until their turn. Each switch is reversible (a revert restores the old
    workflows) until its first successful release on the new process; only then is `develop` deleted.
