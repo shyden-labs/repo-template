@@ -341,7 +341,8 @@ jobs:
     uses: $/.github/workflows/build-release.yml
     with:
       working-directory: tests/fixtures/ci/pass
-      build-command: npm pack
+      # The project's own code runs here, so it must not reach the OIDC token that signs and stages releases.
+      build-command: '[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && npm pack'
       artifact-path: ci-fixture-pass-0.0.0.tgz
 
   assert-build-release:
