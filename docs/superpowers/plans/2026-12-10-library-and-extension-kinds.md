@@ -1,0 +1,134 @@
+# Library and extension kinds Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Give the template a library release workflow (npm trusted publishing behind a gate and `prod` approval) now, for playwright-devices. Add the browser-extension workflows after it, for steadyhand (shyden-labs/repo-template#318).
+
+**Architecture:** A gate script (`scripts/release-gate.ts`) holds the gate's logic and is unit-tested with a stand-in GitHub API. It reads the tag commit's required checks from `main`'s rules and the device sign-off status. A tag-triggered entry workflow, `release-library.yml`, calls `build-release.yml` (the attested `npm pack`), runs the gate, then publishes that same tarball from a `prod`-environment job inside the entry file itself, because npm matches the registered workflow filename. The self-test calls the entry workflow through `workflow_call` with `dry-run: true`, once on a commit that passes the gate and once on one that fails it.
+
+**Tech Stack:** GitHub Actions, Node 26 with `--experimental-strip-types` scripts (as `scripts/*.ts` today), Vitest unit tests, npm CLI trusted publishing (OIDC).
+
+**Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md`, "The other kinds" and Releases step 5.
+
+## Global Constraints
+
+- Publish uses npm trusted publishing: OIDC, no token, provenance automatic. The publish job lives in the entry workflow itself, never a reusable one (spec: npm/documentation#1755).
+- Publish only after the gate finds every check green AND Shyden's device sign-off posted on the tag's commit by the project's App (`release / device-sign-off`, `SIGNOFF_CONTEXT` in `scripts/device-signoff.ts`), and after Shyden approves in the `prod` environment.
+- The tarball published is the one `build-release.yml` built and attested. It is verified with `gh attestation verify` before publishing, never rebuilt.
+- A skipped, neutral or missing required check is not green.
+- Actions are named by exact version tag. Run `gh actions-lock` after any `uses:` change (Shyden runs it if the App cannot). `workflow-lint`, shellcheck and zizmor must pass.
+- Every new self-test case and unit test is seen red first. Unit tests reach no network and start no process (the `gh` call is injected).
+- Hands-On: each red unit test's production code is Shyden's to type, sized by `~/.claude/hands-on-progress.md`.
+
+## Review Focus
+
+1. A tag on a commit that is not on `main` (a stray branch tag). Expected: the gate fails, naming the commit as not on `main`, except for a `hotfix/*` branch commit (the spec's hotfix path). Task 2's test `refuses a commit not on main or a hotfix branch` covers it.
+2. A required check that ran twice on the commit, red then green on a re-run. Expected: the newest run per check name counts. Task 2's test `takes the newest run of each check` covers it.
+3. A sign-off posted by a person or by a different App. Expected: the gate fails, naming the poster. Task 2's test `refuses a sign-off from anyone but the named App` covers it.
+4. The package version in `package.json` differs from the tag (`v0.4.0` tag, `0.3.9` package). Expected: the publish fails before npm, naming both. Task 3's self-test case `library-version-mismatch` covers it.
+5. A re-run of the release workflow after a successful publish. Expected: npm refuses the duplicate version, and the job fails naming npm's error. No check is added: npm itself guarantees this, and the value test says no guard of ours is needed.
+
+---
+
+## Part A: library kind (playwright-devices; P0)
+
+### Task 0: Measure first (no code)
+
+**Files:** none; results go in a comment on shyden-labs/repo-template#318.
+
+- [ ] **Step 1: Trial T1, does a disabled workflow stay callable?** On a scratch branch `trial/318-disabled-callable`, add `.github/workflows/trial-callee.yml` (`on: [workflow_call, push]` with one `echo` job) and `trial-caller.yml` (`on: workflow_dispatch`, `uses: $/.github/workflows/trial-callee.yml`). Run `gh workflow disable trial-callee.yml`, then `gh workflow run trial-caller.yml --ref trial/318-disabled-callable`. Record whether the callee job runs. Then delete the branch and both workflows (`gh workflow` entries vanish with the files).
+  - Callable: repo-template disables `release-library.yml` itself (added to `scripts/repo-setup.ts --kind starter` in Task 3), so its own tags never publish. Copies carry no repository guard.
+  - Not callable: `release-library.yml`'s `on.push` names `tags: ['v*']` and the gate job's first step fails with "repo-template publishes no package" when `github.repository == 'shyden-labs/repo-template'`. That is a loud red run, never a skip.
+- [ ] **Step 2: Trial T2, the npm CLI version.** Read `npm view npm version` and the npm docs page `https://docs.npmjs.com/trusted-publishers` (via the web-fetch agent). Record the minimum npm CLI version for trusted publishing and whether `npm publish <tarball> --dry-run` needs OIDC. Pin the publish job's npm to that version or newer, exactly (`npm install -g npm@<x.y.z>`).
+- [ ] **Step 3: The fixture sign-off.** Pick the pinned pass commit `PASS_SHA` = `main`'s head after the docs PR shyden-labs/repo-template#336 merges (`git rev-parse origin/main > .superpowers/sdd/318/pass-sha`). Shyden's App posts the fixture sign-off on it once, from the laptop: `gh api -X POST repos/shyden-labs/repo-template/statuses/$(cat .superpowers/sdd/318/pass-sha) -f state=success -f context='self-test / fixture-sign-off' -f description='Fixture for the library gate self-test; not a device sign-off'`. Read it back: the newest status under that context is `success` and its creator login ends `[bot]`.
+- [ ] **Step 4: Record `PASS_SHA`'s required checks.** List `main`'s required check names (`gh api repos/shyden-labs/repo-template/rules/branches/main --jq '[.[]|select(.type=="required_status_checks")|.parameters.required_status_checks[].context]'`) and confirm each has a newest check run with conclusion `success` on `PASS_SHA`. Record the list. It is the self-test's `required-checks` input (Task 3).
+- [ ] **Step 5: Comment the four results on shyden-labs/repo-template#318.**
+
+### Task 1: The library fixture
+
+**Files:**
+- Create: `tests/fixtures/ci/library/package.json`, `tests/fixtures/ci/library/index.js`, `tests/fixtures/ci/library-version-mismatch/package.json`, `tests/fixtures/ci/library-version-mismatch/index.js`
+
+- [ ] **Step 1:** `library/package.json`: `"name": "@shyden-labs/ci-fixture-library"`, `"version": "0.0.0"`, no `private`, `"files": ["index.js"]`, `"license": "Apache-2.0"`, `"repository": {"type": "git", "url": "git+https://github.com/shyden-labs/repo-template.git"}` (npm provenance checks `repository.url` against the publishing repository). `index.js`: `export default 'fixture';`.
+- [ ] **Step 2:** `library-version-mismatch/`: the same with `"version": "0.0.1"`. The self-test passes it the tag `v0.0.0`.
+- [ ] **Step 3:** Run `npm pack --dry-run` in each folder. Expected: one file, `index.js`, plus `package.json`. Folded into Task 3's commit.
+
+### Task 2: The gate script
+
+**Files:**
+- Create: `scripts/release-gate.ts`, `tests/unit/release-gate.test.ts`
+
+**Interfaces:**
+- Consumes: `SIGNOFF_CONTEXT` from `scripts/device-signoff.ts`; `runIfEntry` from `scripts/cli.ts`; `toolPath` from `scripts/tools.ts`.
+- Produces:
+  - `export interface GateInput { repo: string; sha: string; signoffContext: string; signoffApp: string; requiredChecks?: readonly string[] }`
+  - `export type GhApi = (path: string) => unknown` (parsed JSON of `gh api <path>`, paginated where the path lists)
+  - `export function releaseGate(input: GateInput, api: GhApi): string[]`: returns the failures, one line each; empty means the gate passes.
+  - `export function main(args: string[], say?: (line: string) => void): number`: CLI `node scripts/release-gate.ts <owner/repo> <sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>]`. It prints each failure as `::error title=release gate::<line>` and returns 1 when there are any. Otherwise it prints `release gate: passed on <sha12>` and returns 0.
+
+Rules the tests pin:
+- On `main` or a hotfix branch: `GET repos/{repo}/compare/main...{sha}` with `status` `behind` or `identical` passes. Otherwise check `GET repos/{repo}/commits/{sha}/branches-where-head` for a branch named `hotfix/v*`. If neither holds, the failure is `<sha12> is not on main or a hotfix/* branch`.
+- Required checks: `requiredChecks` when given (an empty list is a failure, `no required checks named`). Otherwise the contexts of `GET repos/{repo}/rules/branches/main` rules of type `required_status_checks`. For each name, take the newest (`completed_at`, then `id`) check run from `GET repos/{repo}/commits/{sha}/check-runs?per_page=100`. Missing gives `<name>: never ran on <sha12>`; any conclusion other than `success` gives `<name>: <conclusion>`.
+- Sign-off: take the first status under `signoffContext` in `GET repos/{repo}/commits/{sha}/statuses` (newest first). Missing gives `no <ctx> status on <sha12>`; not `success` gives `<ctx> reads <state>`; `creator.login !== signoffApp` gives `<ctx> was posted by <login>, not <app>`.
+
+- [ ] **Step 1: Write the failing tests** in `tests/unit/release-gate.test.ts`, one test per case, each feeding a stand-in `api` built from a path-to-JSON map:
+  - `passes a commit on main with every required check green and the App's sign-off` (expects `[]`)
+  - `refuses a commit not on main or a hotfix branch`
+  - `accepts a commit at the head of a hotfix/v* branch`
+  - `names a required check that never ran`
+  - `names a skipped required check` (conclusion `skipped` gives `ci / checks: skipped`)
+  - `takes the newest run of each check` (failure then success gives `[]`; success then failure gives the failure)
+  - `reads required checks from main's rules when none are named`
+  - `refuses an empty required-checks list`
+  - `names a missing sign-off`, `names a sign-off that is not success`, `refuses a sign-off from anyone but the named App`
+  - `reports every failure, not only the first` (two failures give two lines)
+  - `main` CLI: `rejects bad arguments with the usage line`, `prints each failure as an error annotation and returns 1`, `prints the pass line and returns 0`
+- [ ] **Step 2: Run** `npm run test:unit -- release-gate` (alone, its own Bash call). Expected: FAIL, the module is not found.
+- [ ] **Step 3: Write `scripts/release-gate.ts`.** The production code is Hands-On: hand Shyden each red test's piece at his level. The real `GhApi` runs `gh api --paginate --slurp <path>` through `toolPath('gh')` (without `--slurp`, gh prints one JSON document per page for object responses) and merges the pages: concatenate arrays, and for check runs concatenate each page's `check_runs`.
+- [ ] **Step 4: Run** the same command. Expected: PASS. Then `npm run lint`, `npm run typecheck`, `npm run format:check`.
+- [ ] **Step 5: Mutate once** (rule: mutation while writing): flip `!== signoffApp` to `===`, then drop the newest-first sort. Each mutation must turn a named test red. Restore.
+- [ ] **Step 6: Commit** `feat: the release gate script (Refs shyden-labs/repo-template#318)`.
+
+### Task 3: `release-library.yml` and its self-test
+
+**Files:**
+- Create: `.github/workflows/release-library.yml`
+- Modify: `.github/workflows/self-test.yml` (four jobs), `.github/workflows/actions.lock`, `scripts/repo-setup.ts` (only if T1 said disable), `tests/unit/repo-setup.test.ts` (same)
+
+**Interfaces:**
+- Consumes: `build-release.yml` (`working-directory`, `build-command: npm pack`, `artifact-path`; outputs `artifact-name`, `sha256`); `scripts/release-gate.ts` CLI.
+- Produces: `release-library.yml` with
+  - `on.push.tags: ['v*']` and `on.workflow_call.inputs`: `dry-run` (boolean, default false), `sha` (string, default empty), `tag` (string, default empty). `workflow_call` defaults cannot read the `github` context, so steps use `inputs.sha || github.sha` and `inputs.tag || github.ref_name`, `working-directory` (default `.`), `signoff-context` (default `release / device-sign-off`), `required-checks` (string, default empty, meaning read `main`'s rules).
+  - The project's App login comes from the repository variable `RELEASE_APP_LOGIN` (for example `playwright-devices-agent[bot]`). The self-test passes `signoff-app` as an input instead; a caller input wins over the variable.
+  - Jobs:
+    1. `gate` (contents: read, checks: read, statuses: read): checkout the running ref (not `sha`: the self-test's `PASS_SHA` predates `scripts/release-gate.ts`), set up Node from `docker/node/Dockerfile`, run the gate CLI against `inputs.sha || github.sha`.
+    2. `build` (`needs: gate`): `uses: $/.github/workflows/build-release.yml`.
+    3. `publish` (`needs: [gate, build]`, `environment: prod`, permissions `contents: read`, `id-token: write`, `attestations: read`): download the artifact; `gh attestation verify <tgz> --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/build-release.yml`; check that the tarball's `package/package.json` version equals `tag` without its `v` (else `::error::tag <tag> but package version <x>` and exit 1); pin npm per T2; then `npm publish <tgz>` plus `--dry-run` when `dry-run` is true.
+  - The `publish` job's `environment: prod` stays even on dry-run. Under the self-test it is `environment: ${{ inputs.dry-run && 'self-test' || 'prod' }}`, so a pull request never waits on Shyden. Create the `self-test` environment with no reviewers in `scripts/repo-setup.ts` for the starter kind. zizmor must accept the expression; if it flags it, stop and ask before any workaround.
+
+- [ ] **Step 1: Write the self-test cases first** in `self-test.yml`. Each calls `release-library.yml` with `dry-run: true`, and an `assert-*` job reads `needs.<job>.result` the way `assert-build-release` does:
+  - `library-pass`: `sha` = `PASS_SHA` (Task 0), `tag: v0.0.0`, `working-directory: tests/fixtures/ci/library`, `signoff-context: self-test / fixture-sign-off`, `signoff-app: repo-template-agent[bot]`, `required-checks:` the Task 0 list. `assert-library-pass` expects `success`, and the publish log line `+ @shyden-labs/ci-fixture-library@0.0.0` from npm's dry-run.
+  - `library-gate-fail`: the same but `sha: ${{ github.event.pull_request.head.sha }}` (no fixture sign-off there). `assert-library-gate-fail` expects `failure`, with the gate job failed and publish never run.
+  - `library-version-mismatch`: `PASS_SHA`, `working-directory: tests/fixtures/ci/library-version-mismatch`, `tag: v0.0.0`. `assert-library-version-mismatch` expects `failure` with the publish job failed at the version step.
+- [ ] **Step 2: Red on CI.** Commit the self-test jobs and fixtures alone, with `release-library.yml` holding only its `on:` block and one job that does `exit 1`, so the lint and parse checks still compile. Push to the PR as a draft. Read each `assert-library-*` failing by name. Commit `test: library release self-test cases, red (Refs shyden-labs/repo-template#318)`.
+- [ ] **Step 3: Write `release-library.yml`** per the Interfaces above. Workflow YAML is Hands-On only where his level covers it (level 1 to 2: the publish step's version check, given exactly). The rest is mine. Then `gh actions-lock`, and the T1 outcome (disable in `repo-setup.ts` with its unit test red first, or the repository guard step).
+- [ ] **Step 4: Green on CI.** Push. Every `assert-library-*` passes, every other required check stays green, and the workflow lint passes.
+- [ ] **Step 5:** Shyden adds `self-test / assert-library-pass`, `self-test / assert-library-gate-fail` and `self-test / assert-library-version-mismatch` to `main`'s required checks (his terminal; the App cannot). Read the ruleset back.
+- [ ] **Step 6: Commit** `feat: the library release workflow (Refs shyden-labs/repo-template#318)`.
+
+### Task 4: Adoption guide and release
+
+**Files:**
+- Modify: `docs/adopting.md` (a "Library kind" row and step: copy `release-library.yml`, `scripts/release-gate.ts`, `scripts/device-signoff.ts`; set `RELEASE_APP_LOGIN`; register the trusted publisher on npmjs.com with workflow filename `release-library.yml` and environment `prod`, which is Shyden's step), `docs/release-process.md` (the library path, one paragraph)
+
+- [ ] **Step 1:** Write both, then run the unit suite (docs text is pinned by tests).
+- [ ] **Step 2:** Squash-merge the PR when every required check is green on its head.
+- [ ] **Step 3:** Tell Shyden that Part A has landed. The release tag that playwright-devices copies (`v0.2.0` or the next free minor) is his call: ask. Then message playwright-devices-9d and steadyhand-54.
+
+## Part B: browser-extension kind (steadyhand; after Part A)
+
+Planned in full, in this file, before it starts, once Part A has landed and with steadyhand's session consulted (the spec leaves the Chrome Web Store test channel to its turn). The outline for estimating:
+
+- `release-extension.yml`: `build-release.yml` zips the built extension, then TEST and PROD Chrome Web Store uploads of that same attested zip, each through the PROD gate (`release-gate.ts`, plus the soak and blocking-issue checks that shyden-labs/repo-template#319 adds). The credential sits in the `test` and `prod` environments.
+- `pull-request.yml` gains an optional upload of the built extension as a workflow artifact (DEV: load unpacked).
+- Self-test: an extension fixture, the upload dry-run (the Chrome Web Store API has no dry-run, so "dry-run" stops after the attestation verify and an API auth-free payload check; to confirm at planning time), each case red first.
