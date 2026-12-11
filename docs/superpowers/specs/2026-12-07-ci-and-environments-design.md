@@ -282,8 +282,10 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
 ### The other kinds
 
 - **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the release tag is published to npm with trusted publishing (OIDC, no
-  token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
-  `prod` environment, from a job in the entry workflow itself, never a reusable one (npm matches the
+  token; provenance automatic, generally available since 2025-07-31) as a staged version (`npm stage
+  publish`, the only action the trusted publisher allows), which goes public when Shyden approves it on npm
+  with 2FA (his ruling 2026-12-10, following docs.npmjs.com/staged-publishing; no GitHub `prod` wait), from a
+  job in the entry workflow itself, never a reusable one (npm matches the
   workflow filename registered on npmjs.com, and a report on npm/documentation#1755 found only the
   caller's filename works; PyPI documents reusable workflows as unsupported, so every registry publish
   follows this rule), and only after the gate finds every check green and the full real-device run

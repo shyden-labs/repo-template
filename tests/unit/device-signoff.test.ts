@@ -43,6 +43,7 @@ describe('main', () => {
     ['an empty device list', ['shyden-labs/demo', 'v0.3.0', '--devices', ' ']],
     ['a repository without its owner', ['demo', 'v0.3.0', '--devices', 'Pixel 9']],
     ['a tag that is not a version', ['shyden-labs/demo', 'main', '--devices', 'Pixel 9']],
+    ['a short commit SHA', ['shyden-labs/demo', SHA.slice(0, 12), '--devices', 'Pixel 9']],
     ['another flag', ['shyden-labs/demo', 'v0.3.0', '--device', 'Pixel 9']],
   ])('refuses %s, naming the usage, and calls nothing', (_case, args) => {
     expect(() => main(args, say)).toThrow(USAGE);
@@ -73,6 +74,15 @@ describe('main', () => {
     expect(out).toEqual([
       `shyden-labs/demo v0.3.0-rc.1 (${SHA.slice(0, 12)}): ${SIGNOFF_CONTEXT} is success, posted by shyden-labs-demo[bot].`,
     ]);
+  });
+
+  it('takes the full commit SHA, so a library signs off before the tag that starts its release gate', () => {
+    gh.mockReturnValueOnce(`${SHA}\n`);
+    gh.mockReturnValueOnce('');
+    gh.mockReturnValueOnce(JSON.stringify([{ context: SIGNOFF_CONTEXT, state: 'success', creator: { login: 'shyden-labs-demo[bot]' } }]));
+    expect(main(['shyden-labs/demo', SHA, '--devices', 'Pixel 9'], say)).toBe(0);
+    expect(calls()[0]).toEqual(['api', `repos/shyden-labs/demo/commits/${SHA}`, '--jq', '.sha']);
+    expect(calls()[1]).toContain(`repos/shyden-labs/demo/statuses/${SHA}`);
   });
 
   it('writes to stdout when no writer is given', () => {

@@ -55,6 +55,19 @@ There are three environments:
     short-lived `hotfix/vX.Y.Z` branch from the live tag, where a session tags the patch release; the
     branch is deleted after. The candidate it replaced on TEST is redeployed, and its 24 hours start again.
 
+### A library's release
+
+A library (`--kind starter`, such as playwright-devices) has no TEST or PROD site, so `release-library.yml`
+takes the place of steps 6 to 8:
+
+1. The full real-device run passes on `main`'s latest commit. Shyden signs it off, and the session posts
+   that on the commit with `scripts/device-signoff.ts`, before any tag: the tag starts the release gate.
+2. Shyden says when, and the session pushes the tag `vX.Y.Z` on that commit. The tag and the version in
+   `package.json` must match.
+3. The gate checks the commit is on `main` (or a `hotfix/vX.Y.Z` branch), that every required check passed
+   on its pull request, and the sign-off. The package is then built, attested and staged on npm.
+4. Nothing is public until Shyden approves the staged version on npmjs.com with 2FA.
+
 ## What repo-template provides
 
 repo-template hosts nothing, so it holds the parts every project copies and proves them with its

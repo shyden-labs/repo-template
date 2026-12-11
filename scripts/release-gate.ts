@@ -1,0 +1,190 @@
+/**
+ * The release gate (shyden-labs/repo-template#318; the CI design's Releases, step 5, and "The other kinds"): a
+ * release workflow runs it before it stages or deploys anything, and it passes only when
+ *
+ *   1. the tag's commit is on `main`, or heads a `hotfix/vX.Y.Z` branch, and was merged into one of those;
+ *   2. every required check passed on the pull request the commit was merged from (a squash merge makes a new
+ *      commit that carries none of them: measured 2026-12-10 on shyden-labs/repo-template#336), reading both
+ *      check runs and commit statuses (`codecov/patch` and `SonarCloud Code Analysis` are statuses);
+ *   3. Shyden's device sign-off is the newest status under its context on the commit, and the project's App
+ *      posted it (`scripts/device-signoff.ts`).
+ *
+ *   node scripts/release-gate.ts <owner/repo> <sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>]
+ *
+ * Every failure is printed as an error annotation, not only the first.
+ */
+import { execFileSync } from 'node:child_process';
+import { runIfEntry } from './cli.ts';
+import { toolPath } from './tools.ts';
+
+export const USAGE =
+  'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>]';
+
+export interface GateInput {
+  repo: string;
+  sha: string;
+  signoffContext: string;
+  signoffApp: string;
+  /** The required checks; when absent, `main`'s ruleset names them. */
+  requiredChecks?: readonly string[];
+}
+
+/** The parsed answer of `gh api <path>`, every page merged into one. */
+export type GhApi = (path: string) => unknown;
+
+interface Status {
+  context: string;
+  state: string;
+  /** GitHub answers null when the poster's account is gone. */
+  creator: { login: string } | null;
+}
+
+interface CheckRun {
+  id: number;
+  name: string;
+  conclusion: string | null;
+  completed_at: string | null;
+}
+
+interface PullRequest {
+  merged_at: string | null;
+  merge_commit_sha: string | null;
+  head: { sha: string };
+  base: { ref: string };
+}
+
+interface Rule {
+  type: string;
+  parameters?: { required_status_checks?: { context: string }[] };
+}
+
+const short = (sha: string): string => sha.slice(0, 12);
+
+/** A branch a release may come from: `main`, or a hotfix branch named for its exact version, `hotfix/vX.Y.Z`. */
+export function isReleaseBranch(name: string): boolean {
+  if (name === 'main') return true;
+  return /^hotfix\/v\d+\.\d+\.\d+$/.test(name);
+}
+
+function onMainOrHotfix(input: GateInput, api: GhApi): string[] {
+  const { status } = api(`repos/${input.repo}/compare/main...${input.sha}`) as { status: string };
+  if (status === 'identical' || status === 'behind') return [];
+  const heads = api(`repos/${input.repo}/commits/${input.sha}/branches-where-head`) as { name: string }[];
+  if (heads.some((branch) => isReleaseBranch(branch.name))) return [];
+  return [`${short(input.sha)} is not on main or a hotfix/vX.Y.Z branch`];
+}
+
+function requiredNames(input: GateInput, api: GhApi): readonly string[] {
+  if (input.requiredChecks !== undefined) return input.requiredChecks;
+  const rules = api(`repos/${input.repo}/rules/branches/main`) as Rule[];
+  return rules
+    .filter((rule) => rule.type === 'required_status_checks')
+    .flatMap((rule) => rule.parameters?.required_status_checks ?? [])
+    .map((check) => check.context);
+}
+
+/** The newest run of a check: the latest completion, then the higher id; a run still going counts as newest. */
+function newer(a: CheckRun, b: CheckRun): CheckRun {
+  const at = (run: CheckRun): string => run.completed_at ?? '9999';
+  if (at(a) !== at(b)) return at(a) > at(b) ? a : b;
+  return a.id > b.id ? a : b;
+}
+
+function requiredChecks(input: GateInput, api: GhApi): string[] {
+  const names = requiredNames(input, api);
+  if (names.length === 0) return ['no required checks named'];
+
+  const pulls = api(`repos/${input.repo}/commits/${input.sha}/pulls`) as PullRequest[];
+  const merged = pulls.find((pull) => pull.merged_at !== null && pull.merge_commit_sha === input.sha);
+  if (merged === undefined) return [`${short(input.sha)} came from no merged pull request`];
+  if (!isReleaseBranch(merged.base.ref)) {
+    return [`${short(input.sha)} was merged into ${merged.base.ref}, not main or a hotfix/vX.Y.Z branch`];
+  }
+  const head = merged.head.sha;
+
+  const { check_runs: runs } = api(`repos/${input.repo}/commits/${head}/check-runs?per_page=100`) as { check_runs: CheckRun[] };
+  const statuses = api(`repos/${input.repo}/commits/${head}/statuses`) as Status[];
+
+  return names.flatMap((name) => {
+    const [first, ...others] = runs.filter((run) => run.name === name);
+    if (first !== undefined) {
+      const run = others.reduce((newest, other) => newer(newest, other), first);
+      if (run.completed_at === null) return [`${name}: not finished`];
+      return run.conclusion === 'success' ? [] : [`${name}: ${run.conclusion ?? 'no conclusion'}`];
+    }
+    const status = statuses.find((candidate) => candidate.context === name);
+    if (status === undefined) return [`${name}: never ran on ${short(head)}`];
+    return status.state === 'success' ? [] : [`${name}: ${status.state}`];
+  });
+}
+
+function signoff(input: GateInput, api: GhApi): string[] {
+  const statuses = api(`repos/${input.repo}/commits/${input.sha}/statuses`) as Status[];
+  const newest = statuses.find((status) => status.context === input.signoffContext);
+  if (newest === undefined) return [`no ${input.signoffContext} status on ${short(input.sha)}`];
+  if (newest.state !== 'success') return [`${input.signoffContext} reads ${newest.state}`];
+  const poster = newest.creator?.login ?? 'unknown';
+  if (poster !== input.signoffApp) {
+    return [`${input.signoffContext} was posted by ${poster}, not ${input.signoffApp}`];
+  }
+  return [];
+}
+
+/** Every reason the gate fails, one line each; empty means it passes. */
+export function releaseGate(input: GateInput, api: GhApi): string[] {
+  return [...onMainOrHotfix(input, api), ...requiredChecks(input, api), ...signoff(input, api)];
+}
+
+/** `gh api --paginate --slurp` prints every page in one array: lists are joined, check-run pages merged. */
+function mergePages(pages: unknown[]): unknown {
+  if (pages.every((page) => Array.isArray(page))) return (pages as unknown[][]).flat();
+  if (pages.every((page) => typeof page === 'object' && page !== null && 'check_runs' in page)) {
+    return { check_runs: (pages as { check_runs: CheckRun[] }[]).flatMap((page) => page.check_runs) };
+  }
+  return pages[0];
+}
+
+function ghApi(path: string): unknown {
+  const answer = execFileSync(toolPath('gh'), ['api', '--paginate', '--slurp', path], { encoding: 'utf8' });
+  return mergePages(JSON.parse(answer) as unknown[]);
+}
+
+function parseArgs(args: string[]): GateInput {
+  const [repo, sha, ...flags] = args;
+  if (repo === undefined || sha === undefined || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[0-9a-f]{40}$/.test(sha)) {
+    throw new Error(USAGE);
+  }
+  const values = new Map<string, string>();
+  for (let i = 0; i < flags.length; i += 2) {
+    const flag = flags[i] as string;
+    const value = flags[i + 1];
+    if (!['--signoff-context', '--signoff-app', '--required-checks'].includes(flag) || value === undefined) throw new Error(USAGE);
+    values.set(flag, value);
+  }
+  const signoffContext = values.get('--signoff-context')?.trim() ?? '';
+  const signoffApp = values.get('--signoff-app')?.trim() ?? '';
+  if (signoffContext === '' || signoffApp === '') throw new Error(USAGE);
+  const list = values.get('--required-checks');
+  const input: GateInput = { repo, sha, signoffContext, signoffApp };
+  if (list === undefined) return input;
+  return {
+    ...input,
+    requiredChecks: list
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name !== ''),
+  };
+}
+
+export function main(args: string[], say: (line: string) => void = (line) => void process.stdout.write(`${line}\n`)): number {
+  const input = parseArgs(args);
+  const failures = releaseGate(input, ghApi);
+  if (failures.length === 0) {
+    say(`release gate: passed on ${short(input.sha)}`);
+    return 0;
+  }
+  for (const failure of failures) say(`::error title=release gate::${failure}`);
+  return 1;
+}
+
+await runIfEntry(import.meta.url, main);
