@@ -21,8 +21,10 @@ const CHECKS: RequiredCheck[] = [
   { context: 'build', integrationId: 15368 },
   { context: 'codecov/patch', integrationId: 254 },
 ];
-const INPUT = { checks: CHECKS };
-const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...';
+/** The project's App, the one actor that may create, move or delete a release tag. */
+const RELEASE_APP_ID = 2421932;
+const INPUT = { checks: CHECKS, releaseAppId: RELEASE_APP_ID };
+const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id>...';
 
 const byName = (name: string): RulesetBody => {
   const found = desiredRulesets(INPUT).find((r) => r.name === name);
@@ -50,12 +52,21 @@ function asGitHubAnswers(body: RulesetBody, id: number): RulesetBody {
 }
 
 describe('desiredRulesets', () => {
-  it('gives two active branch rulesets, main on refs/heads/main and hotfix on refs/heads/hotfix/*', () => {
+  it('gives two active branch rulesets and one tag ruleset on refs/tags/v*', () => {
     const rulesets = desiredRulesets(INPUT);
     expect(rulesets.map((r) => [r.name, r.target, r.enforcement, r.conditions])).toEqual([
       ['main', 'branch', 'active', { ref_name: { include: ['refs/heads/main'], exclude: [] } }],
       ['hotfix', 'branch', 'active', { ref_name: { include: ['refs/heads/hotfix/*'], exclude: [] } }],
+      ['release-tags', 'tag', 'active', { ref_name: { include: ['refs/tags/v*'], exclude: [] } }],
     ]);
+  });
+
+  it('lets no one create, move or delete a release tag', () => {
+    expect(ruleTypes(byName('release-tags'))).toEqual(['creation', 'deletion', 'update']);
+  });
+
+  it("lets only the project's App past the tag ruleset, always", () => {
+    expect(byName('release-tags').bypass_actors).toEqual([{ actor_id: RELEASE_APP_ID, actor_type: 'Integration', bypass_mode: 'always' }]);
   });
 
   it('gives main every rule of the design', () => {
@@ -100,8 +111,8 @@ describe('desiredRulesets', () => {
     });
   });
 
-  it('lets no one past either ruleset', () => {
-    expect(desiredRulesets(INPUT).map((r) => r.bypass_actors)).toEqual([[], []]);
+  it('lets no one past either branch ruleset', () => {
+    expect([byName('main').bypass_actors, byName('hotfix').bypass_actors]).toEqual([[], []]);
   });
 });
 
@@ -112,12 +123,14 @@ describe('auditRulesets', () => {
   });
 
   it('names a missing ruleset', () => {
-    expect(auditRulesets([byName('main')], INPUT)).toEqual(['hotfix: missing']);
+    expect(auditRulesets([byName('main'), byName('release-tags')], INPUT)).toEqual(['hotfix: missing']);
   });
 
   it('names a ruleset whose bypass list GitHub hides from a non-admin', () => {
     const hidden = { ...byName('main'), bypass_actors: null };
-    expect(auditRulesets([hidden, byName('hotfix')], INPUT)).toEqual(['main: hides its bypass list; run this with admin rights']);
+    expect(auditRulesets([hidden, byName('hotfix'), byName('release-tags')], INPUT)).toEqual([
+      'main: hides its bypass list; run this with admin rights',
+    ]);
   });
 
   it('names a required check that counts from any app', () => {
@@ -130,7 +143,9 @@ describe('auditRulesets', () => {
           : r,
       ),
     };
-    expect(auditRulesets([loose, byName('hotfix')], INPUT)).toContain('a required check counts from any app: build');
+    expect(auditRulesets([loose, byName('hotfix'), byName('release-tags')], INPUT)).toContain(
+      'a required check counts from any app: build',
+    );
   });
 
   it('names a ruleset that takes another merge method', () => {
@@ -141,13 +156,13 @@ describe('auditRulesets', () => {
         r.type === 'pull_request' ? { ...r, parameters: { ...r.parameters, allowed_merge_methods: ['merge'] } } : r,
       ),
     };
-    expect(auditRulesets([merges, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+    expect(auditRulesets([merges, byName('hotfix'), byName('release-tags')], INPUT)).toEqual(['main: differs from the design']);
   });
 
   it('names a ruleset with a rule the design lacks', () => {
     const hotfix = byName('hotfix');
     const extra = { ...hotfix, rules: [...hotfix.rules, { type: 'deletion' }] };
-    expect(auditRulesets([byName('main'), extra], INPUT)).toEqual(['hotfix: differs from the design']);
+    expect(auditRulesets([byName('main'), extra, byName('release-tags')], INPUT)).toEqual(['hotfix: differs from the design']);
   });
 
   it('names a ruleset whose required checks are not enforced on a branch being created', () => {
@@ -158,17 +173,30 @@ describe('auditRulesets', () => {
         r.type === 'required_status_checks' ? { ...r, parameters: { ...r.parameters, do_not_enforce_on_create: true } } : r,
       ),
     };
-    expect(auditRulesets([skipped, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+    expect(auditRulesets([skipped, byName('hotfix'), byName('release-tags')], INPUT)).toEqual(['main: differs from the design']);
   });
 
   it('names a ruleset that lets someone past', () => {
     const bypassed = { ...byName('main'), bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }] };
-    expect(auditRulesets([bypassed, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+    expect(auditRulesets([bypassed, byName('hotfix'), byName('release-tags')], INPUT)).toEqual(['main: differs from the design']);
+  });
+
+  it('names a missing tag ruleset', () => {
+    expect(auditRulesets([byName('main'), byName('hotfix')], INPUT)).toEqual(['release-tags: missing']);
+  });
+
+  it('names a tag ruleset that lets another actor past', () => {
+    const tags = byName('release-tags');
+    const wider = {
+      ...tags,
+      bypass_actors: [...(tags.bypass_actors ?? []), { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }],
+    };
+    expect(auditRulesets([byName('main'), byName('hotfix'), wider], INPUT)).toEqual(['release-tags: differs from the design']);
   });
 
   it('names a ruleset in evaluate mode, which enforces nothing', () => {
     const evaluating = { ...byName('main'), enforcement: 'evaluate' };
-    expect(auditRulesets([evaluating, byName('hotfix')], INPUT)).toEqual(['main: differs from the design']);
+    expect(auditRulesets([evaluating, byName('hotfix'), byName('release-tags')], INPUT)).toEqual(['main: differs from the design']);
   });
 });
 
@@ -200,8 +228,28 @@ describe('main', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const ARGS = ['shyden-labs/demo', '--kind', 'starter', '--check', 'build=15368', '--check', 'codecov/patch=254'];
-  const WEB_ARGS = ['shyden-labs/demo', '--kind', 'web', '--check', 'build=15368', '--check', 'codecov/patch=254'];
+  const ARGS = [
+    'shyden-labs/demo',
+    '--kind',
+    'starter',
+    '--release-app',
+    '2421932',
+    '--check',
+    'build=15368',
+    '--check',
+    'codecov/patch=254',
+  ];
+  const WEB_ARGS = [
+    'shyden-labs/demo',
+    '--kind',
+    'web',
+    '--release-app',
+    '2421932',
+    '--check',
+    'build=15368',
+    '--check',
+    'codecov/patch=254',
+  ];
   const SHYDEN_ID = 4242;
   const SECURE = desiredSecurity().repository.security_and_analysis;
   const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
@@ -243,22 +291,25 @@ describe('main', () => {
       environmentCount?: number;
     } = {},
   ): void {
-    const [main, hotfix] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody];
-    const readBack = overrides.readBack ?? [asGitHubAnswers(main, 11), asGitHubAnswers(hotfix, 12)];
+    const [main, hotfix, tags] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody, RulesetBody];
+    const readBack = overrides.readBack ?? [asGitHubAnswers(main, 11), asGitHubAnswers(hotfix, 12), asGitHubAnswers(tags, 13)];
     gh.mockReturnValueOnce(json(existing));
     gh.mockReturnValueOnce(json({ ...main, id: 11 }));
     gh.mockReturnValueOnce(json({ ...hotfix, id: 12 }));
-    existing.filter((r) => r.name !== 'main' && r.name !== 'hotfix').forEach(() => gh.mockReturnValueOnce(''));
+    gh.mockReturnValueOnce(json({ ...tags, id: 13 }));
+    existing.filter((r) => !['main', 'hotfix', 'release-tags'].includes(r.name)).forEach(() => gh.mockReturnValueOnce(''));
     gh.mockReturnValueOnce(
       json(
         overrides.after ?? [
           { id: 11, name: 'main' },
           { id: 12, name: 'hotfix' },
+          { id: 13, name: 'release-tags' },
         ],
       ),
     );
     gh.mockReturnValueOnce(json(readBack[0]));
     gh.mockReturnValueOnce(json(readBack[1]));
+    gh.mockReturnValueOnce(json(readBack[2]));
     gh.mockReturnValueOnce(json({}));
     gh.mockReturnValueOnce(json({ ...SETTINGS, ...overrides.repository, name: 'demo' }));
     gh.mockReturnValueOnce('');
@@ -314,6 +365,9 @@ describe('main', () => {
     ['two kinds', ['shyden-labs/demo', '--kind', 'web', '--kind', 'starter', '--check', 'build=15368']],
     ['a repository without its owner', ['demo', '--check', 'build=15368']],
     ['another flag', ['shyden-labs/demo', '--app-id', 'build=15368']],
+    ['no release app', ['shyden-labs/demo', '--kind', 'starter', '--check', 'build=15368']],
+    ['a release app that is not a number', ['shyden-labs/demo', '--kind', 'starter', '--release-app', 'agent', '--check', 'build=15368']],
+    ['two release apps', ['shyden-labs/demo', '--kind', 'starter', '--release-app', '1', '--release-app', '2', '--check', 'build=15368']],
     ['a check with no value after it', ['shyden-labs/demo', '--check']],
     ['a check with no app id', ['shyden-labs/demo', '--check', 'build']],
     ['a check whose app id is not a number', ['shyden-labs/demo', '--check', 'build=actions']],
@@ -322,17 +376,19 @@ describe('main', () => {
     expect(gh).not.toHaveBeenCalled();
   });
 
-  it('creates both rulesets, sets the repository, reads everything back and names the step no API sets', () => {
+  it('creates every ruleset, sets the repository, reads everything back and names the step no API sets', () => {
     queue([]);
     expect(main(ARGS)).toBe(0);
-    const [main_, hotfix] = desiredRulesets(INPUT);
+    const [main_, hotfix, tags] = desiredRulesets(INPUT);
     expect(calls()).toEqual([
       [['api', 'repos/shyden-labs/demo/rulesets?includes_parents=false'], undefined],
       [['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'], json(main_)],
       [['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'], json(hotfix)],
+      [['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'], json(tags)],
       [['api', 'repos/shyden-labs/demo/rulesets?includes_parents=false'], undefined],
       [['api', 'repos/shyden-labs/demo/rulesets/11'], undefined],
       [['api', 'repos/shyden-labs/demo/rulesets/12'], undefined],
+      [['api', 'repos/shyden-labs/demo/rulesets/13'], undefined],
       [['api', '-X', 'PATCH', 'repos/shyden-labs/demo', '--input', '-'], json(SETTINGS)],
       [['api', 'repos/shyden-labs/demo'], undefined],
       [['api', '-X', 'PUT', 'repos/shyden-labs/demo/immutable-releases'], undefined],
@@ -349,8 +405,8 @@ describe('main', () => {
     ]);
     expect(gh.mock.calls.every(([file]) => file === '/fixed/gh')).toBe(true);
     expect(out.join('')).toBe(
-      'main: create\nhotfix: create\n' +
-        'shyden-labs/demo: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n' +
+      'main: create\nhotfix: create\nrelease-tags: create\n' +
+        'shyden-labs/demo: rulesets main, hotfix/* and release-tags read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n' +
         'shyden-labs/demo: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; environments as a starter: none.\n' +
         'Last step, by hand (no API sets it): Settings > Actions > Policies > New policy (Active, All workflows), tick "Require lockfile".\n',
     );
@@ -365,16 +421,23 @@ describe('main', () => {
     expect(main(ARGS)).toBe(0);
     expect(
       calls()
-        .slice(1, 6)
+        .slice(1, 7)
         .map(([args]) => args),
     ).toEqual([
       ['api', '-X', 'PUT', 'repos/shyden-labs/demo/rulesets/11', '--input', '-'],
+      ['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'],
       ['api', '-X', 'POST', 'repos/shyden-labs/demo/rulesets', '--input', '-'],
       ['api', '-X', 'DELETE', 'repos/shyden-labs/demo/rulesets/7'],
       ['api', '-X', 'DELETE', 'repos/shyden-labs/demo/rulesets/8'],
       ['api', 'repos/shyden-labs/demo/rulesets?includes_parents=false'],
     ]);
-    expect(out.slice(0, 4)).toEqual(['main: update\n', 'hotfix: create\n', 'develop: delete\n', 'main-merges: delete\n']);
+    expect(out.slice(0, 5)).toEqual([
+      'main: update\n',
+      'hotfix: create\n',
+      'release-tags: create\n',
+      'develop: delete\n',
+      'main-merges: delete\n',
+    ]);
   });
 
   it('fails naming an old ruleset that is still there when read back', () => {
@@ -389,10 +452,10 @@ describe('main', () => {
   });
 
   it('fails naming each problem when the rulesets read back short', () => {
-    const [main_, hotfix] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody];
-    queue([], { readBack: [{ ...main_, bypass_actors: null }, hotfix] });
+    const [main_, hotfix, tags] = desiredRulesets(INPUT) as [RulesetBody, RulesetBody, RulesetBody];
+    queue([], { readBack: [{ ...main_, bypass_actors: null }, hotfix, tags] });
     expect(() => main(ARGS)).toThrow('read back, the rulesets fall short:\n  main: hides its bypass list; run this with admin rights');
-    expect(gh).toHaveBeenCalledTimes(6);
+    expect(gh).toHaveBeenCalledTimes(8);
   });
 
   it('fails naming each repository setting that reads back wrong', () => {
@@ -400,7 +463,7 @@ describe('main', () => {
     expect(() => main(ARGS)).toThrow(
       'read back, the repository falls short:\n  allow_merge_commit is true, wants false\n  squash_merge_commit_title is COMMIT_OR_PR_TITLE, wants PR_TITLE',
     );
-    expect(gh).toHaveBeenCalledTimes(8);
+    expect(gh).toHaveBeenCalledTimes(10);
   });
 
   it('fails when immutable releases read back off', () => {
@@ -431,7 +494,7 @@ describe('main', () => {
   it("creates a web app's three environments, adds the v* tag policy where missing, and reads them back", () => {
     queue([], { kind: 'web' });
     expect(main(WEB_ARGS)).toBe(0);
-    const tail = calls().slice(18);
+    const tail = calls().slice(20);
     const envs = desiredEnvironments('web', SHYDEN_ID);
     expect(tail).toEqual([
       [['api', 'users/ShydenMcM'], undefined],
