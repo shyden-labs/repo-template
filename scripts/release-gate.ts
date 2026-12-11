@@ -106,9 +106,9 @@ function requiredChecks(input: GateInput, api: GhApi): string[] {
   const statuses = api(`repos/${input.repo}/commits/${head}/statuses`) as Status[];
 
   return names.flatMap((name) => {
-    const named = runs.filter((run) => run.name === name);
-    if (named.length > 0) {
-      const run = named.reduce(newer);
+    const [first, ...others] = runs.filter((run) => run.name === name);
+    if (first !== undefined) {
+      const run = others.reduce((newest, other) => newer(newest, other), first);
       if (run.completed_at === null) return [`${name}: not finished`];
       return run.conclusion === 'success' ? [] : [`${name}: ${run.conclusion ?? 'no conclusion'}`];
     }

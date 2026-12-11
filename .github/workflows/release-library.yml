@@ -124,7 +124,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: ${{ needs.build.outputs.artifact-name }}
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: release
       - name: The tarball is the one build-release.yml attested in this repository
         env:

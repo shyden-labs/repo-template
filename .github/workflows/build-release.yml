@@ -30,9 +30,9 @@ on:
         type: string
         required: true
     outputs:
-      artifact-name:
-        description: The workflow artifact holding the build.
-        value: ${{ jobs.build.outputs.artifact-name }}
+      artifact-id:
+        description: The workflow artifact holding the build, by ID, because one run can hold two with the same name.
+        value: ${{ jobs.build.outputs.artifact-id }}
       sha256:
         description: The build's SHA-256.
         value: ${{ jobs.build.outputs.sha256 }}
@@ -50,7 +50,7 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     outputs:
-      artifact-name: release-build
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -94,6 +94,7 @@ jobs:
           fi
           echo "sha256=$(sha256sum "$ARTIFACT_PATH" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
+        id: upload
         with:
           name: release-build
           path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
@@ -112,7 +113,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: ${{ needs.build.outputs.artifact-name }}
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
           path: release
       - uses: actions/attest@v4.2.2
         with:
