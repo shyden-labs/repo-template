@@ -32,7 +32,8 @@ There are three environments:
 
 5. **Shyden says when to release.** A session pushes the tag `vX.Y.Z` on `main`'s latest commit, acting as
    the project's App. The version follows the titles since the last release: a breaking change raises the
-   major number, a feature the minor, a fix the patch.
+   major number, a feature the minor, a fix the patch. Only that App can create, move or delete a `v*` tag
+   (the `release-tags` ruleset), so nothing else can start a release.
 6. **The tag builds the release once.** `build-release.yml` installs, builds, attests the build (GitHub
    artifact attestations) and hands it on; the project's entry workflow verifies the attestation and
    creates the GitHub pre-release with the build and its SHA-256 attached. Releases are immutable: a
