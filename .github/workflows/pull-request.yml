@@ -43,6 +43,11 @@ jobs:
       id-token: write
       # build-release.yml attests the stand-in project's build.
       attestations: write
+      # release-library.yml's gate reads the commit's checks and statuses (shyden-labs/repo-template#318),
+      # and assert-library-fails reads which job of each case failed.
+      checks: read
+      statuses: read
+      actions: read
     uses: $/.github/workflows/self-test.yml
 
   # GitHub's checker and shellcheck, zizmor and the lockfile check, on every workflow and action.

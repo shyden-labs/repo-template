@@ -1,7 +1,9 @@
 # The release build (shyden-labs/repo-template#292, Task 5; design, Releases): each web project's
 # tag-triggered entry workflow calls this once per release tag. It installs, builds, attests the build
 # with GitHub's artifact attestation (`actions/attest`) and uploads it as a workflow artifact, so every
-# later step (the pre-release asset, TEST, then PROD) takes this same file. Publishing the pre-release
+# later step (the pre-release asset, TEST, then PROD) takes this same file. The build job runs the project's
+# own code and its packages', so it holds no signing permission; a second job, running none of it, signs the
+# file (shyden-labs/repo-template#318; SLSA's "Provenance is Unforgeable"). Publishing the pre-release
 # holds `contents: write`, so it lives in the entry workflow, built and proven in the shyden.co.uk pilot:
 # GitHub checks every job's permissions against its caller's before a run starts, skipped jobs included,
 # so a publish job here would make the pull-request self-test that proves this build grant write too.
@@ -28,9 +30,9 @@ on:
         type: string
         required: true
     outputs:
-      artifact-name:
-        description: The workflow artifact holding the build.
-        value: ${{ jobs.build.outputs.artifact-name }}
+      artifact-id:
+        description: The workflow artifact holding the build, by ID.
+        value: ${{ jobs.build.outputs.artifact-id }}
       sha256:
         description: The build's SHA-256.
         value: ${{ jobs.build.outputs.sha256 }}
@@ -42,15 +44,13 @@ jobs:
     name: build
     permissions:
       contents: read # checkout
-      id-token: write # the attestation is signed with GitHub's OIDC token
-      attestations: write # and stored in the repository
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
         working-directory: ${{ inputs.working-directory }}
     outputs:
-      artifact-name: release-build
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
       sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -68,8 +68,8 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # This job holds write permissions, so it restores no cache: setup-node would turn npm's cache on by
-      # itself when package.json names npm.
+      # What this job builds is signed and released, so it restores no cache: setup-node would turn npm's
+      # cache on by itself when package.json names npm.
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -93,13 +93,29 @@ jobs:
             exit 1
           fi
           echo "sha256=$(sha256sum "$ARTIFACT_PATH" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest@v4.2.2
-        with:
-          subject-path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
       - uses: actions/upload-artifact@v7.0.2
+        id: upload
         with:
-          name: release-build
+          # Named by its contents: the download action sees only the newest of several uploads that share a name.
+          name: release-build-${{ steps.digest.outputs.sha256 }}
           path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
           if-no-files-found: error
           # The entry workflow takes the file in the same run; the pre-release asset is the kept copy.
           retention-days: 1
+
+  attest:
+    name: attest
+    needs: build
+    permissions:
+      id-token: write # the attestation is signed with GitHub's OIDC token
+      attestations: write # and stored in the repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: release
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: release/*

@@ -1,0 +1,186 @@
+# The library release (shyden-labs/repo-template#318; design, "The other kinds"). A library project copies this
+# file as it is and registers it on npmjs.com as its trusted publisher (workflow filename
+# `release-library.yml`, no environment, allowed actions: stage publish only). npm matches the filename of the
+# workflow a run started from, so the stage job lives here, never in a reusable workflow.
+#
+# A `v*` tag runs it: the gate (scripts/release-gate.ts) passes only when the tag's commit is on `main` (or
+# heads a `hotfix/vX.Y.Z` branch), every required check passed on the pull request it came from, and Shyden's
+# device sign-off was posted on it by the project's App (repository variable `RELEASE_APP_LOGIN`, such as
+# `playwright-devices-agent[bot]`). Then `build-release.yml` packs and attests the tarball, and the stage job
+# verifies that same tarball and stages it on npm with OIDC (no token). Nothing is public until Shyden
+# approves the staged version on npm with 2FA (his ruling 2026-12-10, following docs.npmjs.com/staged-publishing).
+#
+# The self-test calls it through `workflow_call` with `dry-run: true`, so npm reports what it would stage and
+# changes nothing.
+name: release-library
+on:
+  push:
+    tags: ['v*']
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Stage with npm's --dry-run, which changes nothing.
+        type: boolean
+        default: false
+      sha:
+        description: The commit to gate; empty means the commit that started the run.
+        type: string
+        default: ''
+      tag:
+        description: The release tag; empty means the tag that started the run.
+        type: string
+        default: ''
+      working-directory:
+        description: The library's folder; the self-test points it at a stand-in library.
+        type: string
+        default: .
+      signoff-context:
+        description: The device sign-off's status context; empty means `release / device-sign-off`.
+        type: string
+        default: ''
+      signoff-app:
+        description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
+        type: string
+        default: ''
+      required-checks:
+        description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
+        type: string
+        default: ''
+    outputs:
+      staged:
+        description: The package and version npm staged, such as `@scope/name@1.2.3`.
+        value: ${{ jobs.stage.outputs.staged }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: gate
+    permissions:
+      contents: read # checkout, and the compare and rules reads
+      checks: read # the required check runs
+      statuses: read # the required statuses and the device sign-off
+      pull-requests: read # the pull request the commit came from
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # The running ref, not the gated commit: the self-test gates a commit older than the gate script.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: The release gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha || github.sha }}
+          SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
+          SIGNOFF_APP: ${{ inputs.signoff-app || vars.RELEASE_APP_LOGIN }}
+          REQUIRED_CHECKS: ${{ inputs.required-checks }}
+        run: |
+          extra=()
+          if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
+          node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$SHA" \
+            --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" "${extra[@]}"
+
+  build:
+    needs: gate
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      working-directory: ${{ inputs.working-directory || '.' }}
+      build-command: mkdir -p "$RUNNER_TEMP/pack" && npm pack --pack-destination "$RUNNER_TEMP/pack" && mv "$RUNNER_TEMP"/pack/*.tgz package.tgz
+      artifact-path: package.tgz
+
+  stage:
+    name: stage
+    needs: [gate, build]
+    permissions:
+      contents: read # checkout, for the Node version
+      id-token: write # npm's trusted publishing signs in with GitHub's OIDC token
+      attestations: read # the build's attestation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      staged: ${{ steps.stage.outputs.staged }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: release
+      - name: The tarball is the one build-release.yml attested in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify release/package.tgz --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # This job holds id-token: write, so it restores no cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: The package version is the tag's
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          if [ "$version" = "$TAG" ]; then
+            echo "::error title=release-library::The tag '$TAG' is not v<version>"
+            exit 1
+          fi
+          packed="$(tar -xzOf release/package.tgz package/package.json |
+            node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).version)')"
+          if [ "$packed" != "$version" ]; then
+            echo "::error title=release-library::The tag is $TAG, but the tarball's package.json says $packed"
+            exit 1
+          fi
+          echo "The tarball's version $packed is the tag's"
+      # Staged publishing needs npm 11.15.0 or later (docs.npmjs.com/staged-publishing); the pinned Node carries
+      # it (26.13.1 ships npm 11.20.0, nodejs.org/dist/index.json, read 2026-12-10). An older npm fails here
+      # with an unknown command.
+      - name: Stage on npm
+        id: stage
+        timeout-minutes: 5
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          flags=()
+          if [ "$DRY_RUN" = true ]; then flags=(--dry-run); fi
+          out="$(npm stage publish ./release/package.tgz "${flags[@]}" 2>&1)" || { echo "$out"; exit 1; }
+          echo "$out"
+          staged="$(sed -nE 's/^\+ (.+) \(staged\)$/\1/p' <<<"$out")"
+          if [ -z "$staged" ]; then
+            echo "::error title=release-library::npm named no staged package"
+            exit 1
+          fi
+          echo "staged=$staged" >> "$GITHUB_OUTPUT"
+          echo "::notice title=release-library::Staged $staged. Approve it on npmjs.com > Staged Packages, with 2FA."

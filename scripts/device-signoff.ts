@@ -5,7 +5,10 @@
  * as a status on the tag's commit (the gate accepts it only from that App)". Run it only once he has said
  * so, from the laptop, where gh acts as the App:
  *
- *   node scripts/device-signoff.ts <owner/repo> <vX.Y.Z tag> --devices "<every device, comma-separated>"
+ *   node scripts/device-signoff.ts <owner/repo> <vX.Y.Z tag or full commit SHA> --devices "<every device, comma-separated>"
+ *
+ * A library names the commit, because pushing its tag starts the release gate, which already expects the
+ * sign-off (shyden-labs/repo-template#318). Every other kind names the tag.
  *
  * It reads the status back and fails unless the newest one under the context is a success an App posted.
  */
@@ -16,7 +19,8 @@ import { toolPath } from './tools.ts';
 /** The status context the PROD gate reads (shyden-labs/repo-template#319): one name, used by both. */
 export const SIGNOFF_CONTEXT = 'release / device-sign-off';
 
-export const USAGE = 'usage: node scripts/device-signoff.ts <owner/repo> <vX.Y.Z tag> --devices "<device>, <device>, ..."';
+export const USAGE =
+  'usage: node scripts/device-signoff.ts <owner/repo> <vX.Y.Z tag or full commit SHA> --devices "<device>, <device>, ..."';
 
 /** GitHub's limit on a status's description. */
 const DESCRIPTION_LIMIT = 140;
@@ -44,7 +48,8 @@ export function main(args: string[], say: (line: string) => void = (line) => voi
     repo === undefined ||
     tag === undefined ||
     !/^[\w.-]+\/[\w.-]+$/.test(repo) ||
-    !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag) ||
+    // A version tag, or a full commit SHA
+    !(/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag) || /^[0-9a-f]{40}$/.test(tag)) ||
     flag !== '--devices' ||
     devices === ''
   ) {

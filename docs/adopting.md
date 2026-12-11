@@ -37,6 +37,7 @@ From the template release named in the pull request, copy:
 | `.github/workflows/pull-request.yml`, `checks.yml`, `sonarcloud.yml` | The pull-request checks. Edit `pull-request.yml`'s SonarCloud project key and source folders. |
 | `.github/workflows/workflow-lint.yml`, `scripts/workflow-lint/` | The workflow checks (GitHub's checker, shellcheck, zizmor, the lockfile). |
 | `.github/workflows/build-release.yml` | The release build. |
+| `.github/workflows/release-library.yml`, `scripts/release-gate.ts`, `scripts/device-signoff.ts` | A library's release to npm; libraries only. See [A library's npm setup](#a-librarys-npm-setup). |
 | `.github/workflows/visual.yml`, `visual-capture.yml`, `scripts/playwright-image.ts` | A web app's visual baseline check and its by-hand baseline capture; call `visual.yml` from the pull-request workflow. Its image is one literal pinned by digest: set it, in both places, to the image of the project's locked `@playwright/test`, and move it with every bump of that (the check's first step fails until it does). |
 | `.github/workflows/daily.yml`, `token-expiry.yml`, `.github/actions/heartbeat/` | The daily jobs and their heartbeat (step 4). |
 | `.github/workflows/dependabot-automerge.yml`, `.github/dependabot.yml` | Dependabot. List the project's own ecosystems in `dependabot.yml`. |
@@ -52,6 +53,16 @@ The template's self-test (`self-test.yml`, `tests/fixtures/ci/`) stays in the te
 workflows, and a project's own pull requests prove its copy. Then run `gh actions-lock` on the branch:
 the repository's "Require lockfile" policy refuses to start any workflow missing from
 `.github/workflows/actions.lock`.
+
+### A library's npm setup
+
+Once, before the first release through `release-library.yml`:
+
+1. Set the repository variable `RELEASE_APP_LOGIN` to the project's App, such as `playwright-devices-agent[bot]`.
+2. Make `package.json`'s `repository.url` match the GitHub repository exactly; npm compares the two.
+3. Shyden adds the trusted publisher in the package's settings on npmjs.com: GitHub Actions, the repository,
+   workflow filename `release-library.yml`, no environment, and `npm stage publish` as the only allowed action.
+4. Shyden sets the package's publishing access there to require two-factor authentication and disallow tokens.
 
 ## 3. ESLint, Prettier, husky and lint-staged
 
