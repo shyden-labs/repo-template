@@ -56,6 +56,8 @@ permissions: {}
 jobs:
   gate:
     name: gate
+    # A release tag on the template itself releases no library (shyden-labs/repo-template#340).
+    if: ${{ github.event_name != 'push' || !github.event.repository.is_template }}
     permissions:
       contents: read # checkout, and the compare and rules reads
       checks: read # the required check runs
