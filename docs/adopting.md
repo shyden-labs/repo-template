@@ -125,17 +125,19 @@ check with its outcome, so a run that fails or never arrives emails Shyden.
 As the operator, in Shyden's own terminal (rulesets and environments need admin rights):
 
 ```sh
-node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id> ...
+node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id> ...
 ```
 
 - `--kind web` for a web app, which creates the `dev`, `test` and `prod` environments; `--kind starter` for
   a repository that deploys nothing.
+- `--release-app` is the ID of the project's own App (its settings page on GitHub, "App ID"). Only that App
+  can then create, move or delete a `v*` tag, so nobody else can start a release.
 - One `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368,
   Codecov 254, SonarCloud 12526).
 - It reads everything back and fails naming what falls short, including any environment outside its kind.
   It never deletes an environment.
 - The "Require lockfile" Actions policy has no API: add it by hand in Settings, Actions, Policies.
-- It writes the new `main` and `hotfix/*` rulesets first, then deletes every other repository ruleset
+- It writes the new `main`, `hotfix/*` and `release-tags` rulesets first, then deletes every other repository ruleset
   (`develop`'s included). It does not touch classic branch protection: if
   `gh api repos/<owner/repo>/branches/<branch>/protection` answers for a branch, delete that protection by
   hand once the rulesets read back.
