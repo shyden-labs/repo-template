@@ -31,7 +31,7 @@ on:
         required: true
     outputs:
       artifact-id:
-        description: The workflow artifact holding the build, by ID, because one run can hold two with the same name.
+        description: The workflow artifact holding the build, by ID.
         value: ${{ jobs.build.outputs.artifact-id }}
       sha256:
         description: The build's SHA-256.
@@ -96,7 +96,8 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         id: upload
         with:
-          name: release-build
+          # Named by its contents: the download action sees only the newest of several uploads that share a name.
+          name: release-build-${{ steps.digest.outputs.sha256 }}
           path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
           if-no-files-found: error
           # The entry workflow takes the file in the same run; the pre-release asset is the kept copy.
