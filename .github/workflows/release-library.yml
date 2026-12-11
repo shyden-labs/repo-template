@@ -175,7 +175,7 @@ jobs:
         run: |
           flags=()
           if [ "$DRY_RUN" = true ]; then flags=(--dry-run); fi
-          out="$(npm stage publish release/package.tgz "${flags[@]}" 2>&1)" || { echo "$out"; exit 1; }
+          out="$(npm stage publish ./release/package.tgz "${flags[@]}" 2>&1)" || { echo "$out"; exit 1; }
           echo "$out"
           staged="$(sed -nE 's/^\+ (.+) \(staged\)$/\1/p' <<<"$out")"
           if [ -z "$staged" ]; then
