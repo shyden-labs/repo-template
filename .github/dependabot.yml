@@ -13,6 +13,11 @@ updates:
     directories: ['/', '/tests/fixtures/ci/visual-*']
     schedule:
       interval: 'weekly'
+    # No typescript-eslint release accepts these yet, and trying one fails the whole run. Remove this
+    # when one does (shyden-labs/repo-template#127); tests/unit/supply-chain.test.ts goes red then.
+    ignore:
+      - dependency-name: 'typescript'
+        versions: ['>=6.1.0']
     cooldown:
       default-days: 7
     open-pull-requests-limit: 10
