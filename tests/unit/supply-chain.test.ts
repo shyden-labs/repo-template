@@ -83,6 +83,21 @@ describe('Dependabot keeps the pins from rotting', () => {
     expect(count(config, /\n {4}cooldown:\n {6}default-days: 7(?=\n|$)/)).toBe(count(config, /package-ecosystem:/));
   });
 
+  // Dependabot's npm run fails trying a TypeScript that typescript-eslint refuses. The bound is read from the
+  // lockfile, so a typescript-eslint that accepts more turns this red (shyden-labs/repo-template#127).
+  it('has the npm updater ignore the TypeScript versions the installed typescript-eslint refuses', () => {
+    const { packages } = JSON.parse(readFileSync('package-lock.json', 'utf8')) as {
+      packages: Record<string, { peerDependencies?: Record<string, string> }>;
+    };
+    const accepted = packages['node_modules/typescript-eslint']?.peerDependencies?.typescript;
+    const [, refusedFrom = 'no upper bound'] = accepted?.split('<') ?? [];
+    const npmEntry = configBody().split('- package-ecosystem:')[1];
+
+    expect(npmEntry).toContain(
+      ['    ignore:', "      - dependency-name: 'typescript'", `        versions: ['>=${refusedFrom}']`].join('\n'),
+    );
+  });
+
   // `/` alone reads only .github/workflows and a root action.yml, so the SHA pins in .github/actions would rot.
   it('has the github-actions updater read the workflows and every local action', () => {
     expect(configBody()).toContain(["  - package-ecosystem: 'github-actions'", "    directories: ['/', '/.github/actions/*']"].join('\n'));
