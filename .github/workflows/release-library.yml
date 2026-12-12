@@ -167,7 +167,7 @@ jobs:
           fi
           echo "The tarball's version $packed is the tag's"
       # Staged publishing needs npm 11.15.0 or later (docs.npmjs.com/staged-publishing); the pinned Node carries
-      # it (26.13.1 ships npm 11.20.0, nodejs.org/dist/index.json, read 2026-12-10). An older npm fails here
+      # it (26.15.0 ships npm 11.21.3, nodejs.org/dist/index.json, read 2026-12-13). An older npm fails here
       # with an unknown command.
       - name: Stage on npm
         id: stage
