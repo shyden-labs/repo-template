@@ -66,8 +66,18 @@ jobs:
         id: shellcheck
         env:
           GH_TOKEN: ${{ github.token }}
+        # A download that fails is tried again in this step, up to 3 times, 15 s apart, each failure named
+        # (Shyden, 2026-12-13, shyden-labs/repo-template#351).
         run: |
-          release="$(gh api repos/koalaman/shellcheck/releases/latest)"
+          for attempt in 1 2 3; do
+            release="$(gh api repos/koalaman/shellcheck/releases/latest)" && break
+            echo "::warning::Download $attempt of 3 of shellcheck's latest release failed"
+            if [ "$attempt" = 3 ]; then
+              echo "::error title=workflow-lint::shellcheck's latest release could not be read in 3 tries"
+              exit 1
+            fi
+            sleep 15
+          done
           version="$(jq -r .tag_name <<< "$release")"
           asset="shellcheck-$version.linux.x86_64.tar.xz"
           digest="$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest' <<< "$release")"
@@ -93,9 +103,19 @@ jobs:
           VERSION: ${{ steps.shellcheck.outputs.version }}
           ASSET: ${{ steps.shellcheck.outputs.asset }}
           DIGEST: ${{ steps.shellcheck.outputs.digest }}
+        # A download that fails is tried again in this step, up to 3 times, 15 s apart, each failure named
+        # (Shyden, 2026-12-13, shyden-labs/repo-template#351).
         run: |
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/$ASSET" \
-            "https://github.com/koalaman/shellcheck/releases/download/$VERSION/$ASSET"
+          for attempt in 1 2 3; do
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/$ASSET" \
+              "https://github.com/koalaman/shellcheck/releases/download/$VERSION/$ASSET" && break
+            echo "::warning::Download $attempt of 3 of $ASSET failed"
+            if [ "$attempt" = 3 ]; then
+              echo "::error title=workflow-lint::$ASSET could not be downloaded in 3 tries"
+              exit 1
+            fi
+            sleep 15
+          done
           echo "$DIGEST  $RUNNER_TEMP/$ASSET" | sha256sum --check --strict
           tar -xJf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP"
           mkdir -p ~/.local/bin
