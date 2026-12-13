@@ -143,7 +143,8 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # This job holds id-token: write, so it restores no cache.
+      # This job publishes the package, so it restores no cache: a publisher is the one exception to always using
+      # the cache (zizmor's cache-poisoning audit).
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:

@@ -341,9 +341,10 @@ registry's support is checked at its project's turn), from the entry workflow.
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
   token, also copied to Dependabot secrets.
-- Every download is cached and still takes newer versions, and a job holding a secret or write
-  permission restores nothing from a cache (Shyden's rule; a poisoned cache written by a pull request's
-  job would otherwise run beside the secret).
+- Every download is cached and still takes newer versions, and every job uses the cache when one is
+  there (Shyden, 2026-12-13, replacing "a job holding a secret or write permission restores nothing"), so each
+  job holds only the access it needs. The one exception: a job that publishes a release, a package or a
+  deploy restores nothing (zizmor's cache-poisoning audit), so a poisoned entry never ships.
 - Secrets reach reusable workflows explicitly, never with `secrets: inherit` (it exposes every
   secret). Every workflow is locked in GitHub's workflow lockfile, `.github/workflows/actions.lock` (generally available on Free plans since 2026-10-28; made with
   GitHub's `gh actions-lock`, MIT), which also locks the actions each action uses, which a pin cannot reach;

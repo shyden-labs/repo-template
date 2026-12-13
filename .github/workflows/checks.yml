@@ -76,13 +76,15 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # This job holds a write permission (id-token), so it restores no cache: setup-node would turn npm's
-      # cache on by itself when package.json names npm.
+      # npm's cache, keyed on the project's lockfile: every job uses the cache when one is there (Shyden, 2026-12-13).
+      # This job publishes nothing, so the one exception (a publisher restores nothing, zizmor's cache-poisoning
+      # audit) does not apply.
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
       - name: Install
         timeout-minutes: 10
