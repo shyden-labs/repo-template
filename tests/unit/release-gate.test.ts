@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { USAGE, isReleaseBranch, main, releaseGate, type GateInput, type GhApi } from '../../scripts/release-gate.ts';
+import { USAGE, isReleaseBranch, main, prodGate, releaseGate, type GateInput, type GhApi } from '../../scripts/release-gate.ts';
 
 /**
  * The release gate (shyden-labs/repo-template#318): before a release is staged, the tag's commit must be on
@@ -374,5 +374,30 @@ describe('main', () => {
     const answers = withoutRules(passing());
     answerAsGh(answers);
     expect(main([...ARGS, '--required-checks', 'checks / verify, codecov/patch'], say)).toBe(0);
+  });
+});
+
+describe('prodGate', () => {
+  const BLOCKING = `repos/${REPO}/issues?labels=blocking&state=open&per_page=100`;
+
+  it('passes what the release gate passes when no blocking issue is open', () => {
+    expect(prodGate(INPUT, apiFrom({ ...passing(), [BLOCKING]: [] }))).toEqual([]);
+  });
+
+  it('refuses while a blocking issue is open, naming it', () => {
+    expect(prodGate(INPUT, apiFrom({ ...passing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] }))).toEqual([
+      'blocking issue 12 is open: Sign-in fails',
+    ]);
+  });
+
+  it('does not count a pull request labelled blocking as an issue', () => {
+    const pull = { number: 13, title: 'Fix sign-in', pull_request: { url: `https://api.github.com/repos/${REPO}/pulls/13` } };
+    expect(prodGate(INPUT, apiFrom({ ...passing(), [BLOCKING]: [pull] }))).toEqual([]);
+  });
+
+  it('keeps every reason the release gate gives, before the blocking issues', () => {
+    const answers = { ...passing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] };
+    answers[`repos/${REPO}/commits/${SHA}/statuses`] = [];
+    expect(prodGate(INPUT, apiFrom(answers))).toEqual([`no ${CTX} status on 5346bba02150`, 'blocking issue 12 is open: Sign-in fails']);
   });
 });

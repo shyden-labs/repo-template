@@ -135,6 +135,24 @@ export function releaseGate(input: GateInput, api: GhApi): string[] {
   return [...onMainOrHotfix(input, api), ...requiredChecks(input, api), ...signoff(input, api)];
 }
 
+interface Issue {
+  number: number;
+  title: string;
+  /** Set on a pull request: GitHub's issues list holds pull requests too. */
+  pull_request?: unknown;
+}
+
+/** Each open issue labelled `blocking` (pull requests left out). */
+function blockingIssues(input: GateInput, api: GhApi): string[] {
+  const open = api(`repos/${input.repo}/issues?labels=blocking&state=open&per_page=100`) as Issue[];
+  return open.filter((issue) => issue.pull_request === undefined).map((issue) => `blocking issue ${issue.number} is open: ${issue.title}`);
+}
+
+/** The PROD gate (shyden-labs/repo-template#319): the release gate, then no open blocking issue. */
+export function prodGate(input: GateInput, api: GhApi): string[] {
+  return [...releaseGate(input, api), ...blockingIssues(input, api)];
+}
+
 /** `gh api --paginate --slurp` prints every page in one array: lists are joined, check-run pages merged. */
 function mergePages(pages: unknown[]): unknown {
   if (pages.every((page) => Array.isArray(page))) return (pages as unknown[][]).flat();
