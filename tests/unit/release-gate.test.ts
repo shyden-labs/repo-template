@@ -379,25 +379,71 @@ describe('main', () => {
 
 describe('prodGate', () => {
   const BLOCKING = `repos/${REPO}/issues?labels=blocking&state=open&per_page=100`;
+  const DEPLOYMENTS = `repos/${REPO}/deployments?sha=${SHA}&environment=test&per_page=100`;
+  const statusesOf = (id: number) => `repos/${REPO}/deployments/${id}/statuses?per_page=100`;
+  const DEPLOYED = '2026-12-12T09:00:00Z';
+  const HOUR = 3_600_000;
+  /** 24 hours to the millisecond after the TEST deployment succeeded. */
+  const NOW = Date.parse(DEPLOYED) + 24 * HOUR;
 
-  it('passes what the release gate passes when no blocking issue is open', () => {
-    expect(prodGate(INPUT, apiFrom({ ...passing(), [BLOCKING]: [] }))).toEqual([]);
+  /** A GitHub where the commit passes the PROD gate: released, soaked 24 h on TEST, nothing blocking. */
+  function prodPassing(): Answers {
+    return {
+      ...passing(),
+      [BLOCKING]: [],
+      [DEPLOYMENTS]: [{ id: 5 }],
+      [statusesOf(5)]: [
+        { state: 'success', created_at: DEPLOYED },
+        { state: 'in_progress', created_at: '2026-12-12T08:58:00Z' },
+      ],
+    };
+  }
+
+  const prod = (answers: Answers, now = NOW): string[] => prodGate(INPUT, apiFrom(answers), now);
+
+  it('passes a release 24 hours after its TEST deployment succeeded, with no blocking issue open', () => {
+    expect(prod(prodPassing())).toEqual([]);
+  });
+
+  it('refuses before 24 hours have passed, naming the hours so far', () => {
+    expect(prod(prodPassing(), NOW - 1)).toEqual(['5346bba02150 has soaked on TEST for 23 h; PROD needs 24 h']);
+  });
+
+  it('counts from the first successful TEST deployment of the commit', () => {
+    const answers = prodPassing();
+    answers[DEPLOYMENTS] = [{ id: 6 }, { id: 5 }];
+    answers[statusesOf(6)] = [{ state: 'success', created_at: '2026-12-13T09:00:00Z' }];
+    expect(prod(answers)).toEqual([]);
+  });
+
+  it('refuses a commit with no successful TEST deployment', () => {
+    const answers = prodPassing();
+    answers[statusesOf(5)] = [{ state: 'failure', created_at: DEPLOYED }];
+    expect(prod(answers)).toEqual(['5346bba02150 has no successful TEST deployment']);
+  });
+
+  it('refuses a commit never deployed to TEST', () => {
+    expect(prod({ ...prodPassing(), [DEPLOYMENTS]: [] })).toEqual(['5346bba02150 has no successful TEST deployment']);
   });
 
   it('refuses while a blocking issue is open, naming it', () => {
-    expect(prodGate(INPUT, apiFrom({ ...passing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] }))).toEqual([
+    expect(prod({ ...prodPassing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] })).toEqual([
       'blocking issue 12 is open: Sign-in fails',
     ]);
   });
 
   it('does not count a pull request labelled blocking as an issue', () => {
     const pull = { number: 13, title: 'Fix sign-in', pull_request: { url: `https://api.github.com/repos/${REPO}/pulls/13` } };
-    expect(prodGate(INPUT, apiFrom({ ...passing(), [BLOCKING]: [pull] }))).toEqual([]);
+    expect(prod({ ...prodPassing(), [BLOCKING]: [pull] })).toEqual([]);
   });
 
-  it('keeps every reason the release gate gives, before the blocking issues', () => {
-    const answers = { ...passing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] };
+  it('keeps every reason the release gate gives, then the soak, then the blocking issues', () => {
+    const answers: Answers = { ...prodPassing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] };
     answers[`repos/${REPO}/commits/${SHA}/statuses`] = [];
-    expect(prodGate(INPUT, apiFrom(answers))).toEqual([`no ${CTX} status on 5346bba02150`, 'blocking issue 12 is open: Sign-in fails']);
+    expect(prod(answers, NOW - HOUR)).toEqual([
+      `no ${CTX} status on 5346bba02150`,
+      '5346bba02150 has soaked on TEST for 23 h; PROD needs 24 h',
+      'blocking issue 12 is open: Sign-in fails',
+    ]);
   });
 });

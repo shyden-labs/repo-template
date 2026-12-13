@@ -148,9 +148,33 @@ function blockingIssues(input: GateInput, api: GhApi): string[] {
   return open.filter((issue) => issue.pull_request === undefined).map((issue) => `blocking issue ${issue.number} is open: ${issue.title}`);
 }
 
-/** The PROD gate (shyden-labs/repo-template#319): the release gate, then no open blocking issue. */
-export function prodGate(input: GateInput, api: GhApi): string[] {
-  return [...releaseGate(input, api), ...blockingIssues(input, api)];
+const SOAK_HOURS = 24;
+const HOUR_MS = 3_600_000;
+
+interface DeploymentStatus {
+  state: string;
+  created_at: string;
+}
+
+/** The commit's first successful TEST deployment, read from GitHub's deployment record, at least 24 hours ago. */
+function soak(input: GateInput, api: GhApi, now: number): string[] {
+  const deployments = api(`repos/${input.repo}/deployments?sha=${input.sha}&environment=test&per_page=100`) as { id: number }[];
+  const succeeded = deployments.flatMap((deployment) =>
+    (api(`repos/${input.repo}/deployments/${deployment.id}/statuses?per_page=100`) as DeploymentStatus[])
+      .filter((status) => status.state === 'success')
+      .map((status) => Date.parse(status.created_at)),
+  );
+  if (succeeded.length === 0) return [`${short(input.sha)} has no successful TEST deployment`];
+  const hours = (now - Math.min(...succeeded)) / HOUR_MS;
+  return hours >= SOAK_HOURS ? [] : [`${short(input.sha)} has soaked on TEST for ${Math.floor(hours)} h; PROD needs ${SOAK_HOURS} h`];
+}
+
+/**
+ * The PROD gate (shyden-labs/repo-template#319, design Releases step 5): the release gate, at least 24 hours
+ * since the commit's TEST deployment succeeded, and no open issue labelled `blocking`.
+ */
+export function prodGate(input: GateInput, api: GhApi, now: number = Date.now()): string[] {
+  return [...releaseGate(input, api), ...soak(input, api, now), ...blockingIssues(input, api)];
 }
 
 /** `gh api --paginate --slurp` prints every page in one array: lists are joined, check-run pages merged. */
