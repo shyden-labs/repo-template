@@ -68,8 +68,9 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # What this job builds is signed and released, so it restores no cache: setup-node would turn npm's
-      # cache on by itself when package.json names npm.
+      # What this job builds is signed and released, so it restores no cache: a publisher is the one exception to
+      # always using the cache (zizmor's cache-poisoning audit). setup-node would turn npm's cache on by itself
+      # when package.json names npm.
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
