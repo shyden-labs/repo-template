@@ -174,8 +174,9 @@ extension) and Releases steps 4 and 5.
 
 - Every constraint of Part A above applies (exact-version actions, `gh actions-lock`, red first, unit tests
   reach no network and start no process, zizmor, shellcheck, `workflow-lint`).
-- Store credentials (OAuth client, refresh token or service account, publisher ID, item ID, signing key) sit
-  in the `test` and `prod` environments, never as repo secrets; the self-test uses none.
+- Store access is a service account reached by Workload Identity Federation (B0, shyden-labs/repo-template#318
+  comment 7685869249): no refresh token or key file. Its identifiers, the publisher ID, item ID and the CRX
+  signing key sit in the `test` and `prod` environments, never as repo secrets; the self-test uses none.
 - The zip published is the one `build-release.yml` built and attested, checked with `gh attestation verify`
   and its SHA-256, never rebuilt. The PROD item gets the same bytes as the TEST item.
 - The zip is reproducible: two builds of one commit are byte-identical.
@@ -187,26 +188,27 @@ extension) and Releases steps 4 and 5.
    the release fails before any store call, naming both. Task B4 case `extension-version-mismatch`.
 2. The store rejects the TEST submission during the soak. Expected: the TEST smoke fails naming the
    rejection, so the TEST deployment is not successful and the PROD gate refuses it. Task B1 test
-   `status fails on a rejected revision, naming the store's reason`.
+   `status fails on a rejected revision, naming its version and state and pointing to the dashboard` (the
+   API gives no rejection reason, B0).
 3. A submission is still in review when the next upload comes. Expected: the upload fails naming the pending
    revision's version; no automatic cancel. Task B1 test `upload refuses while a revision is in review`.
 4. A rollback with no earlier published revision (the first release). Expected: the rollback fails naming
    that there is nothing to roll back to, and the job says the PROD item is left as the store holds it. Task
    B1 test `rollback with no earlier revision fails, naming it`.
-5. An expired or revoked store credential. Expected: the job fails at the token exchange naming Google's
-   error, before any upload. Task B1 test `a refused token exchange fails before any upload`.
+5. An expired or revoked store credential. Expected: the job fails at the first store call naming Google's
+   error, before any upload. Task B1 test `a refused token fails at the first call, before any upload`.
 
 ---
 
 ### Task B0: Measure first (no code)
 
-- [ ] **Step 1:** Read the V2 reference pages for `media.upload`, `publish` (`publishType`), `fetchStatus`,
+- [x] **Step 1:** Read the V2 reference pages for `media.upload`, `publish` (`publishType`), `fetchStatus`,
   `rollback` (its request body: how the target revision is named) and verified uploads (the signing format
   and where the key is registered). Write each endpoint, body and response field the script uses, with its
   URL, into a ticket comment on shyden-labs/repo-template#318. Task B1's tests take their values from it.
-- [ ] **Step 2:** Confirm whether V2 accepts a service account (no refresh token to expire) for a
+- [x] **Step 2:** Confirm whether V2 accepts a service account (no refresh token to expire) for a
   developer account; record it. The standard path wins; ask Shyden only if the docs leave a real choice.
-- [ ] **Step 3:** Message steadyhand's session with the result (its spec names the signing step).
+- [x] **Step 3:** Message steadyhand's session with the result (its spec names the signing step).
 
 ### Task B1: `scripts/chrome-web-store.ts`
 
@@ -216,9 +218,11 @@ extension) and Releases steps 4 and 5.
 
 **Interfaces:**
 - Produces: CLI `node scripts/chrome-web-store.ts <upload|status|rollback> --item <id> [--version <x.y.z>]
-  [--dry-run]`; reads `CWS_PUBLISHER_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` (or the
-  service-account form B0 settles) and `BUILD`. `upload` uploads `BUILD` and publishes it; `status` is the
-  smoke; `rollback` rolls the item back to its previous published revision. Exported for tests:
+  [--new-version <x.y.z> --reason <text>] [--dry-run]`; reads `CWS_PUBLISHER_ID`, `CWS_ACCESS_TOKEN` (the
+  short-lived token google-github-actions/auth mints by WIF, B0) and `BUILD` (a `.zip`, or a signed `.crx`
+  sent with the raw upload headers when verified uploads are on). `upload` uploads `BUILD` and publishes it
+  (`DEFAULT_PUBLISH`, `blockOnWarnings: true`); `status` is the smoke; `rollback` sends the previous
+  published version as `targetCrxVersion` with the required `newVersion` and `rollbackReason`. Exported for tests:
   `run(argv: string[], env: Record<string, string>, fetchFn: typeof fetch): Promise<number>`; every failure
   is one `::error title=chrome-web-store::...` line and exit 1.
 
@@ -227,10 +231,12 @@ extension) and Releases steps 4 and 5.
   - `upload then publishes, with the publishType B0 records`
   - `upload refuses a zip whose manifest version differs from --version, naming both` (no fetch made)
   - `upload refuses while a revision is in review` (fetchStatus says in review: names its version)
-  - `a refused token exchange fails before any upload`
+  - `a refused token fails at the first call, before any upload`
   - `status passes when the submitted or published revision has --version and is not rejected`
-  - `status fails on a rejected revision, naming the store's reason`
+  - `status fails on a rejected revision, naming its version and state and pointing to the dashboard`
   - `rollback calls the item's rollback method` and `rollback with no earlier revision fails, naming it`
+  - `rollback without --new-version or --reason fails naming the flag` (no fetch made)
+  - `upload of a .crx sends the raw upload headers and reads the manifest after the CRX3 header`
   - `--dry-run checks the zip and manifest and makes no request`
   - `a missing credential fails naming the variable` (one test per variable)
 - [ ] **Step 2:** Run `npm run test:unit -- chrome-web-store`; expected: each fails by name (module missing).
