@@ -11,6 +11,10 @@
  *
  *   node scripts/release-gate.ts <owner/repo> <sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>]
  *
+ * With `--prod` it runs the PROD gate instead (`prodGate`, design Releases step 5), reading the soak from the
+ * environment `--test-environment` names (default `test`). `<owner/repo> --rollback-target` prints the tag of
+ * the release marked latest, the one a failed PROD smoke rolls back to (design Releases step 7).
+ *
  * Every failure is printed as an error annotation, not only the first.
  */
 import { execFileSync } from 'node:child_process';
@@ -18,7 +22,10 @@ import { runIfEntry } from './cli.ts';
 import { toolPath } from './tools.ts';
 
 export const USAGE =
-  'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>]';
+  'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>] [--prod] [--test-environment <name>]\n' +
+  '       node scripts/release-gate.ts <owner/repo> --rollback-target';
+
+const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 
 export interface GateInput {
   repo: string;
@@ -27,6 +34,8 @@ export interface GateInput {
   signoffApp: string;
   /** The required checks; when absent, `main`'s ruleset names them. */
   requiredChecks?: readonly string[];
+  /** The environment whose deployments the PROD gate's soak reads; `test` when absent. */
+  testEnvironment?: string;
 }
 
 /** The parsed answer of `gh api <path>`, every page merged into one. */
@@ -158,7 +167,9 @@ interface DeploymentStatus {
 
 /** The commit's first successful TEST deployment, read from GitHub's deployment record, at least 24 hours ago. */
 function soak(input: GateInput, api: GhApi, now: number): string[] {
-  const deployments = api(`repos/${input.repo}/deployments?sha=${input.sha}&environment=test&per_page=100`) as { id: number }[];
+  const deployments = api(
+    `repos/${input.repo}/deployments?sha=${input.sha}&environment=${input.testEnvironment ?? 'test'}&per_page=100`,
+  ) as { id: number }[];
   const succeeded = deployments.flatMap((deployment) =>
     (api(`repos/${input.repo}/deployments/${deployment.id}/statuses?per_page=100`) as DeploymentStatus[])
       .filter((status) => status.state === 'success')
@@ -177,6 +188,16 @@ export function prodGate(input: GateInput, api: GhApi, now: number = Date.now())
   return [...releaseGate(input, api), ...soak(input, api, now), ...blockingIssues(input, api)];
 }
 
+/** The tag of the release marked latest: the build a failed PROD smoke rolls back to. */
+export function rollbackTarget(repo: string, api: GhApi): string {
+  try {
+    return (api(`repos/${repo}/releases/latest`) as { tag_name: string }).tag_name;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('HTTP 404')) throw new Error('no live release to roll back to', { cause: error });
+    throw error;
+  }
+}
+
 /** `gh api --paginate --slurp` prints every page in one array: lists are joined, check-run pages merged. */
 function mergePages(pages: unknown[]): unknown {
   if (pages.every((page) => Array.isArray(page))) return (pages as unknown[][]).flat();
@@ -191,41 +212,63 @@ function ghApi(path: string): unknown {
   return mergePages(JSON.parse(answer) as unknown[]);
 }
 
-function parseArgs(args: string[]): GateInput {
+const VALUED_FLAGS = ['--signoff-context', '--signoff-app', '--required-checks', '--test-environment'];
+
+interface Command {
+  input: GateInput;
+  prod: boolean;
+}
+
+function parseArgs(args: string[]): Command {
   const [repo, sha, ...flags] = args;
-  if (repo === undefined || sha === undefined || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[0-9a-f]{40}$/.test(sha)) {
+  if (repo === undefined || sha === undefined || !REPO_PATTERN.test(repo) || !/^[0-9a-f]{40}$/.test(sha)) {
     throw new Error(USAGE);
   }
   const values = new Map<string, string>();
-  for (let i = 0; i < flags.length; i += 2) {
+  let prod = false;
+  for (let i = 0; i < flags.length; i += 1) {
     const flag = flags[i] as string;
+    if (flag === '--prod') {
+      prod = true;
+      continue;
+    }
     const value = flags[i + 1];
-    if (!['--signoff-context', '--signoff-app', '--required-checks'].includes(flag) || value === undefined) throw new Error(USAGE);
+    if (!VALUED_FLAGS.includes(flag) || value === undefined) throw new Error(USAGE);
     values.set(flag, value);
+    i += 1;
   }
   const signoffContext = values.get('--signoff-context')?.trim() ?? '';
   const signoffApp = values.get('--signoff-app')?.trim() ?? '';
   if (signoffContext === '' || signoffApp === '') throw new Error(USAGE);
-  const list = values.get('--required-checks');
   const input: GateInput = { repo, sha, signoffContext, signoffApp };
-  if (list === undefined) return input;
-  return {
-    ...input,
-    requiredChecks: list
+  const testEnvironment = values.get('--test-environment')?.trim();
+  if (testEnvironment === '') throw new Error(USAGE);
+  if (testEnvironment !== undefined) input.testEnvironment = testEnvironment;
+  const list = values.get('--required-checks');
+  if (list !== undefined) {
+    input.requiredChecks = list
       .split(',')
       .map((name) => name.trim())
-      .filter((name) => name !== ''),
-  };
+      .filter((name) => name !== '');
+  }
+  return { input, prod };
 }
 
 export function main(args: string[], say: (line: string) => void = (line) => void process.stdout.write(`${line}\n`)): number {
-  const input = parseArgs(args);
-  const failures = releaseGate(input, ghApi);
-  if (failures.length === 0) {
-    say(`release gate: passed on ${short(input.sha)}`);
+  const [repo, mode] = args;
+  if (args.length === 2 && mode === '--rollback-target') {
+    if (!REPO_PATTERN.test(repo as string)) throw new Error(USAGE);
+    say(rollbackTarget(repo as string, ghApi));
     return 0;
   }
-  for (const failure of failures) say(`::error title=release gate::${failure}`);
+  const { input, prod } = parseArgs(args);
+  const name = prod ? 'prod gate' : 'release gate';
+  const failures = prod ? prodGate(input, ghApi) : releaseGate(input, ghApi);
+  if (failures.length === 0) {
+    say(`${name}: passed on ${short(input.sha)}`);
+    return 0;
+  }
+  for (const failure of failures) say(`::error title=${name}::${failure}`);
   return 1;
 }
 
