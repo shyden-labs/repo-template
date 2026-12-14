@@ -610,14 +610,29 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      - name: Read the release marked latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            if tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"; then
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Reading the latest release, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=self-test promote-prod::the latest release could not be read in 3 tries"
+          exit 1
       - name: Each case ended as expected, at its own job
         env:
           GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.latest.outputs.tag }}
           PASS: ${{ needs.promote-pass.result }} promoted=${{ needs.promote-pass.outputs.promoted }} rolled-back-to=${{ needs.promote-pass.outputs.rolled-back-to }}
           GATE: ${{ needs.promote-gate-fail.result }} promoted=${{ needs.promote-gate-fail.outputs.promoted }} rolled-back-to=${{ needs.promote-gate-fail.outputs.rolled-back-to }}
           ROLLBACK: ${{ needs.promote-rollback.result }} promoted=${{ needs.promote-rollback.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback.outputs.rolled-back-to }}
         run: |
-          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
             --jq '.jobs[]')"
           failed=0
@@ -637,7 +652,7 @@ jobs:
           }
           check promote-pass "$PASS" 'success promoted=true rolled-back-to='
           check promote-gate-fail "$GATE" 'failure promoted= rolled-back-to='
-          check promote-rollback "$ROLLBACK" "failure promoted= rolled-back-to=$latest"
+          check promote-rollback "$ROLLBACK" "failure promoted= rolled-back-to=$LATEST"
           expect "promote-gate-fail / gate" failure
           expect "promote-gate-fail / deploy" skipped
           expect "promote-gate-fail / rollback" skipped
