@@ -47,11 +47,11 @@
 - Consumes: the existing private `onMainOrHotfix(input, api)` and `requiredChecks(input, api)`.
 - Produces: `export function entryGate(input: Pick<GateInput, 'repo' | 'sha' | 'requiredChecks'>, api: GhApi): string[]`, returning the reasons it refuses (empty means pass). CLI: `node scripts/release-gate.ts <owner/repo> <sha> --entry [--required-checks a,b]`, which exits 1 and prints each reason, or prints `entry gate passed for <short sha>`.
 
-- [ ] **Step 1: Write the failing tests.** Add `describe('entryGate')` with three tests. `passes a commit on main whose required checks passed` expects `[]`. `refuses a commit on no release branch` expects `['<12-hex> is not on main or a hotfix/vX.Y.Z branch']`. `does not ask for the device sign-off` asserts that no API path ending in `/statuses` with the sign-off context is read. Add two `main` tests: `--entry passes`, which checks the printed line and exit 0, and `--entry with --prod is refused as usage`, which checks exit 2 and the usage text. Reuse the file's existing fake `GhApi` builders.
-- [ ] **Step 2: Run it red.** Run `npx vitest run --config vitest.unit.config.ts tests/unit/release-gate.test.ts`. Expected: the five new tests fail ("entryGate is not a function" or the usage result).
-- [ ] **Step 3: Implement.** `entryGate` returns `onMainOrHotfix` reasons, then `requiredChecks` reasons. Add `--entry` to the flag parser as a boolean, exclusive with `--prod`, `--signoff-context` and `--signoff-app`. Extend the usage string and the header comment.
-- [ ] **Step 4: Run it green.** Run the same command. Expected: all pass, and the file's coverage stays 100%.
-- [ ] **Step 5: Commit.** Title: `feat: the release entry gate, without the device sign-off`.
+- [x] **Step 1: Write the failing tests.** Add `describe('entryGate')` with three tests. `passes a commit on main whose required checks passed` expects `[]`. `refuses a commit on no release branch` expects `['<12-hex> is not on main or a hotfix/vX.Y.Z branch']`. `does not ask for the device sign-off` asserts that no API path ending in `/statuses` with the sign-off context is read. Add two `main` tests: `--entry passes`, which checks the printed line and exit 0, and `--entry with --prod is refused as usage`, which checks exit 2 and the usage text. Reuse the file's existing fake `GhApi` builders.
+- [x] **Step 2: Run it red.** Run `npx vitest run --config vitest.unit.config.ts tests/unit/release-gate.test.ts`. Expected: the five new tests fail ("entryGate is not a function" or the usage result).
+- [x] **Step 3: Implement.** `entryGate` returns `onMainOrHotfix` reasons, then `requiredChecks` reasons. Add `--entry` to the flag parser as a boolean, exclusive with `--prod`, `--signoff-context` and `--signoff-app`. Extend the usage string and the header comment.
+- [x] **Step 4: Run it green.** Run the same command. Expected: all pass, and the file's coverage stays 100%.
+- [x] **Step 5: Commit.** Title: `feat: the release entry gate, without the device sign-off`.
 
 ### Task 2: The soak restarts when a candidate goes back on TEST
 
@@ -62,11 +62,11 @@
 **Interfaces:**
 - Produces: no new names; the soak's reason strings are unchanged.
 
-- [ ] **Step 1: Write the failing test.** Replace `counts from the first successful TEST deployment of the commit` with `counts from the newest successful TEST deployment of the commit`: successes at 30 h and 2 h before now give `5346bba02150 has soaked on TEST for 2 h; PROD needs 24 h`.
-- [ ] **Step 2: Run it red.** Same command. Expected: it fails (the earliest success gives 30 h and passes).
-- [ ] **Step 3: Implement.** Use `Math.max` over the commit's successes, and update the header comment.
-- [ ] **Step 4: Run it green.** Expected: pass, coverage 100%.
-- [ ] **Step 5: Commit.** Title: `fix: the soak counts from the candidate's latest TEST deployment`.
+- [x] **Step 1: Write the failing test.** Replace `counts from the first successful TEST deployment of the commit` with `counts from the newest successful TEST deployment of the commit`: successes at 30 h and 2 h before now give `5346bba02150 has soaked on TEST for 2 h; PROD needs 24 h`.
+- [x] **Step 2: Run it red.** Same command. Expected: it fails (the earliest success gives 30 h and passes).
+- [x] **Step 3: Implement.** Use `Math.max` over the commit's successes, and update the header comment.
+- [x] **Step 4: Run it green.** Expected: pass, coverage 100%.
+- [x] **Step 5: Commit.** Title: `fix: the soak counts from the candidate's latest TEST deployment`.
 
 ### Task 3: The candidate a hotfix replaced
 
@@ -109,11 +109,11 @@
 **Interfaces:**
 - Produces: in `deploy-test.yml`, the new optional inputs `tag`, `sha` and `asset-name`. When `tag` is set, the build comes from the release asset (the same digest-then-download step as `promote-prod.yml`'s "Take the release's build", with 3 tries) and the attestation's `--source-digest` is `inputs.sha`. Otherwise both stay as they are now.
 
-- [ ] **Step 1: Write the failing test.** `deploy-test takes the release's build when a tag is given` asserts: the artifact download step has `if: ${{ !inputs.tag }}`, a release step has `if: ${{ inputs.tag }}`, and the verify step's `--source-digest` reads `inputs.tag && inputs.sha || github.sha`. This is a structure test. The real path is first measured in the pilot, the same as `promote-prod.yml`'s release path. State that in the ticket's result.
-- [ ] **Step 2: Run it red.** Run `npx vitest run --config vitest.unit.config.ts tests/unit/release-workflows.test.ts`. Expected: it fails.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run it green.** Then push. The self-test's `assert-deploy-test` must stay green, since the artifact path is unchanged.
-- [ ] **Step 5: Commit.** Title: `feat: deploy-test takes a release's build`.
+- [x] **Step 1: Write the failing test.** `deploy-test takes the release's build when a tag is given` asserts: the artifact download step has `if: ${{ !inputs.tag }}`, a release step has `if: ${{ inputs.tag }}`, and the verify step's `--source-digest` reads `inputs.tag && inputs.sha || github.sha`. This is a structure test. The real path is first measured in the pilot, the same as `promote-prod.yml`'s release path. State that in the ticket's result.
+- [x] **Step 2: Run it red.** Run `npx vitest run --config vitest.unit.config.ts tests/unit/release-workflows.test.ts`. Expected: it fails.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run it green.** Then push. The self-test's `assert-deploy-test` must stay green, since the artifact path is unchanged.
+- [x] **Step 5: Commit.** Title: `feat: deploy-test takes a release's build`.
 
 ### Task 6: release-web.yml, the tag's entry workflow
 
@@ -125,11 +125,11 @@
 - Consumes: `release-gate.ts --entry` (Task 1), `release-publish.ts` (Task 4), `build-release.yml`, and `deploy-test.yml`.
 - Produces: the jobs `gate`, then `build`, then `publish`, then `test`. It runs `on: push: tags: ['v*']`, and the gate's `if:` is `${{ !github.event.repository.is_template }}`. Commands are npm scripts the project defines (added to the adopting contract in Task 8): `release:build` (writes `release/build.tgz`), `db:bookmark`, `db:migrate`, `db:restore`, `deploy:release`, `db:seed`, `test:smoke` and `test:suites`.
 
-- [ ] **Step 1: Write the failing tests.** The trigger is only `push` tags `v*`. The gate is skipped in a template repository. The `needs` chain is gate, then build, then publish, then test. Only `publish` holds `contents: write` (plus `actions: read`). `publish` runs `node scripts/release-publish.ts "$GITHUB_REF_NAME" <file>` without `--dry-run`, and restores no cache. `test` calls `deploy-test.yml` with environment `test` and the build's outputs. Top-level permissions are `{}`.
-- [ ] **Step 2: Run it red.** Expected: fail, because the file is missing.
-- [ ] **Step 3: Write the workflow.** Have the Shyden-run `gh actions-lock` done if any new `uses:` appears. Run the local workflow checks (`npm run workflow-lint` or its documented command) and zizmor.
-- [ ] **Step 4: Run it green.** Unit tests locally, then push; `workflow-lint` is green on CI.
-- [ ] **Step 5: Commit.** Title: `feat: release-web.yml, a web project's tag entry workflow`.
+- [x] **Step 1: Write the failing tests.** The trigger is only `push` tags `v*`. The gate is skipped in a template repository. The `needs` chain is gate, then build, then publish, then test. Only `publish` holds `contents: write` (plus `actions: read`). `publish` runs `node scripts/release-publish.ts "$GITHUB_REF_NAME" <file>` without `--dry-run`, and restores no cache. `test` calls `deploy-test.yml` with environment `test` and the build's outputs. Top-level permissions are `{}`.
+- [x] **Step 2: Run it red.** Expected: fail, because the file is missing.
+- [x] **Step 3: Write the workflow.** Have the Shyden-run `gh actions-lock` done if any new `uses:` appears. Run the local workflow checks (`npm run workflow-lint` or its documented command) and zizmor.
+- [x] **Step 4: Run it green.** Unit tests locally, then push; `workflow-lint` is green on CI.
+- [x] **Step 5: Commit.** Title: `feat: release-web.yml, a web project's tag entry workflow`.
 
 ### Task 7: promote-web.yml, promotion and the candidate put back
 
@@ -141,10 +141,10 @@
 - Consumes: `promote-prod.yml` (outputs `promoted`, `rolled-back-to`), `release-gate.ts --candidate-after` (Task 3), and `deploy-test.yml` in release mode (Task 5).
 - Produces: `on: workflow_dispatch` with the input `tag` (required) and the jobs `promote`, then `mark-latest`, then `candidate`, then `redeploy`. `mark-latest` runs `gh release edit "$TAG" --prerelease=false --latest` when `promoted == 'true'`, holding `contents: write` only. `candidate` prints `tag=<answer>` to its outputs. `redeploy` runs `if: ${{ needs.candidate.outputs.tag != '' }}` and calls `deploy-test.yml` with `tag`, the tag's commit as `sha`, and `asset-name: build.tgz`.
 
-- [ ] **Step 1: Write the failing tests.** The unit structure tests check that the chain, the permissions and both `if:` conditions are exactly as above. Run them red locally (the file is missing).
-- [ ] **Step 2: Implement.** Pass the tag's commit to `promote` from a first step that reads `gh api repos/$GITHUB_REPOSITORY/commits/$TAG --jq .sha`.
-- [ ] **Step 3: Run it green.** Locally, then on CI.
-- [ ] **Step 4: Commit.** Title: `feat: promote-web.yml puts the replaced candidate back on TEST`.
+- [x] **Step 1: Write the failing tests.** The unit structure tests check that the chain, the permissions and both `if:` conditions are exactly as above. Run them red locally (the file is missing).
+- [x] **Step 2: Implement.** Pass the tag's commit to `promote` from a first step that reads `gh api repos/$GITHUB_REPOSITORY/commits/$TAG --jq .sha`.
+- [x] **Step 3: Run it green.** Locally, then on CI.
+- [x] **Step 4: Commit.** Title: `feat: promote-web.yml puts the replaced candidate back on TEST`.
 
 ### Task 8: Docs and the starter's contract
 
