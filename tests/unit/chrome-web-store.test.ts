@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { run, USAGE, type Io } from '../../scripts/chrome-web-store.ts';
+import { main, processIo, run, USAGE, type Io } from '../../scripts/chrome-web-store.ts';
 
 /**
  * The Chrome Web Store client of the browser-extension kind (shyden-labs/repo-template#318, Task B1). Every
@@ -20,24 +21,28 @@ const ROLLBACK_URL = `${API}/v2/${NAME}:rollback`;
 const TOKEN = 'ya29.short-lived';
 const ENV = { CWS_PUBLISHER_ID: PUBLISHER, CWS_ACCESS_TOKEN: TOKEN, BUILD: 'dist/extension.zip' };
 
-/** A zip holding the given files, each deflated, as Chrome's packer writes them. */
-function zip(files: Record<string, string>): Buffer {
+/**
+ * A zip holding the given files, each deflated as Chrome's packer writes them, or stored uncompressed, with an
+ * optional archive comment after the end record.
+ */
+function zip(files: Record<string, string>, options: { stored?: boolean; comment?: string } = {}): Buffer {
+  const method = options.stored === true ? 0 : 8;
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
   for (const [name, text] of Object.entries(files)) {
-    const data = deflateRawSync(Buffer.from(text));
+    const data = method === 8 ? deflateRawSync(Buffer.from(text)) : Buffer.from(text);
     const size = Buffer.byteLength(text);
     const nameBytes = Buffer.from(name);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(8, 8);
+    local.writeUInt16LE(method, 8);
     local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(size, 22);
     local.writeUInt16LE(nameBytes.length, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(method, 10);
     central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(size, 24);
     central.writeUInt16LE(nameBytes.length, 28);
@@ -53,18 +58,20 @@ function zip(files: Record<string, string>): Buffer {
   end.writeUInt16LE(Object.keys(files).length, 10);
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
+  const comment = Buffer.from(options.comment ?? '');
+  end.writeUInt16LE(comment.length, 20);
+  return Buffer.concat([...locals, directory, end, comment]);
 }
 
 const extension = (version: string): Buffer =>
   zip({ 'background.js': 'chrome.runtime.id;', 'manifest.json': JSON.stringify({ manifest_version: 3, version }) });
 
-/** A CRX3 file: the magic, version 3, a header of the given length, then the zip. */
-function crx(body: Buffer): Buffer {
+/** A CRX file: the magic, its format version (3 today), a header of the given length, then the zip. */
+function crx(body: Buffer, format = 3): Buffer {
   const header = Buffer.from('signed-header-bytes');
   const prefix = Buffer.alloc(12);
   prefix.write('Cr24', 0, 'latin1');
-  prefix.writeUInt32LE(3, 4);
+  prefix.writeUInt32LE(format, 4);
   prefix.writeUInt32LE(header.length, 8);
   return Buffer.concat([prefix, header, body]);
 }
@@ -482,5 +489,172 @@ describe('arguments and credentials', () => {
     const { fetchFn } = store({});
     expect(await run(['status', '--item'], ENV, fetchFn, out)).toBe(1);
     expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::--item needs a value']);
+  });
+});
+
+describe('the package', () => {
+  const upload = ['upload', '--item', ITEM, '--version', '1.2.3', '--dry-run'];
+  const dry = async (build: Buffer, path = ENV.BUILD) => {
+    const out = io(build);
+    const { fetchFn } = store({});
+    return { code: await run(upload, { BUILD: path }, fetchFn, out), errors: errorLines(out.lines) };
+  };
+
+  it('reads a zip with an archive comment after its end record', async () => {
+    expect(await dry(zip({ 'manifest.json': '{"version":"1.2.3"}' }, { comment: 'built by CI' }))).toEqual({ code: 0, errors: [] });
+  });
+
+  it('reads a manifest stored without compression', async () => {
+    expect(await dry(zip({ 'manifest.json': '{"version":"1.2.3"}' }, { stored: true }))).toEqual({ code: 0, errors: [] });
+  });
+
+  it('refuses a manifest with no version, naming it', async () => {
+    expect(await dry(zip({ 'manifest.json': '{"manifest_version":3}' }))).toEqual({
+      code: 1,
+      errors: ["::error title=chrome-web-store::dist/extension.zip's manifest.json has no version"],
+    });
+  });
+
+  it('refuses a CRX of another format version, naming it', async () => {
+    expect(await dry(crx(extension('1.2.3'), 2), 'dist/extension.crx')).toEqual({
+      code: 1,
+      errors: ['::error title=chrome-web-store::dist/extension.crx is not a zip or CRX3 package'],
+    });
+  });
+
+  it('refuses a CRX cut short inside its header, naming it', async () => {
+    expect(await dry(Buffer.from('Cr24\u0003'), 'dist/extension.crx')).toEqual({
+      code: 1,
+      errors: ['::error title=chrome-web-store::dist/extension.crx is not a zip or CRX3 package'],
+    });
+  });
+});
+
+describe('what the store leaves out', () => {
+  it('an in-review revision with no version is named as unknown', async () => {
+    const out = io();
+    const { fetchFn } = store({ [STATUS_URL]: [{ json: { submittedItemRevisionStatus: { state: 'PENDING_REVIEW' } } }] });
+    expect(await run(['upload', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([
+      '::error title=chrome-web-store::version unknown is still in review; wait for it, or cancel it in the dashboard',
+    ]);
+  });
+
+  it('an upload answer with no state is refused, saying so', async () => {
+    const out = io();
+    const { calls, fetchFn } = store({ [STATUS_URL]: [{ json: quiet }], [UPLOAD_URL]: [{ json: { itemId: ITEM } }] });
+    expect(await run(['upload', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(1);
+    expect(calls.some((call) => call.url === PUBLISH_URL)).toBe(false);
+    expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::the store refused the package (upload state not given)']);
+  });
+
+  it('a publish answer with no state still reports the submission', async () => {
+    const out = io();
+    const { fetchFn } = store({ [STATUS_URL]: [{ json: quiet }], [UPLOAD_URL]: [{ json: uploaded }], [PUBLISH_URL]: [{ json: {} }] });
+    expect(await run(['upload', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(0);
+    expect(out.lines).toEqual(['chrome-web-store: version 1.2.3 submitted (state not given)']);
+  });
+
+  it('a status answer with an empty body means nothing is published', async () => {
+    const out = io();
+    const fetchFn = (() => Promise.resolve(new Response('', { status: 200 }))) as typeof fetch;
+    expect(await run(['rollback', '--item', ITEM, '--new-version', '1.2.4', '--reason', 'x'], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([
+      '::error title=chrome-web-store::nothing is published, so there is nothing to roll back; the item is left as the store holds it',
+    ]);
+  });
+
+  it('status with nothing published names none', async () => {
+    const out = io();
+    const { fetchFn } = store({
+      [STATUS_URL]: [
+        { json: { submittedItemRevisionStatus: { state: 'PENDING_REVIEW', distributionChannels: [{ crxVersion: '1.2.2' }] } } },
+      ],
+    });
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([
+      '::error title=chrome-web-store::the store holds no revision of version 1.2.3 (published none, submitted 1.2.2)',
+    ]);
+  });
+
+  it('status fails on a revision with no state, saying the store named none', async () => {
+    const out = io();
+    const { fetchFn } = store({
+      [STATUS_URL]: [{ json: { submittedItemRevisionStatus: { distributionChannels: [{ crxVersion: '1.2.3' }] } } }],
+    });
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([
+      "::error title=chrome-web-store::version 1.2.3 is in no state the store named; the store's reason is in the developer dashboard",
+    ]);
+  });
+
+  it('status fails on a state it does not know, naming it', async () => {
+    const out = io();
+    const { fetchFn } = store({
+      [STATUS_URL]: [
+        { json: { submittedItemRevisionStatus: { state: 'ITEM_STATE_UNSPECIFIED', distributionChannels: [{ crxVersion: '1.2.3' }] } } },
+      ],
+    });
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([
+      "::error title=chrome-web-store::version 1.2.3 is ITEM_STATE_UNSPECIFIED; the store's reason is in the developer dashboard",
+    ]);
+  });
+
+  it.each(['STAGED', 'PUBLISHED_TO_TESTERS'])('status passes on %s', async (state) => {
+    const out = io();
+    const { fetchFn } = store({
+      [STATUS_URL]: [{ json: { submittedItemRevisionStatus: { state, distributionChannels: [{ crxVersion: '1.2.3' }] } } }],
+    });
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, out)).toBe(0);
+    expect(out.lines).toEqual([`chrome-web-store: version 1.2.3 is ${state}`]);
+  });
+});
+
+describe('failures that are not refusals', () => {
+  it('an unknown flag fails with the usage', async () => {
+    const out = io();
+    const { fetchFn } = store({});
+    expect(await run(['status', '--item', ITEM, '--force'], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([`::error title=chrome-web-store::${USAGE}`]);
+  });
+
+  it('a network failure is not swallowed: the run rejects with it', async () => {
+    const failure = new TypeError('fetch failed');
+    const fetchFn = (() => Promise.reject(failure)) as typeof fetch;
+    await expect(run(['status', '--item', ITEM, '--version', '1.2.3'], ENV, fetchFn, io())).rejects.toBe(failure);
+  });
+});
+
+describe('the command line', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("main reads the process's environment and writes to stdout", async () => {
+    vi.stubEnv('CWS_PUBLISHER_ID', PUBLISHER);
+    vi.stubEnv('CWS_ACCESS_TOKEN', '');
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    expect(await main(['status', '--item', ITEM, '--version', '1.2.3'])).toBe(1);
+    expect(write).toHaveBeenCalledWith('::error title=chrome-web-store::CWS_ACCESS_TOKEN is not set\n');
+  });
+
+  it('the process reads files from the disk', () => {
+    expect(processIo.readFile('package.json').equals(readFileSync('package.json'))).toBe(true);
+  });
+
+  it('the process waits the time it is given', async () => {
+    vi.useFakeTimers();
+    let done = false;
+    const waiting = processIo.sleep(10_000).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(done).toBe(true);
   });
 });
