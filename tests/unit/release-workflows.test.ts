@@ -21,12 +21,25 @@ interface Input {
   default?: string;
 }
 interface Job {
+  if?: string;
+  needs?: string | string[];
+  permissions?: Record<string, string>;
+  uses?: string;
+  with?: Record<string, string>;
   steps?: Step[];
 }
 interface Workflow {
-  on: { workflow_call?: { inputs: Record<string, Input> } };
+  on: {
+    workflow_call?: { inputs: Record<string, Input> };
+    workflow_dispatch?: { inputs: Record<string, Input> };
+    push?: { tags?: string[]; branches?: string[] };
+  };
+  permissions?: Record<string, string>;
   jobs: Record<string, Job>;
 }
+
+/** Every job and the steps that run a given command, so a test can say which job runs it. */
+const runs = (job: Job | undefined, needle: string): Step[] => (job?.steps ?? []).filter((s) => s.run?.includes(needle));
 
 const read = (file: string): Workflow => parse(readFileSync(file, 'utf8')) as Workflow;
 
@@ -77,5 +90,75 @@ describe('deploy-test.yml takes a release build when it is given a tag', () => {
     const verify = step((s) => s.name === "Verify the build's attestation");
     expect(verify?.env?.SOURCE).toBe('${{ inputs.tag && inputs.sha || github.sha }}');
     expect(verify?.run).toContain('--source-digest "$SOURCE"');
+  });
+});
+
+describe('release-web.yml, the tag entry workflow', () => {
+  const workflow = read('.github/workflows/release-web.yml');
+  const { gate, build, publish, test } = workflow.jobs;
+
+  it('starts on a v* tag and nothing else', () => {
+    expect(workflow.on).toEqual({ push: { tags: ['v*'] } });
+  });
+
+  it('grants nothing by default', () => {
+    expect(workflow.permissions).toEqual({});
+  });
+
+  it("is skipped in a template repository, so repo-template's own tags release nothing", () => {
+    expect(gate?.if).toBe('${{ !github.event.repository.is_template }}');
+  });
+
+  it('runs gate, build, publish, then TEST, in that order', () => {
+    expect(Object.keys(workflow.jobs)).toEqual(['gate', 'build', 'publish', 'test']);
+    expect(build?.needs).toBe('gate');
+    expect(publish?.needs).toBe('build');
+    expect(test?.needs).toEqual(['build', 'publish']);
+  });
+
+  it("gates the tag's commit with the entry gate", () => {
+    expect(runs(gate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
+    expect(gate?.permissions).toEqual({ contents: 'read', checks: 'read', statuses: 'read', 'pull-requests': 'read' });
+  });
+
+  it('builds with build-release.yml from the npm-script contract', () => {
+    expect(build?.uses).toBe('$/.github/workflows/build-release.yml');
+    expect(build?.with).toEqual({ 'build-command': 'npm run release:build', 'artifact-path': 'release/build.tgz' });
+    expect(build?.permissions).toEqual({ contents: 'read', 'id-token': 'write', attestations: 'write' });
+  });
+
+  it('is the only job that writes contents, and it publishes for real', () => {
+    expect(publish?.permissions).toEqual({ contents: 'write', actions: 'read' });
+    for (const job of [gate, build, test]) expect(job?.permissions?.contents).toBe('read');
+    const step = runs(publish, 'node scripts/release-publish.ts');
+    expect(step).toHaveLength(1);
+    expect(step[0]?.run).toContain('"$GITHUB_REF_NAME" build/build.tgz');
+    expect(step[0]?.run).not.toContain('--dry-run');
+    expect(step[0]?.env).toEqual({ GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' });
+  });
+
+  it('restores no cache in the job that publishes', () => {
+    const setup = (publish?.steps ?? []).find((s) => s.uses?.startsWith('actions/setup-node@')) as Step & {
+      with?: Record<string, unknown>;
+    };
+    expect(setup.with?.['package-manager-cache']).toBe(false);
+    expect((publish?.steps ?? []).some((s) => s.uses?.startsWith('actions/cache'))).toBe(false);
+  });
+
+  it("deploys the same build to TEST with the project's npm scripts", () => {
+    expect(test?.uses).toBe('$/.github/workflows/deploy-test.yml');
+    expect(test?.with).toEqual({
+      'artifact-id': '${{ needs.build.outputs.artifact-id }}',
+      sha256: '${{ needs.build.outputs.sha256 }}',
+      environment: 'test',
+      'bookmark-command': 'npm run --silent db:bookmark',
+      'migrate-command': 'npm run db:migrate',
+      'restore-command': 'npm run db:restore',
+      'deploy-command': 'npm run deploy:release',
+      'seed-command': 'npm run db:seed',
+      'smoke-command': 'npm run test:smoke',
+      'suites-command': 'npm run test:suites',
+    });
+    expect(test?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
   });
 });
