@@ -228,7 +228,7 @@ extension) and Releases steps 4 and 5.
   `run(argv: string[], env: Record<string, string>, fetchFn: typeof fetch): Promise<number>`; every failure
   is one `::error title=chrome-web-store::...` line and exit 1.
 
-- [ ] **Step 1: Write the failing tests** (values from B0's comment):
+- [x] **Step 1: Write the failing tests** (values from B0's comment):
   - `upload sends BUILD to the item's upload URL with the bearer token`
   - `upload then publishes, with the publishType B0 records`
   - `upload refuses a zip whose manifest version differs from --version, naming both` (no fetch made)
@@ -242,12 +242,12 @@ extension) and Releases steps 4 and 5.
   - `upload of a .crx sends the raw upload headers and reads the manifest after the CRX3 header`
   - `--dry-run checks the zip and manifest and makes no request`
   - `a missing credential fails naming the variable` (one test per variable)
-- [ ] **Step 2:** Run `npm run test:unit -- chrome-web-store`; expected: each fails by name (module missing).
-- [ ] **Step 3:** Implement `run`. Read `manifest.json` from the zip with Node's built-in `zlib` (no new
+- [x] **Step 2:** Run `npm run test:unit -- chrome-web-store`; expected: each fails by name (module missing).
+- [x] **Step 3:** Implement `run`. Read `manifest.json` from the zip with Node's built-in `zlib` (no new
   dependency); the HTTP calls go through `fetchFn` only. (Hands-On: this is the handed-over code.)
-- [ ] **Step 4:** Run the unit suite; expected: all pass, coverage gate holds. Mutate each refusal once
+- [x] **Step 4:** Run the unit suite; expected: all pass, coverage gate holds. Mutate each refusal once
   (version check, in-review check, rejected status) and see its test fail, then restore.
-- [ ] **Step 5:** Commit `feat: a Chrome Web Store client for the extension kind (Refs shyden-labs/repo-template#318)`.
+- [x] **Step 5:** Commit `feat: a Chrome Web Store client for the extension kind (Refs shyden-labs/repo-template#318)`.
 
 ### Task B2: no-data deploys and a rollback command
 
