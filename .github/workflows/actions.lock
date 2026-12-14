@@ -19,6 +19,7 @@ workflows:
     '.github/workflows/daily.yml': []
     '.github/workflows/dependabot-automerge.yml':
         - 'dependabot/fetch-metadata@v3.1.0'
+    '.github/workflows/deploy-test.yml': []
     '.github/workflows/pull-request.yml': []
     '.github/workflows/release-library.yml':
         - 'actions/checkout@v7.0.1'
