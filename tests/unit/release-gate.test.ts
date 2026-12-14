@@ -452,6 +452,18 @@ describe('prodGate', () => {
     expect(prod({ ...prodPassing(), [BLOCKING]: [pull] })).toEqual([]);
   });
 
+  it('passes when the tag it is given points at the gated commit', () => {
+    const answers: Answers = { ...prodPassing(), [`repos/${REPO}/commits/v1.2.3`]: { sha: SHA } };
+    expect(prodGate({ ...INPUT, tag: 'v1.2.3' }, apiFrom(answers), NOW)).toEqual([]);
+  });
+
+  it('refuses a tag that points at another commit, naming both', () => {
+    const answers: Answers = { ...prodPassing(), [`repos/${REPO}/commits/v1.2.3`]: { sha: HEAD } };
+    expect(prodGate({ ...INPUT, tag: 'v1.2.3' }, apiFrom(answers), NOW)).toEqual([
+      'tag v1.2.3 points at 88aae88a7843, not the gated commit 5346bba02150',
+    ]);
+  });
+
   it('reads the soak from the TEST environment it is given', () => {
     const FIXTURE = `repos/${REPO}/deployments?sha=${SHA}&environment=self-test-fixture-test&per_page=100`;
     const answers = movedTo(FIXTURE);
@@ -486,6 +498,17 @@ describe('prodGate', () => {
     it('takes the TEST environment from --test-environment', () => {
       answerAsGh(movedTo(`repos/${REPO}/deployments?sha=${SHA}&environment=fixture&per_page=100`));
       expect(main([...ARGS, '--test-environment', 'fixture'], say)).toBe(0);
+    });
+
+    it('takes the tag from --tag', () => {
+      answerAsGh({ ...prodPassing(), [`repos/${REPO}/commits/v1.2.3`]: { sha: HEAD } });
+      expect(main([...ARGS, '--tag', 'v1.2.3'], say)).toBe(1);
+      expect(out).toEqual(['::error title=prod gate::tag v1.2.3 points at 88aae88a7843, not the gated commit 5346bba02150']);
+    });
+
+    it('refuses --tag without a name, calling nothing', () => {
+      expect(() => main([...ARGS, '--tag', ' '], say)).toThrow(USAGE);
+      expect(gh).not.toHaveBeenCalled();
     });
 
     it('refuses --test-environment without a name, calling nothing', () => {

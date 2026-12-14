@@ -134,12 +134,14 @@ jobs:
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      # Built by build-release.yml in this repository, from this run's commit, on GitHub's own runners.
       - name: Verify the build's attestation
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
+            --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
       - name: Save a bookmark
         id: bookmark
         env:

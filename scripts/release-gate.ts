@@ -12,7 +12,7 @@
  *   node scripts/release-gate.ts <owner/repo> <sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>]
  *
  * With `--prod` it runs the PROD gate instead (`prodGate`, design Releases step 5), reading the soak from the
- * environment `--test-environment` names (default `test`). `<owner/repo> --rollback-target` prints the tag of
+ * environment `--test-environment` names (default `test`) and refusing a `--tag` that does not point at <sha>. `<owner/repo> --rollback-target` prints the tag of
  * the release marked latest, the one a failed PROD smoke rolls back to (design Releases step 7).
  *
  * Every failure is printed as an error annotation, not only the first.
@@ -22,7 +22,7 @@ import { runIfEntry } from './cli.ts';
 import { toolPath } from './tools.ts';
 
 export const USAGE =
-  'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>] [--prod] [--test-environment <name>]\n' +
+  'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>] [--prod] [--test-environment <name>] [--tag <tag>]\n' +
   '       node scripts/release-gate.ts <owner/repo> --rollback-target';
 
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -36,6 +36,8 @@ export interface GateInput {
   requiredChecks?: readonly string[];
   /** The environment whose deployments the PROD gate's soak reads; `test` when absent. */
   testEnvironment?: string;
+  /** The release tag the PROD deploy takes its build from; the PROD gate refuses it unless it points at `sha`. */
+  tag?: string;
 }
 
 /** The parsed answer of `gh api <path>`, every page merged into one. */
@@ -185,7 +187,14 @@ function soak(input: GateInput, api: GhApi, now: number): string[] {
  * since the commit's TEST deployment succeeded, and no open issue labelled `blocking`.
  */
 export function prodGate(input: GateInput, api: GhApi, now: number = Date.now()): string[] {
-  return [...releaseGate(input, api), ...soak(input, api, now), ...blockingIssues(input, api)];
+  return [...tagOnCommit(input, api), ...releaseGate(input, api), ...soak(input, api, now), ...blockingIssues(input, api)];
+}
+
+/** The tag whose build is deployed must point at the commit the gate checks, or the gate proves another build. */
+function tagOnCommit(input: GateInput, api: GhApi): string[] {
+  if (input.tag === undefined) return [];
+  const { sha } = api(`repos/${input.repo}/commits/${input.tag}`) as { sha: string };
+  return sha === input.sha ? [] : [`tag ${input.tag} points at ${short(sha)}, not the gated commit ${short(input.sha)}`];
 }
 
 /** The tag of the release marked latest: the build a failed PROD smoke rolls back to. */
@@ -212,7 +221,7 @@ function ghApi(path: string): unknown {
   return mergePages(JSON.parse(answer) as unknown[]);
 }
 
-const VALUED_FLAGS = ['--signoff-context', '--signoff-app', '--required-checks', '--test-environment'];
+const VALUED_FLAGS = ['--signoff-context', '--signoff-app', '--required-checks', '--test-environment', '--tag'];
 
 interface Command {
   input: GateInput;
@@ -244,6 +253,9 @@ function parseArgs(args: string[]): Command {
   const testEnvironment = values.get('--test-environment')?.trim();
   if (testEnvironment === '') throw new Error(USAGE);
   if (testEnvironment !== undefined) input.testEnvironment = testEnvironment;
+  const tag = values.get('--tag')?.trim();
+  if (tag === '') throw new Error(USAGE);
+  if (tag !== undefined) input.tag = tag;
   const list = values.get('--required-checks');
   if (list !== undefined) {
     input.requiredChecks = list
