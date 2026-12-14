@@ -194,7 +194,8 @@ extension) and Releases steps 4 and 5.
    revision's version; no automatic cancel. Task B1 test `upload refuses while a revision is in review`.
 4. A rollback with no earlier published revision (the first release). Expected: the rollback fails naming
    that there is nothing to roll back to, and the job says the PROD item is left as the store holds it. Task
-   B1 test `rollback with no earlier revision fails, naming it`.
+   B1 tests `rollback with no published revision fails, naming it` and `a refused rollback names Google's
+   error` (the store, not the script, knows whether an earlier version exists).
 5. An expired or revoked store credential. Expected: the job fails at the first store call naming Google's
    error, before any upload. Task B1 test `a refused token fails at the first call, before any upload`.
 
@@ -221,8 +222,9 @@ extension) and Releases steps 4 and 5.
   [--new-version <x.y.z> --reason <text>] [--dry-run]`; reads `CWS_PUBLISHER_ID`, `CWS_ACCESS_TOKEN` (the
   short-lived token google-github-actions/auth mints by WIF, B0) and `BUILD` (a `.zip`, or a signed `.crx`
   sent with the raw upload headers when verified uploads are on). `upload` uploads `BUILD` and publishes it
-  (`DEFAULT_PUBLISH`, `blockOnWarnings: true`); `status` is the smoke; `rollback` sends the previous
-  published version as `targetCrxVersion` with the required `newVersion` and `rollbackReason`. Exported for tests:
+  (`DEFAULT_PUBLISH`, `blockOnWarnings: true`); `status` is the smoke; `rollback` sends the required `newVersion` and
+  `rollbackReason` and leaves `targetCrxVersion` unset, which the reference says defaults to the last published
+  version (fetchStatus does not name an earlier one; assumed until measured with `validateOnly`). Exported for tests:
   `run(argv: string[], env: Record<string, string>, fetchFn: typeof fetch): Promise<number>`; every failure
   is one `::error title=chrome-web-store::...` line and exit 1.
 
@@ -234,7 +236,8 @@ extension) and Releases steps 4 and 5.
   - `a refused token fails at the first call, before any upload`
   - `status passes when the submitted or published revision has --version and is not rejected`
   - `status fails on a rejected revision, naming its version and state and pointing to the dashboard`
-  - `rollback calls the item's rollback method` and `rollback with no earlier revision fails, naming it`
+  - `rollback calls the item's rollback method` and `rollback with no published revision fails, naming it`
+    (no rollback call), and `a refused rollback names Google's error`
   - `rollback without --new-version or --reason fails naming the flag` (no fetch made)
   - `upload of a .crx sends the raw upload headers and reads the manifest after the CRX3 header`
   - `--dry-run checks the zip and manifest and makes no request`
