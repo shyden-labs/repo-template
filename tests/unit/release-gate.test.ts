@@ -424,6 +424,10 @@ describe('prodGate', () => {
     expect(prod(prodPassing(), NOW - 1)).toEqual(['5346bba02150 has soaked on TEST for 23 h; PROD needs 24 h']);
   });
 
+  it("says 0 h, never a negative count, when the deployment is stamped after this runner's clock", () => {
+    expect(prod(prodPassing(), Date.parse(DEPLOYED) - 30_000)).toEqual(['5346bba02150 has soaked on TEST for 0 h; PROD needs 24 h']);
+  });
+
   it('counts from the first successful TEST deployment of the commit', () => {
     const answers = prodPassing();
     answers[DEPLOYMENTS] = [{ id: 6 }, { id: 5 }];

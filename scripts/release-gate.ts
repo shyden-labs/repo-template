@@ -178,8 +178,11 @@ function soak(input: GateInput, api: GhApi, now: number): string[] {
       .map((status) => Date.parse(status.created_at)),
   );
   if (succeeded.length === 0) return [`${short(input.sha)} has no successful TEST deployment`];
+  // GitHub stamps the status; the runner's clock can trail it by seconds, so a fresh deployment reads 0 h, not -1.
   const hours = (now - Math.min(...succeeded)) / HOUR_MS;
-  return hours >= SOAK_HOURS ? [] : [`${short(input.sha)} has soaked on TEST for ${Math.floor(hours)} h; PROD needs ${SOAK_HOURS} h`];
+  return hours >= SOAK_HOURS
+    ? []
+    : [`${short(input.sha)} has soaked on TEST for ${Math.max(0, Math.floor(hours))} h; PROD needs ${SOAK_HOURS} h`];
 }
 
 /**
