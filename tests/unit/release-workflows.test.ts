@@ -41,6 +41,20 @@ interface Workflow {
 /** Every job and the steps that run a given command, so a test can say which job runs it. */
 const runs = (job: Job | undefined, needle: string): Step[] => (job?.steps ?? []).filter((s) => s.run?.includes(needle));
 
+/**
+ * The project's commands, from the npm-script contract (docs/adopting.md). TEST and PROD run the same scripts,
+ * each given its environment's name, so a script knows which Worker and database it acts on.
+ */
+const commandsFor = (environment: string, suites = true): Record<string, string> => ({
+  'bookmark-command': `npm run --silent db:bookmark -- ${environment}`,
+  'migrate-command': `npm run db:migrate -- ${environment}`,
+  'restore-command': `npm run db:restore -- ${environment}`,
+  'deploy-command': `npm run deploy:release -- ${environment}`,
+  ...(suites ? { 'seed-command': `npm run db:seed -- ${environment}` } : {}),
+  'smoke-command': `npm run test:smoke -- ${environment}`,
+  ...(suites ? { 'suites-command': `npm run test:suites -- ${environment}` } : {}),
+});
+
 const read = (file: string): Workflow => parse(readFileSync(file, 'utf8')) as Workflow;
 
 describe('deploy-test.yml takes a release build when it is given a tag', () => {
@@ -151,14 +165,79 @@ describe('release-web.yml, the tag entry workflow', () => {
       'artifact-id': '${{ needs.build.outputs.artifact-id }}',
       sha256: '${{ needs.build.outputs.sha256 }}',
       environment: 'test',
-      'bookmark-command': 'npm run --silent db:bookmark',
-      'migrate-command': 'npm run db:migrate',
-      'restore-command': 'npm run db:restore',
-      'deploy-command': 'npm run deploy:release',
-      'seed-command': 'npm run db:seed',
-      'smoke-command': 'npm run test:smoke',
-      'suites-command': 'npm run test:suites',
+      ...commandsFor('test'),
     });
     expect(test?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
+  });
+});
+
+describe('promote-web.yml, promotion and the candidate put back on TEST', () => {
+  const workflow = read('.github/workflows/promote-web.yml');
+  const { commit, promote, ...rest } = workflow.jobs;
+  const markLatest = rest['mark-latest'];
+  const { candidate, redeploy } = rest;
+
+  it('is started by hand with the tag to promote', () => {
+    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+    expect(workflow.on.workflow_dispatch?.inputs.tag?.required).toBe(true);
+  });
+
+  it('grants nothing by default', () => {
+    expect(workflow.permissions).toEqual({});
+  });
+
+  it('runs commit, promote, mark-latest, candidate, then redeploy', () => {
+    expect(Object.keys(workflow.jobs)).toEqual(['commit', 'promote', 'mark-latest', 'candidate', 'redeploy']);
+    expect(promote?.needs).toBe('commit');
+    expect(markLatest?.needs).toBe('promote');
+    expect(candidate?.needs).toEqual(['promote', 'mark-latest']);
+    expect(redeploy?.needs).toBe('candidate');
+  });
+
+  it("is skipped in a template repository, and reads the tag's commit only for a vX.Y.Z tag", () => {
+    expect(commit?.if).toBe('${{ !github.event.repository.is_template }}');
+    expect(commit?.permissions).toEqual({ contents: 'read' });
+    const step = (commit?.steps ?? []).find((s) => s.id === 'commit');
+    expect(step?.env?.TAG).toBe('${{ inputs.tag }}');
+    expect(step?.run).toContain('^v[0-9]+\\.[0-9]+\\.[0-9]+$');
+    expect(step?.run).toContain('gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha');
+  });
+
+  it("promotes through promote-prod.yml with the project's npm scripts", () => {
+    expect(promote?.uses).toBe('$/.github/workflows/promote-prod.yml');
+    expect(promote?.with).toEqual({
+      tag: '${{ inputs.tag }}',
+      sha: '${{ needs.commit.outputs.sha }}',
+      'asset-name': 'build.tgz',
+      ...commandsFor('prod', false),
+    });
+    expect(Object.values(promote?.permissions ?? {}).every((access) => access === 'read')).toBe(true);
+  });
+
+  it('marks the release latest only once it is live, and is the only job that writes contents', () => {
+    expect(markLatest?.if).toBe("${{ needs.promote.outputs.promoted == 'true' }}");
+    expect(markLatest?.permissions).toEqual({ contents: 'write' });
+    const step = (markLatest?.steps ?? []).find((s) => s.run?.includes('gh release edit'));
+    expect(step?.run).toBe('gh release edit "$TAG" --prerelease=false --latest');
+    expect(step?.env).toEqual({ GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ inputs.tag }}' });
+    for (const job of [commit, candidate]) expect(job?.permissions?.contents).toBe('read');
+  });
+
+  it('names the candidate the promoted release replaced on TEST', () => {
+    expect(candidate?.if).toBe("${{ needs.promote.outputs.promoted == 'true' }}");
+    expect(runs(candidate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after "$TAG"')).toHaveLength(1);
+  });
+
+  it('puts the candidate back on TEST from its release, only when there is one', () => {
+    expect(redeploy?.if).toBe("${{ needs.candidate.outputs.tag != '' }}");
+    expect(redeploy?.uses).toBe('$/.github/workflows/deploy-test.yml');
+    expect(redeploy?.with).toEqual({
+      tag: '${{ needs.candidate.outputs.tag }}',
+      sha: '${{ needs.candidate.outputs.sha }}',
+      'asset-name': 'build.tgz',
+      environment: 'test',
+      ...commandsFor('test'),
+    });
+    expect(redeploy?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
   });
 });

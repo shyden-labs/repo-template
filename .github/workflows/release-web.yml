@@ -3,7 +3,8 @@
 # branch; the tag starts this run, which gates the commit, builds and attests the release once, publishes the
 # pre-release with the build kept on it, and deploys that same build to TEST. Promotion is promote-web.yml's.
 #
-# Copied unchanged: the project's commands are the npm scripts docs/adopting.md lists. repo-template has no
+# Copied unchanged: the project's commands are the npm scripts docs/adopting.md lists, each given its
+# environment's name. repo-template has no
 # site, so in a template repository the gate is skipped and nothing runs. Publishing needs `contents: write`,
 # which no pull-request run is given (Shyden's ruling 2026-12-14, least privilege), so the self-test never calls
 # this workflow: it runs scripts/release-publish.ts with --dry-run, and this file's shape is pinned by
@@ -111,10 +112,10 @@ jobs:
       artifact-id: ${{ needs.build.outputs.artifact-id }}
       sha256: ${{ needs.build.outputs.sha256 }}
       environment: test
-      bookmark-command: npm run --silent db:bookmark
-      migrate-command: npm run db:migrate
-      restore-command: npm run db:restore
-      deploy-command: npm run deploy:release
-      seed-command: npm run db:seed
-      smoke-command: npm run test:smoke
-      suites-command: npm run test:suites
+      bookmark-command: npm run --silent db:bookmark -- test
+      migrate-command: npm run db:migrate -- test
+      restore-command: npm run db:restore -- test
+      deploy-command: npm run deploy:release -- test
+      seed-command: npm run db:seed -- test
+      smoke-command: npm run test:smoke -- test
+      suites-command: npm run test:suites -- test
