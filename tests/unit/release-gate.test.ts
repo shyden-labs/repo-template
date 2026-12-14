@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
   USAGE,
+  entryGate,
   isReleaseBranch,
   main,
   prodGate,
@@ -562,5 +563,81 @@ describe('rollbackTarget', () => {
     gh.mockReset();
     expect(() => main(['demo', '--rollback-target'], () => undefined)).toThrow(USAGE);
     expect(gh).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The entry gate (shyden-labs/repo-template#313): a web project's tag starts its release only from a commit on
+ * `main` (or the head of a `hotfix/vX.Y.Z` branch) whose required checks passed. Shyden's device sign-off comes
+ * later, on TEST, so the entry gate never asks for it.
+ */
+describe('entryGate', () => {
+  const ENTRY = { repo: REPO, sha: SHA };
+  /** The sign-off status taken away, so a test proves the entry gate never reads it. */
+  const withoutSignoff = (answers: Answers): Answers =>
+    Object.fromEntries(Object.entries(answers).filter(([path]) => path !== `repos/${REPO}/commits/${SHA}/statuses`));
+
+  it('passes a commit on main whose required checks passed, without reading the sign-off', () => {
+    expect(entryGate(ENTRY, apiFrom(withoutSignoff(passing())))).toEqual([]);
+  });
+
+  it('refuses a commit on no release branch', () => {
+    const answers = withoutSignoff(passing());
+    answers[`repos/${REPO}/compare/main...${SHA}`] = { status: 'diverged' };
+    answers[`repos/${REPO}/commits/${SHA}/branches-where-head`] = [{ name: 'stray' }];
+    expect(entryGate(ENTRY, apiFrom(answers))).toEqual(['5346bba02150 is not on main or a hotfix/vX.Y.Z branch']);
+  });
+
+  it('refuses a commit whose required check failed', () => {
+    const answers = withoutSignoff(passing());
+    answers[`repos/${REPO}/commits/${HEAD}/check-runs?per_page=100`] = {
+      check_runs: [{ id: 1, name: 'checks / verify', conclusion: 'failure', completed_at: '2026-12-10T10:00:00Z' }],
+    };
+    expect(entryGate(ENTRY, apiFrom(answers))).toHaveLength(1);
+  });
+
+  it('takes the required checks it is given instead of the ruleset', () => {
+    const answers = withoutRules(withoutSignoff(passing()));
+    expect(entryGate({ ...ENTRY, requiredChecks: ['checks / verify'] }, apiFrom(answers))).toEqual([]);
+  });
+
+  describe('main --entry', () => {
+    let out: string[];
+    beforeEach(() => {
+      out = [];
+      gh.mockReset();
+    });
+    const say = (line: string): void => void out.push(line);
+
+    it('passes, saying so', () => {
+      answerAsGh(withoutSignoff(passing()));
+      expect(main([REPO, SHA, '--entry'], say)).toBe(0);
+      expect(out).toEqual(['entry gate: passed on 5346bba02150']);
+    });
+
+    it('fails, naming each reason', () => {
+      const answers = withoutSignoff(passing());
+      answers[`repos/${REPO}/compare/main...${SHA}`] = { status: 'diverged' };
+      answers[`repos/${REPO}/commits/${SHA}/branches-where-head`] = [];
+      answerAsGh(answers);
+      expect(main([REPO, SHA, '--entry'], say)).toBe(1);
+      expect(out).toEqual(['::error title=entry gate::5346bba02150 is not on main or a hotfix/vX.Y.Z branch']);
+    });
+
+    it('takes --required-checks', () => {
+      answerAsGh(withoutRules(withoutSignoff(passing())));
+      expect(main([REPO, SHA, '--entry', '--required-checks', 'checks / verify'], say)).toBe(0);
+    });
+
+    it.each([
+      ['--prod', [REPO, SHA, '--entry', '--prod']],
+      ['a sign-off context', [REPO, SHA, '--entry', '--signoff-context', CTX]],
+      ['a sign-off app', [REPO, SHA, '--entry', '--signoff-app', APP]],
+      ['a tag', [REPO, SHA, '--entry', '--tag', 'v0.1.0']],
+      ['a test environment', [REPO, SHA, '--entry', '--test-environment', 'test']],
+    ])('refuses --entry with %s, naming the usage, and calls nothing', (_case, args) => {
+      expect(() => main(args, say)).toThrow(USAGE);
+      expect(gh).not.toHaveBeenCalled();
+    });
   });
 });

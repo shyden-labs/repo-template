@@ -25,7 +25,7 @@
 - Write `owner/repo#N` in every comment and doc, never a bare `#N`.
 - The existing guards apply to the new workflows: `tests/unit/download-retries.test.ts` (each download retried in its own step) and `tests/unit/deploy-concurrency.test.ts` (deploys queue per environment). Run both after Tasks 5 to 7.
 - No retries, except a failed download, retried in its own step as `promote-prod.yml`'s "Take the release's build" does.
-- Real deploys need the Cloudflare credentials from shyden-labs/repo-template#356. That is out of scope here; the entry workflows pass none until #356 adds them.
+- Real deploys need the Cloudflare credentials from shyden-labs/repo-template#356. That is out of scope here; the entry workflows pass none until shyden-labs/repo-template#356 adds them.
 
 ## Review Focus
 

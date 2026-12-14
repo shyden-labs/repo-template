@@ -13,7 +13,8 @@
  *
  * With `--prod` it runs the PROD gate instead (`prodGate`, design Releases step 5), reading the soak from the
  * environment `--test-environment` names (default `test`) and refusing a `--tag` that does not point at <sha>. `<owner/repo> --rollback-target` prints the tag of
- * the release marked latest, the one a failed PROD smoke rolls back to (design Releases step 7).
+ * the release marked latest, the one a failed PROD smoke rolls back to (design Releases step 7). With `--entry`
+ * it runs only the first two rules (`entryGate`): a web project's tag is gated before its device sign-off exists.
  *
  * Every failure is printed as an error annotation, not only the first.
  */
@@ -23,6 +24,7 @@ import { toolPath } from './tools.ts';
 
 export const USAGE =
   'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>] [--prod] [--test-environment <name>] [--tag <tag>]\n' +
+  '       node scripts/release-gate.ts <owner/repo> <40-hex sha> --entry [--required-checks <a,b,...>]\n' +
   '       node scripts/release-gate.ts <owner/repo> --rollback-target';
 
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
@@ -39,6 +41,9 @@ export interface GateInput {
   /** The release tag the PROD deploy takes its build from; the PROD gate refuses it unless it points at `sha`. */
   tag?: string;
 }
+
+/** What the entry gate reads: a web release's tag is gated before any sign-off exists. */
+export type EntryInput = Pick<GateInput, 'repo' | 'sha' | 'requiredChecks'>;
 
 /** The parsed answer of `gh api <path>`, every page merged into one. */
 export type GhApi = (path: string) => unknown;
@@ -77,7 +82,7 @@ export function isReleaseBranch(name: string): boolean {
   return /^hotfix\/v\d+\.\d+\.\d+$/.test(name);
 }
 
-function onMainOrHotfix(input: GateInput, api: GhApi): string[] {
+function onMainOrHotfix(input: EntryInput, api: GhApi): string[] {
   const { status } = api(`repos/${input.repo}/compare/main...${input.sha}`) as { status: string };
   if (status === 'identical' || status === 'behind') return [];
   const heads = api(`repos/${input.repo}/commits/${input.sha}/branches-where-head`) as { name: string }[];
@@ -85,7 +90,7 @@ function onMainOrHotfix(input: GateInput, api: GhApi): string[] {
   return [`${short(input.sha)} is not on main or a hotfix/vX.Y.Z branch`];
 }
 
-function requiredNames(input: GateInput, api: GhApi): readonly string[] {
+function requiredNames(input: EntryInput, api: GhApi): readonly string[] {
   if (input.requiredChecks !== undefined) return input.requiredChecks;
   const rules = api(`repos/${input.repo}/rules/branches/main`) as Rule[];
   return rules
@@ -101,7 +106,7 @@ function newer(a: CheckRun, b: CheckRun): CheckRun {
   return a.id > b.id ? a : b;
 }
 
-function requiredChecks(input: GateInput, api: GhApi): string[] {
+function requiredChecks(input: EntryInput, api: GhApi): string[] {
   const names = requiredNames(input, api);
   if (names.length === 0) return ['no required checks named'];
 
@@ -142,6 +147,14 @@ function signoff(input: GateInput, api: GhApi): string[] {
 }
 
 /** Every reason the gate fails, one line each; empty means it passes. */
+/**
+ * A web project's tag entry gate (shyden-labs/repo-template#313): the commit is on `main` or heads a
+ * `hotfix/vX.Y.Z` branch, and its required checks passed. The device sign-off comes later, on TEST.
+ */
+export function entryGate(input: EntryInput, api: GhApi): string[] {
+  return [...onMainOrHotfix(input, api), ...requiredChecks(input, api)];
+}
+
 export function releaseGate(input: GateInput, api: GhApi): string[] {
   return [...onMainOrHotfix(input, api), ...requiredChecks(input, api), ...signoff(input, api)];
 }
@@ -223,9 +236,11 @@ function ghApi(path: string): unknown {
 
 const VALUED_FLAGS = ['--signoff-context', '--signoff-app', '--required-checks', '--test-environment', '--tag'];
 
+type Mode = 'release' | 'prod' | 'entry';
+
 interface Command {
   input: GateInput;
-  prod: boolean;
+  mode: Mode;
 }
 
 function parseArgs(args: string[]): Command {
@@ -235,10 +250,15 @@ function parseArgs(args: string[]): Command {
   }
   const values = new Map<string, string>();
   let prod = false;
+  let entry = false;
   for (let i = 0; i < flags.length; i += 1) {
     const flag = flags[i] as string;
     if (flag === '--prod') {
       prod = true;
+      continue;
+    }
+    if (flag === '--entry') {
+      entry = true;
       continue;
     }
     const value = flags[i + 1];
@@ -246,6 +266,8 @@ function parseArgs(args: string[]): Command {
     values.set(flag, value);
     i += 1;
   }
+  if (entry && (prod || [...values.keys()].some((flag) => flag !== '--required-checks'))) throw new Error(USAGE);
+  if (entry) return { input: { repo, sha, signoffContext: '', signoffApp: '', ...entryChecks(values) }, mode: 'entry' };
   const signoffContext = values.get('--signoff-context')?.trim() ?? '';
   const signoffApp = values.get('--signoff-app')?.trim() ?? '';
   if (signoffContext === '' || signoffApp === '') throw new Error(USAGE);
@@ -256,15 +278,26 @@ function parseArgs(args: string[]): Command {
   const tag = values.get('--tag')?.trim();
   if (tag === '') throw new Error(USAGE);
   if (tag !== undefined) input.tag = tag;
+  return { input: { ...input, ...entryChecks(values) }, mode: prod ? 'prod' : 'release' };
+}
+
+/** `--required-checks a,b`, when given, as the list the gates read instead of `main`'s ruleset. */
+function entryChecks(values: Map<string, string>): Pick<GateInput, 'requiredChecks'> {
   const list = values.get('--required-checks');
-  if (list !== undefined) {
-    input.requiredChecks = list
+  if (list === undefined) return {};
+  return {
+    requiredChecks: list
       .split(',')
       .map((name) => name.trim())
-      .filter((name) => name !== '');
-  }
-  return { input, prod };
+      .filter((name) => name !== ''),
+  };
 }
+
+const GATES: Record<Mode, { name: string; run: (input: GateInput) => string[] }> = {
+  release: { name: 'release gate', run: (input) => releaseGate(input, ghApi) },
+  prod: { name: 'prod gate', run: (input) => prodGate(input, ghApi) },
+  entry: { name: 'entry gate', run: (input) => entryGate(input, ghApi) },
+};
 
 export function main(args: string[], say: (line: string) => void = (line) => void process.stdout.write(`${line}\n`)): number {
   const [repo, mode] = args;
@@ -273,9 +306,10 @@ export function main(args: string[], say: (line: string) => void = (line) => voi
     say(rollbackTarget(repo as string, ghApi));
     return 0;
   }
-  const { input, prod } = parseArgs(args);
-  const name = prod ? 'prod gate' : 'release gate';
-  const failures = prod ? prodGate(input, ghApi) : releaseGate(input, ghApi);
+  const command = parseArgs(args);
+  const { input } = command;
+  const { name, run } = GATES[command.mode];
+  const failures = run(input);
   if (failures.length === 0) {
     say(`${name}: passed on ${short(input.sha)}`);
     return 0;
