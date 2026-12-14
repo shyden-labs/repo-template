@@ -180,7 +180,10 @@ interface DeploymentStatus {
   created_at: string;
 }
 
-/** The commit's first successful TEST deployment, read from GitHub's deployment record, at least 24 hours ago. */
+/**
+ * The commit's newest successful TEST deployment, read from GitHub's deployment record, at least 24 hours ago:
+ * a candidate put back on TEST after a hotfix starts its 24 hours again (design, Releases step 8).
+ */
 function soak(input: GateInput, api: GhApi, now: number): string[] {
   const deployments = api(
     `repos/${input.repo}/deployments?sha=${input.sha}&environment=${input.testEnvironment ?? 'test'}&per_page=100`,
@@ -191,7 +194,7 @@ function soak(input: GateInput, api: GhApi, now: number): string[] {
       .map((status) => Date.parse(status.created_at)),
   );
   if (succeeded.length === 0) return [`${short(input.sha)} has no successful TEST deployment`];
-  const hours = (now - Math.min(...succeeded)) / HOUR_MS;
+  const hours = (now - Math.max(...succeeded)) / HOUR_MS;
   return hours >= SOAK_HOURS ? [] : [`${short(input.sha)} has soaked on TEST for ${Math.floor(hours)} h; PROD needs ${SOAK_HOURS} h`];
 }
 
