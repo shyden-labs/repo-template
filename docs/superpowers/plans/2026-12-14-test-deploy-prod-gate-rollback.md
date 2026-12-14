@@ -76,15 +76,15 @@
   - `deploy-test-fail-migrate` (`migrate-command: echo "::error title=fixture::migration failed"; exit 1`) → assert result `failure`, `restored == 'true'`, `deployed != 'true'`.
   - `deploy-test-fail-smoke` (`smoke-command: exit 1`) → assert `failure`, `deployed == 'true'`.
   - `deploy-test-wrong-sha` (`sha256: 0000…` 64 zeros) → assert `failure`, `deployed != 'true'`, `restored != 'true'`.
-  Each assert job fails with `::error title=self-test <case>::…` naming what it got and expected, like `assert-build-release`.
-- [ ] **Step 2:** Commit alone (`test: red self-test cases for the TEST deploy`), push to a draft PR, read each `assert-deploy-test-*` failing by name (the stub fails every case; `pass` must be red).
+  One job, `assert-deploy-test`, needs all four and checks each (one required check, not four), failing with `::error title=self-test <case>::…` naming what each ended as and what was expected.
+- [ ] **Step 2:** Commit alone (`test: red self-test cases for the TEST deploy`), push to a draft PR, read `assert-deploy-test` failing, naming every case (the stub fails every case; `pass` must be red).
 
 ### Task 3: `deploy-test.yml`
 
 **Files:** Modify `.github/workflows/deploy-test.yml`; `.github/workflows/actions.lock`.
 
 - [ ] **Step 1:** One job `deploy`, `environment: ${{ inputs.environment }}`, `permissions: { contents: read, attestations: read, actions: read }`, the concurrency block, `timeout-minutes: 30`. Steps: checkout (`persist-credentials: false`), Node from `node-version-file` (copy build-release's step), download the artifact by ID, check its SHA-256 (error names both hashes), verify the attestation, bookmark (saved as a step output), migrate (on failure: run restore with `BOOKMARK`, set `restored=true`, fail naming the migration), deploy (set `deployed=true`), seed if given, smoke, suites if given. Header comment: what it does, design step 4, and that the job's environment makes the deployment record the PROD gate's soak reads.
-- [ ] **Step 2:** `gh actions-lock`; workflow-lint locally (`npm run lint:workflows` or the repo's script); push; every `assert-deploy-test-*` green, and the job log shows the deployment under `self-test-fixture-test`.
+- [ ] **Step 2:** `gh actions-lock`; workflow-lint locally (`npm run lint:workflows` or the repo's script); push; `assert-deploy-test` green, and the job log shows the deployment under `self-test-fixture-test`.
 - [ ] **Step 3:** Commit `feat: the TEST deploy as a reusable workflow (Refs shyden-labs/repo-template#319)`.
 
 ### Task 4: `promote-prod.yml` (red cases, then the workflow)
@@ -110,5 +110,5 @@
 
 - [ ] **Step 1:** release-process.md: steps 4 to 7 as the project sees them, the entry-workflow snippets (publish pre-release then call deploy-test.yml; a `workflow_dispatch` promotion calling promote-prod.yml then marking latest), the `prod` environment with `ShydenMcM` as required reviewer and `main`-only deployment branches, and release notes drafted before promoting. adopting.md: the inputs each project supplies (Wrangler D1 commands as the example: `wrangler d1 time-travel info` for the bookmark, `wrangler d1 time-travel restore --bookmark "$BOOKMARK"`, `wrangler d1 migrations apply --remote`, `wrangler deploy --no-bundle`).
 - [ ] **Step 2:** Any README/doc text pinned by unit tests: rerun the unit suite after the edit.
-- [ ] **Step 3:** Ask Shyden (his admin step, in his own terminal) to add `self-test / assert-deploy-test-*` and `self-test / assert-promote-*` to main's required checks; merge when every check on the head SHA ran and passed.
+- [ ] **Step 3:** Ask Shyden (his admin step, in his own terminal) to add `self-test / assert-deploy-test` and `self-test / assert-promote-*` to main's required checks; merge when every check on the head SHA ran and passed.
 - [ ] **Step 4:** Tell every session which files changed and why (AC3); tell shyden-co-uk that the pilot (shyden-labs/shyden.co.uk#1419) can wire it. shyden-labs/repo-template#319 stays open until v0.3.0 is tagged when Shyden says and the pilot's real deploy proves it (AC4).

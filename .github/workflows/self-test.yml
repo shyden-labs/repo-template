@@ -388,6 +388,112 @@ jobs:
           gh attestation verify "${files[0]}" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
 
+  # deploy-test.yml (shyden-labs/repo-template#319) against the stand-in project's build. Nothing is deployed:
+  # each command acts on the build file or prints. The environment is a fixture one, with no rules or secrets.
+  deploy-test-pass:
+    needs: build-release
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      seed-command: echo seeded
+      smoke-command: test -s "$BUILD"
+      suites-command: echo suites passed
+
+  # A failed migration restores the bookmark and deploys nothing.
+  deploy-test-fail-migrate:
+    needs: build-release
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: 'echo "::error title=fixture::migration failed"; exit 1'
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # A smoke that fails after the deploy: the job fails, and the deploy is reported as done.
+  deploy-test-fail-smoke:
+    needs: build-release
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
+
+  # A build whose SHA-256 is not the one build-release.yml reported: nothing runs, not even the bookmark.
+  deploy-test-wrong-sha:
+    needs: build-release
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: 'echo "::error title=fixture::the bookmark ran"; exit 1'
+      migrate-command: echo migrated
+      restore-command: echo restored
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  assert-deploy-test:
+    needs: [deploy-test-pass, deploy-test-fail-migrate, deploy-test-fail-smoke, deploy-test-wrong-sha]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Each case ended as expected
+        env:
+          PASS: ${{ needs.deploy-test-pass.result }} deployed=${{ needs.deploy-test-pass.outputs.deployed }} restored=${{ needs.deploy-test-pass.outputs.restored }}
+          MIGRATE: ${{ needs.deploy-test-fail-migrate.result }} deployed=${{ needs.deploy-test-fail-migrate.outputs.deployed }} restored=${{ needs.deploy-test-fail-migrate.outputs.restored }}
+          SMOKE: ${{ needs.deploy-test-fail-smoke.result }} deployed=${{ needs.deploy-test-fail-smoke.outputs.deployed }} restored=${{ needs.deploy-test-fail-smoke.outputs.restored }}
+          WRONG_SHA: ${{ needs.deploy-test-wrong-sha.result }} deployed=${{ needs.deploy-test-wrong-sha.outputs.deployed }} restored=${{ needs.deploy-test-wrong-sha.outputs.restored }}
+        run: |
+          failed=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error title=self-test $1::deploy-test.yml ended '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          check deploy-test-pass "$PASS" 'success deployed=true restored='
+          check deploy-test-fail-migrate "$MIGRATE" 'failure deployed= restored=true'
+          check deploy-test-fail-smoke "$SMOKE" 'failure deployed=true restored='
+          check deploy-test-wrong-sha "$WRONG_SHA" 'failure deployed= restored='
+          exit "$failed"
+
   # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.
   expiry-dates:
     permissions: {}
