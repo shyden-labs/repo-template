@@ -1,0 +1,122 @@
+# The PROD promotion (shyden-labs/repo-template#319; design, Releases steps 5 to 7). Not written yet: this stub
+# holds its interface so the self-test's cases run, and fail, before the workflow exists.
+name: promote-prod
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag being promoted.
+        type: string
+        required: true
+      sha:
+        description: The tag's commit, which the gate checks.
+        type: string
+        required: true
+      signoff-context:
+        description: The device sign-off's status context; empty means `release / device-sign-off`.
+        type: string
+        default: ''
+      signoff-app:
+        description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
+        type: string
+        default: ''
+      required-checks:
+        description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
+        type: string
+        default: ''
+      test-environment:
+        description: The environment whose deployment record the 24-hour soak is read from.
+        type: string
+        default: test
+      prod-environment:
+        description: The PROD environment, whose required reviewer (Shyden) approves each deploy and rollback.
+        type: string
+        default: prod
+      asset-name:
+        description: The release asset holding the build.
+        type: string
+        required: true
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      bookmark-command:
+        description: Saves a point to restore the data to, printing it on its last line (D1 Time Travel).
+        type: string
+        required: true
+      migrate-command:
+        description: Migrates the data, before the build goes live.
+        type: string
+        required: true
+      restore-command:
+        description: Restores the data to BOOKMARK after a failed migration.
+        type: string
+        required: true
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, wrangler deploy --no-bundle).
+        type: string
+        required: true
+      smoke-command:
+        description: The smoke run against PROD just deployed.
+        type: string
+        required: true
+      dry-run:
+        description: The self-test's mode, taking the build from artifact-id and sha256 instead of a release.
+        type: boolean
+        default: false
+      artifact-id:
+        description: With dry-run, the workflow artifact holding the build.
+        type: string
+        default: ''
+      sha256:
+        description: With dry-run, the build's SHA-256.
+        type: string
+        default: ''
+    outputs:
+      promoted:
+        description: "'true' when the build went live on PROD and its smoke passed."
+        value: ${{ jobs.deploy.outputs.promoted }}
+      rolled-back-to:
+        description: The tag a failed PROD smoke rolled back to, when it did.
+        value: ${{ jobs.rollback.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: gate
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Not written yet
+        run: |
+          echo "::error title=promote-prod::not written yet (shyden-labs/repo-template#319)"
+          exit 1
+
+  deploy:
+    name: deploy
+    needs: gate
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      promoted: ''
+    steps:
+      - run: exit 1
+
+  rollback:
+    name: rollback
+    needs: deploy
+    if: ${{ failure() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tag: ''
+    steps:
+      - run: exit 1

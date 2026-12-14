@@ -390,6 +390,8 @@ jobs:
 
   # deploy-test.yml (shyden-labs/repo-template#319) against the stand-in project's build. Nothing is deployed:
   # each command acts on the build file or prints. The environment is a fixture one, with no rules or secrets.
+  # The cases run one after another: they share one deploy concurrency group, and GitHub keeps only one pending
+  # job per group, cancelling an earlier pending one when a third arrives.
   deploy-test-pass:
     needs: build-release
     permissions:
@@ -412,7 +414,8 @@ jobs:
 
   # A failed migration restores the bookmark and deploys nothing.
   deploy-test-fail-migrate:
-    needs: build-release
+    needs: [build-release, deploy-test-pass]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -431,7 +434,8 @@ jobs:
 
   # A smoke that fails after the deploy: the job fails, and the deploy is reported as done.
   deploy-test-fail-smoke:
-    needs: build-release
+    needs: [build-release, deploy-test-fail-migrate]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -450,7 +454,8 @@ jobs:
 
   # A build whose SHA-256 is not the one build-release.yml reported: nothing runs, not even the bookmark.
   deploy-test-wrong-sha:
-    needs: build-release
+    needs: [build-release, deploy-test-fail-smoke]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -492,6 +497,152 @@ jobs:
           check deploy-test-fail-migrate "$MIGRATE" 'failure deployed= restored=true'
           check deploy-test-fail-smoke "$SMOKE" 'failure deployed=true restored='
           check deploy-test-wrong-sha "$WRONG_SHA" 'failure deployed= restored='
+          exit "$failed"
+
+  # promote-prod.yml (shyden-labs/repo-template#319) as a dry run: the build comes from build-release, not a
+  # release, and nothing is deployed. The pass commit carries the fixture sign-off and a fixture TEST deployment
+  # made 2026-12-14 01:08 UTC by repo-template-agent (deployment 8522641676), so its gate passes from 24 hours
+  # after that. Run one after another, like the deploy-test cases (their own group, so in parallel with those).
+  # The pass commit: the gate passes, the build goes live and its smoke passes.
+  promote-pass:
+    needs: [build-release]
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # The pull request's own head: not on main, no sign-off, never on TEST. Nothing after the gate runs.
+  promote-gate-fail:
+    needs: [build-release, promote-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: ${{ github.event.pull_request.head.sha }}
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # The smoke fails after the build went live: the release marked latest is rolled back to.
+  promote-rollback:
+    needs: [build-release, promote-gate-fail]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
+
+  assert-promote-prod:
+    needs: [promote-pass, promote-gate-fail, promote-rollback]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Each case ended as expected, at its own job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASS: ${{ needs.promote-pass.result }} promoted=${{ needs.promote-pass.outputs.promoted }} rolled-back-to=${{ needs.promote-pass.outputs.rolled-back-to }}
+          GATE: ${{ needs.promote-gate-fail.result }} promoted=${{ needs.promote-gate-fail.outputs.promoted }} rolled-back-to=${{ needs.promote-gate-fail.outputs.rolled-back-to }}
+          ROLLBACK: ${{ needs.promote-rollback.result }} promoted=${{ needs.promote-rollback.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback.outputs.rolled-back-to }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[]')"
+          failed=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error title=self-test $1::promote-prod.yml ended '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          expect() {
+            local job="$1" expected="$2" got
+            got="$(jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test promote-prod::job '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          check promote-pass "$PASS" 'success promoted=true rolled-back-to='
+          check promote-gate-fail "$GATE" 'failure promoted= rolled-back-to='
+          check promote-rollback "$ROLLBACK" "failure promoted= rolled-back-to=$latest"
+          expect "promote-gate-fail / gate" failure
+          expect "promote-gate-fail / deploy" skipped
+          expect "promote-gate-fail / rollback" skipped
+          expect "promote-pass / rollback" skipped
+          expect "promote-rollback / rollback" success
           exit "$failed"
 
   # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.
