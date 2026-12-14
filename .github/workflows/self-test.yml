@@ -437,6 +437,54 @@ jobs:
             exit 1
           fi
 
+  # The extension kind's DEV (shyden-labs/repo-template#318, Task B5): the zip is built on the pull request
+  # and attached to its run, and the attached file is the one the build reported.
+  extension-dev:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/extension-dev.yml
+    with:
+      working-directory: tests/fixtures/ci/extension
+      build-command: npm run build
+      artifact-path: extension.zip
+
+  assert-extension-dev:
+    needs: extension-dev
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: extension-dev.yml ended success
+        env:
+          RESULT: ${{ needs.extension-dev.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test extension-dev::extension-dev.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: extension-dev
+          path: dev
+      - name: The attached zip is the build, and holds the manifest
+        env:
+          EXPECTED: ${{ needs.extension-dev.outputs.sha256 }}
+        run: |
+          if [ ! -f dev/extension.zip ]; then
+            echo "::error title=self-test extension-dev::the extension-dev artifact holds no extension.zip"
+            exit 1
+          fi
+          actual="$(sha256sum dev/extension.zip | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error title=self-test extension-dev::SHA-256 $actual, extension-dev.yml reported '$EXPECTED'"
+            exit 1
+          fi
+          if ! unzip -l dev/extension.zip | grep -q ' manifest.json$'; then
+            echo "::error title=self-test extension-dev::extension.zip holds no manifest.json"
+            exit 1
+          fi
+
   # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.
   expiry-dates:
     permissions: {}

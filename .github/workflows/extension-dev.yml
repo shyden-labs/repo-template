@@ -1,0 +1,36 @@
+# The browser-extension kind's DEV (shyden-labs/repo-template#318, Task B5): the extension built on each pull
+# request and attached to its run, to download and load unpacked. Stub: the self-test's case is red first.
+name: extension-dev
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The extension project's folder.
+        type: string
+        default: .
+      build-command:
+        description: The command that builds the zip, run in the working directory.
+        type: string
+        required: true
+      artifact-path:
+        description: The zip the build makes, relative to the working directory.
+        type: string
+        required: true
+    outputs:
+      sha256:
+        description: The zip's SHA-256.
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions: {}
+
+jobs:
+  build:
+    name: build
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      sha256: ''
+    steps:
+      - name: Not built yet
+        run: exit 1
