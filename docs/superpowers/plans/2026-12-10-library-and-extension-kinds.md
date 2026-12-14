@@ -277,13 +277,13 @@ extension) and Releases steps 4 and 5.
 - Modify: `.github/workflows/self-test.yml` (`extension-reproducible`: `build-release.yml` on the fixture
   twice; the assert compares the two SHA-256 outputs)
 
-- [ ] **Step 1:** Add the case and assert with the fixture's `build.ts` writing an unsorted, timestamped
+- [x] **Step 1:** Add the case and assert with the fixture's `build.ts` writing an unsorted, timestamped
   zip (the stub); push and read `extension-reproducible` red, naming both digests.
-- [ ] **Step 2:** Make `build.ts` reproducible (sorted entries, fixed mtime, `zip -X -D`, `TZ=UTC`). Give
+- [x] **Step 2:** Make `build.ts` reproducible (sorted entries, fixed mtime, `zip -X -D`, `TZ=UTC`). Give
   `build-release.yml`'s upload `overwrite: true`: it names the artifact by the build's SHA-256, so the second of
   two identical builds in one run is otherwise refused as a duplicate name. The second build `needs` the first,
   so the overwrite comes after the first build's attest job has read its artifact.
-- [ ] **Step 3:** Push; green. Commit.
+- [x] **Step 3:** Push; green. Commit.
 
 ### Task B4: `release-extension.yml`
 
@@ -310,12 +310,17 @@ extension) and Releases steps 4 and 5.
 ### Task B5: DEV, the zip on every pull request
 
 **Files:**
-- Modify: `.github/workflows/pull-request.yml` (optional input `extension-artifact`, a path: when set, the
-  built zip is uploaded as a workflow artifact for loading unpacked, and the end-to-end job receives it)
-- Modify: `.github/workflows/self-test.yml` (`extension-dev-artifact`: the artifact exists and its digest
-  matches the build)
+- Create: `.github/workflows/extension-dev.yml`, a reusable workflow that a project's own `pull-request.yml`
+  calls: it builds the zip and uploads it as the `extension-dev` artifact for loading unpacked, with its
+  SHA-256 as an output. (`pull-request.yml` is copied, not called, so it can take no input, and the
+  template's checks have no end-to-end job; a project's own end-to-end job downloads the artifact.)
+- Modify: `.github/workflows/self-test.yml` (`assert-extension-dev`: the workflow succeeded, the artifact
+  holds `extension.zip`, its SHA-256 matches the build's output, and it holds `manifest.json`)
 
-- [ ] **Step 1:** Case red first, then the input; green; commit.
+- [x] **Step 1:** Case red first, then the input; green; commit. Red read by name on run 49207673339
+  ("extension-dev.yml ended failure, expected success"); workflow a9a6b4f, locked in 7e8652f; green on
+  run 49210175696, whose only change from the run before is `extension-dev / build` and
+  `assert-extension-dev` turning green (all 22 asserts green).
 
 ### Task B6: adoption guide, merge, tell
 
