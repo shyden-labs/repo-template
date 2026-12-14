@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import {
   USAGE,
+  candidateAfter,
   entryGate,
   isReleaseBranch,
   main,
@@ -638,6 +639,85 @@ describe('entryGate', () => {
       ['a tag', [REPO, SHA, '--entry', '--tag', 'v0.1.0']],
       ['a test environment', [REPO, SHA, '--entry', '--test-environment', 'test']],
     ])('refuses --entry with %s, naming the usage, and calls nothing', (_case, args) => {
+      expect(() => main(args, say)).toThrow(USAGE);
+      expect(gh).not.toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * The candidate a hotfix replaced (shyden-labs/repo-template#313; design, Releases step 8): once the hotfix is
+ * live, the newest pre-release above it goes back on TEST and its soak starts again.
+ */
+describe('candidateAfter', () => {
+  const RELEASES = `repos/${REPO}/releases?per_page=100`;
+  const release = (tag: string, prerelease: boolean, draft = false) => ({ tag_name: tag, prerelease, draft });
+  const after = (tag: string, releases: unknown[]): string => candidateAfter(REPO, tag, apiFrom({ [RELEASES]: releases }));
+
+  it('picks the newest pre-release above the hotfix', () => {
+    const releases = [release('v0.4.0', true), release('v0.3.0', true), release('v0.2.1', false), release('v0.2.0', false)];
+    expect(after('v0.2.1', releases)).toBe('v0.4.0');
+  });
+
+  it('ignores drafts and pre-releases at or below the tag', () => {
+    const releases = [release('v0.5.0', true, true), release('v0.3.0', true), release('v0.2.1', true), release('v0.2.1-rc', true)];
+    expect(after('v0.2.1', releases)).toBe('v0.3.0');
+  });
+
+  it('never names the promoted tag itself, even while it is still marked a pre-release', () => {
+    expect(after('v0.2.1', [release('v0.2.1', true), release('v0.2.0', true)])).toBe('');
+  });
+
+  it('ignores full releases above the tag', () => {
+    expect(after('v0.2.1', [release('v0.3.0', false)])).toBe('');
+  });
+
+  it('answers empty when nothing is newer', () => {
+    expect(after('v0.2.1', [release('v0.2.1', false), release('v0.2.0', false)])).toBe('');
+  });
+
+  it('orders by version, not by text', () => {
+    const releases = [release('v0.9.1', true), release('v0.10.0', true), release('v1.0.0', true), release('v0.11.0', true)];
+    expect(after('v0.9.0', [releases[0], releases[1]])).toBe('v0.10.0');
+    expect(after('v0.9.0', releases)).toBe('v1.0.0');
+  });
+
+  it('refuses a tag that is not vX.Y.Z, naming the usage, and reads nothing', () => {
+    const api = vi.fn<GhApi>();
+    expect(() => candidateAfter(REPO, 'v0.2', api)).toThrow(USAGE);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('compares the minor and the patch when the major is equal', () => {
+    expect(after('v1.2.3', [release('v1.2.4', true), release('v1.3.0', true), release('v1.2.2', true)])).toBe('v1.3.0');
+  });
+
+  describe('main --candidate-after', () => {
+    let out: string[];
+    beforeEach(() => {
+      out = [];
+      gh.mockReset();
+    });
+    const say = (line: string): void => void out.push(line);
+
+    it('prints the candidate', () => {
+      answerAsGh({ [RELEASES]: [release('v0.4.0', true)] });
+      expect(main([REPO, '--candidate-after', 'v0.2.1'], say)).toBe(0);
+      expect(out).toEqual(['v0.4.0']);
+    });
+
+    it('prints an empty line when there is none', () => {
+      answerAsGh({ [RELEASES]: [] });
+      expect(main([REPO, '--candidate-after', 'v0.2.1'], say)).toBe(0);
+      expect(out).toEqual(['']);
+    });
+
+    it.each([
+      ['a tag that is not vX.Y.Z', [REPO, '--candidate-after', 'v0.2']],
+      ['a pre-release tag', [REPO, '--candidate-after', 'v0.2.1-rc.1']],
+      ['no tag', [REPO, '--candidate-after']],
+      ['a repository without its owner', ['demo', '--candidate-after', 'v0.2.1']],
+    ])('refuses %s, naming the usage, and calls nothing', (_case, args) => {
       expect(() => main(args, say)).toThrow(USAGE);
       expect(gh).not.toHaveBeenCalled();
     });

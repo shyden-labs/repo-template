@@ -15,6 +15,8 @@
  * environment `--test-environment` names (default `test`) and refusing a `--tag` that does not point at <sha>. `<owner/repo> --rollback-target` prints the tag of
  * the release marked latest, the one a failed PROD smoke rolls back to (design Releases step 7). With `--entry`
  * it runs only the first two rules (`entryGate`): a web project's tag is gated before its device sign-off exists.
+ * `<owner/repo> --candidate-after <vX.Y.Z>` prints the newest pre-release above that tag, or an empty line: once a
+ * hotfix is live, the candidate it replaced on TEST (`candidateAfter`).
  *
  * Every failure is printed as an error annotation, not only the first.
  */
@@ -25,7 +27,8 @@ import { toolPath } from './tools.ts';
 export const USAGE =
   'usage: node scripts/release-gate.ts <owner/repo> <40-hex sha> --signoff-context <ctx> --signoff-app <login> [--required-checks <a,b,...>] [--prod] [--test-environment <name>] [--tag <tag>]\n' +
   '       node scripts/release-gate.ts <owner/repo> <40-hex sha> --entry [--required-checks <a,b,...>]\n' +
-  '       node scripts/release-gate.ts <owner/repo> --rollback-target';
+  '       node scripts/release-gate.ts <owner/repo> --rollback-target\n' +
+  '       node scripts/release-gate.ts <owner/repo> --candidate-after <vX.Y.Z>';
 
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 
@@ -213,6 +216,43 @@ function tagOnCommit(input: GateInput, api: GhApi): string[] {
   return sha === input.sha ? [] : [`tag ${input.tag} points at ${short(sha)}, not the gated commit ${short(input.sha)}`];
 }
 
+const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+
+type Version = readonly [number, number, number];
+
+/** A release tag's three numbers, or nothing for any other tag. */
+function versionOf(tag: string): Version | undefined {
+  const match = RELEASE_TAG.exec(tag);
+  return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/** Negative, zero or positive as version a is below, equal to or above version b. */
+function compareVersions(a: Version, b: Version): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+interface Release {
+  tag_name: string;
+  prerelease: boolean;
+  draft: boolean;
+}
+
+/**
+ * The newest pre-release above `tag`, or '' when there is none: once a hotfix is live, the candidate it
+ * replaced on TEST, which goes back there (design, Releases step 8; shyden-labs/repo-template#313).
+ */
+export function candidateAfter(repo: string, tag: string, api: GhApi): string {
+  const floor = versionOf(tag);
+  if (floor === undefined) throw new Error(USAGE);
+  let best: { tag: string; version: Version } | undefined;
+  for (const release of api(`repos/${repo}/releases?per_page=100`) as Release[]) {
+    const version = versionOf(release.tag_name);
+    if (release.draft || !release.prerelease || version === undefined || compareVersions(version, floor) <= 0) continue;
+    if (best === undefined || compareVersions(version, best.version) > 0) best = { tag: release.tag_name, version };
+  }
+  return best?.tag ?? '';
+}
+
 /** The tag of the release marked latest: the build a failed PROD smoke rolls back to. */
 export function rollbackTarget(repo: string, api: GhApi): string {
   try {
@@ -304,6 +344,11 @@ const GATES: Record<Mode, { name: string; run: (input: GateInput) => string[] }>
 
 export function main(args: string[], say: (line: string) => void = (line) => void process.stdout.write(`${line}\n`)): number {
   const [repo, mode] = args;
+  if (args.length === 3 && mode === '--candidate-after') {
+    if (!REPO_PATTERN.test(repo as string) || versionOf(args[2] as string) === undefined) throw new Error(USAGE);
+    say(candidateAfter(repo as string, args[2] as string, ghApi));
+    return 0;
+  }
   if (args.length === 2 && mode === '--rollback-target') {
     if (!REPO_PATTERN.test(repo as string)) throw new Error(USAGE);
     say(rollbackTarget(repo as string, ghApi));
