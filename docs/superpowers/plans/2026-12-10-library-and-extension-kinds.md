@@ -129,8 +129,190 @@ Rules the tests pin:
 
 ## Part B: browser-extension kind (steadyhand; after Part A)
 
-Planned in full, in this file, before it starts, once Part A has landed and with steadyhand's session consulted (the spec leaves the Chrome Web Store test channel to its turn). The outline for estimating:
+Planned 2026-12-14, with steadyhand's session consulted the same day (steadyhand-32). Built only after
+shyden-labs/repo-template#319 lands, because it reuses `deploy-test.yml`, `promote-prod.yml` and their gate.
 
-- `release-extension.yml`: `build-release.yml` zips the built extension, then TEST and PROD Chrome Web Store uploads of that same attested zip, each through the PROD gate (`release-gate.ts`, plus the soak and blocking-issue checks that shyden-labs/repo-template#319 adds). The credential sits in the `test` and `prod` environments.
-- `pull-request.yml` gains an optional upload of the built extension as a workflow artifact (DEV: load unpacked).
-- Self-test: an extension fixture, the upload dry-run (the Chrome Web Store API has no dry-run, so "dry-run" stops after the attestation verify and an API auth-free payload check; to confirm at planning time), each case red first.
+**Goal:** A tag on an extension project builds one reproducible, attested zip, publishes it to the TEST
+Chrome Web Store item, and after the PROD gate (checks, device sign-off, 24 h soak, Shyden's `prod` approval)
+publishes the same zip to the PROD item, with a rollback through the store's own API.
+
+**Architecture:** No new deploy workflows. The store is a deploy command: `scripts/chrome-web-store.ts`
+(upload, publish, status, rollback against the Chrome Web Store API V2, unit-tested with an injected
+`fetch`) is what `deploy-test.yml` and `promote-prod.yml` run as `deploy-command`, `smoke-command` and a new
+`rollback-command`. An extension has no data, so the bookmark, migrate and restore commands become optional
+in both. A tag-triggered `release-extension.yml` ties it together, as `release-library.yml` does for a
+library.
+
+**Spec:** `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md`, "The other kinds" (browser
+extension) and Releases steps 4 and 5.
+
+### Decisions this part rests on (researched, not asked)
+
+- **TEST channel: a second Chrome Web Store item, Unlisted.** Google documents a separate item for a testing
+  programme alongside the published one, and Unlisted visibility for link-only installs
+  (developer.chrome.com/docs/webstore/cws-dashboard-distribution). TEST is public by the spec, so Unlisted,
+  not Private. One developer account holds both items (steadyhand-32, 2026-12-14).
+- **API V2 only.** V1, with its `trustedTesters` publish target, was supported until 2026-10-15
+  (developer.chrome.com/blog/cws-api-v2). V2 methods used: `media.upload`, `publishers.items.publish`,
+  `publishers.items.fetchStatus`, `publishers.items.rollback`, scope
+  `https://www.googleapis.com/auth/chromewebstore` (developer.chrome.com/docs/webstore/api/reference/rest).
+- **Rollback is the store's**, not a re-upload: the store refuses a version not higher than the live one,
+  so `promote-prod.yml`'s redeploy of the previous build cannot work for an extension.
+- **Smoke is the store's status.** A submission waits on review, so the smoke after a publish is
+  `fetchStatus`: the submitted or published revision carries the tag's version and is not rejected. Review
+  time counts toward the soak (spec).
+- **Verified uploads** (steadyhand's spec 12.2 and ShydenMcM/steadyhand#245): the zip is signed with the
+  project's key in the `test` and `prod` environments only (ShydenMcM required reviewer), and both items
+  have the public key registered. Each signing key lives in its environment, never at repo level.
+- **The pinned zip** (ShydenMcM/steadyhand#245 AC3): the attested zip is attached to the GitHub pre-release, so a user
+  who wants no automatic update can load that exact build.
+- **Out of scope, not ours to raise:** the Chrome Web Store registration fee (paid; ShydenMcM/steadyhand#245 asks
+  Shyden at its turn) and publishing to Edge Add-ons (undecided; Shyden's call at steadyhand's turn). Edge
+  users install from the Chrome Web Store meanwhile.
+
+### Global Constraints (Part B)
+
+- Every constraint of Part A above applies (exact-version actions, `gh actions-lock`, red first, unit tests
+  reach no network and start no process, zizmor, shellcheck, `workflow-lint`).
+- Store credentials (OAuth client, refresh token or service account, publisher ID, item ID, signing key) sit
+  in the `test` and `prod` environments, never as repo secrets; the self-test uses none.
+- The zip published is the one `build-release.yml` built and attested, checked with `gh attestation verify`
+  and its SHA-256, never rebuilt. The PROD item gets the same bytes as the TEST item.
+- The zip is reproducible: two builds of one commit are byte-identical.
+- A deploying job restores no cache (zizmor cache-poisoning audit), as in `deploy-test.yml`.
+
+### Review Focus (Part B)
+
+1. The tag's version differs from `manifest.json`'s `version` (`v0.4.0` tag, `0.3.9` manifest). Expected:
+   the release fails before any store call, naming both. Task B4 case `extension-version-mismatch`.
+2. The store rejects the TEST submission during the soak. Expected: the TEST smoke fails naming the
+   rejection, so the TEST deployment is not successful and the PROD gate refuses it. Task B1 test
+   `status fails on a rejected revision, naming the store's reason`.
+3. A submission is still in review when the next upload comes. Expected: the upload fails naming the pending
+   revision's version; no automatic cancel. Task B1 test `upload refuses while a revision is in review`.
+4. A rollback with no earlier published revision (the first release). Expected: the rollback fails naming
+   that there is nothing to roll back to, and the job says the PROD item is left as the store holds it. Task
+   B1 test `rollback with no earlier revision fails, naming it`.
+5. An expired or revoked store credential. Expected: the job fails at the token exchange naming Google's
+   error, before any upload. Task B1 test `a refused token exchange fails before any upload`.
+
+---
+
+### Task B0: Measure first (no code)
+
+- [ ] **Step 1:** Read the V2 reference pages for `media.upload`, `publish` (`publishType`), `fetchStatus`,
+  `rollback` (its request body: how the target revision is named) and verified uploads (the signing format
+  and where the key is registered). Write each endpoint, body and response field the script uses, with its
+  URL, into a ticket comment on shyden-labs/repo-template#318. Task B1's tests take their values from it.
+- [ ] **Step 2:** Confirm whether V2 accepts a service account (no refresh token to expire) for a
+  developer account; record it. The standard path wins; ask Shyden only if the docs leave a real choice.
+- [ ] **Step 3:** Message steadyhand's session with the result (its spec names the signing step).
+
+### Task B1: `scripts/chrome-web-store.ts`
+
+**Files:**
+- Create: `scripts/chrome-web-store.ts`
+- Test: `tests/unit/chrome-web-store.test.ts`
+
+**Interfaces:**
+- Produces: CLI `node scripts/chrome-web-store.ts <upload|status|rollback> --item <id> [--version <x.y.z>]
+  [--dry-run]`; reads `CWS_PUBLISHER_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` (or the
+  service-account form B0 settles) and `BUILD`. `upload` uploads `BUILD` and publishes it; `status` is the
+  smoke; `rollback` rolls the item back to its previous published revision. Exported for tests:
+  `run(argv: string[], env: Record<string, string>, fetchFn: typeof fetch): Promise<number>`; every failure
+  is one `::error title=chrome-web-store::...` line and exit 1.
+
+- [ ] **Step 1: Write the failing tests** (values from B0's comment):
+  - `upload sends BUILD to the item's upload URL with the bearer token`
+  - `upload then publishes, with the publishType B0 records`
+  - `upload refuses a zip whose manifest version differs from --version, naming both` (no fetch made)
+  - `upload refuses while a revision is in review` (fetchStatus says in review: names its version)
+  - `a refused token exchange fails before any upload`
+  - `status passes when the submitted or published revision has --version and is not rejected`
+  - `status fails on a rejected revision, naming the store's reason`
+  - `rollback calls the item's rollback method` and `rollback with no earlier revision fails, naming it`
+  - `--dry-run checks the zip and manifest and makes no request`
+  - `a missing credential fails naming the variable` (one test per variable)
+- [ ] **Step 2:** Run `npm run test:unit -- chrome-web-store`; expected: each fails by name (module missing).
+- [ ] **Step 3:** Implement `run`. Read `manifest.json` from the zip with Node's built-in `zlib` (no new
+  dependency); the HTTP calls go through `fetchFn` only. (Hands-On: this is the handed-over code.)
+- [ ] **Step 4:** Run the unit suite; expected: all pass, coverage gate holds. Mutate each refusal once
+  (version check, in-review check, rejected status) and see its test fail, then restore.
+- [ ] **Step 5:** Commit `feat: a Chrome Web Store client for the extension kind (Refs shyden-labs/repo-template#318)`.
+
+### Task B2: no-data deploys and a rollback command
+
+**Files:**
+- Modify: `.github/workflows/deploy-test.yml`, `.github/workflows/promote-prod.yml` (bookmark, migrate,
+  restore become `default: ''`, meaning none: no bookmark step runs, migrate is skipped; `promote-prod.yml`
+  gains `rollback-command`, `default: ''` meaning today's redeploy of the previous build, otherwise run in
+  its place with `ROLLBACK_TO` set to the target tag)
+- Modify: `.github/workflows/self-test.yml` (cases below)
+
+- [ ] **Step 1: Write the failing self-test cases:** `deploy-test-no-data` (no data commands; expected
+  `success deployed=true restored=`) and `promote-rollback-command` (failing smoke, `rollback-command`
+  writes a marker the assert reads; expected the marker present and the redeploy not run). Extend
+  `assert-deploy-test` and `assert-promote-prod`.
+- [ ] **Step 2:** Push to the PR; read both cases failing by name (the inputs do not exist yet).
+- [ ] **Step 3:** Make the inputs optional and add `rollback-command`. Existing callers keep their
+  behaviour; the existing cases stay green.
+- [ ] **Step 4:** Push; both asserts green. Mutation on CI once: drop the `rollback-command` branch on a
+  scratch PR, see `promote-rollback-command` red, close it.
+- [ ] **Step 5:** Update `docs/release-process.md` for the optional inputs; commit.
+
+### Task B3: the extension fixture and a reproducible zip
+
+**Files:**
+- Create: `tests/fixtures/ci/extension/` (`package.json`, `manifest.json` MV3 with `version` `0.1.0`, one
+  service worker file, `build.ts` writing `dist/` then the zip with fixed timestamps and sorted entries)
+- Modify: `.github/workflows/self-test.yml` (`extension-reproducible`: `build-release.yml` on the fixture
+  twice; the assert compares the two SHA-256 outputs)
+
+- [ ] **Step 1:** Add the case and assert with the fixture's `build.ts` writing an unsorted, timestamped
+  zip (the stub); push and read `extension-reproducible` red, naming both digests.
+- [ ] **Step 2:** Make `build.ts` reproducible (sorted entries, fixed mtime, `zip -X -D`, `TZ=UTC`).
+- [ ] **Step 3:** Push; green. Commit.
+
+### Task B4: `release-extension.yml`
+
+**Files:**
+- Create: `.github/workflows/release-extension.yml` (on `push: tags: ['v*']` and `workflow_call` with
+  `dry-run`, `sha`, `tag`, `working-directory`, like `release-library.yml`). Jobs: `build-release.yml`
+  (zip) → a version check (tag against `manifest.json`) → the pre-release with the zip attached (skipped in
+  dry-run) → `sign` in `test` (verified upload signature) → `deploy-test.yml` with `deploy-command`
+  `node scripts/chrome-web-store.ts upload --item "$CWS_ITEM_ID" --version …`, `smoke-command` `… status …`
+  → `promote-prod.yml` with the PROD item, the same zip, `rollback-command` `… rollback …`. In dry-run every
+  store call takes `--dry-run`, and the jobs that need store credentials use the self-test fixture
+  environments, which hold none.
+- Modify: `.github/workflows/self-test.yml` (`extension-pass`, `extension-version-mismatch`) and run
+  `gh actions-lock` (Shyden, if the App cannot).
+
+- [ ] **Step 1:** Add both cases calling a stub `release-extension.yml` that only exits 1; push; read both
+  red by name.
+- [ ] **Step 2:** Write the workflow. Expected after push: `extension-pass` reaches the dry-run upload and
+  status on the fixture build; `extension-version-mismatch` fails at the version check naming both
+  versions, with no store step run.
+- [ ] **Step 3:** Mutation once on a scratch PR: drop the version check; see `extension-version-mismatch`
+  red; close it.
+
+### Task B5: DEV, the zip on every pull request
+
+**Files:**
+- Modify: `.github/workflows/pull-request.yml` (optional input `extension-artifact`, a path: when set, the
+  built zip is uploaded as a workflow artifact for loading unpacked, and the end-to-end job receives it)
+- Modify: `.github/workflows/self-test.yml` (`extension-dev-artifact`: the artifact exists and its digest
+  matches the build)
+
+- [ ] **Step 1:** Case red first, then the input; green; commit.
+
+### Task B6: adoption guide, merge, tell
+
+- [ ] **Step 1:** `docs/adopting.md`: an "Extension kind" row and step (copy `release-extension.yml` and
+  `scripts/chrome-web-store.ts`; Shyden creates the two items, registers the signing key on both, and puts
+  the store credentials and item IDs in `test` and `prod`); `docs/release-process.md`: the extension path,
+  one paragraph. Run the unit suite (docs text is pinned).
+- [ ] **Step 2:** Squash-merge when every required check ran and passed on the head.
+- [ ] **Step 3:** Tell Shyden Part B landed (the release tag is his call), then message steadyhand's
+  session, and close shyden-labs/repo-template#318 by hand once each AC is measured.
+
+**Estimate:** the ticket's 8 points (guessed) cover Parts A and B; re-score Part B from Part A's measured time when it starts.
