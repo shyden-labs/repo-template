@@ -425,11 +425,13 @@ describe('prodGate', () => {
     expect(prod(prodPassing(), NOW - 1)).toEqual(['5346bba02150 has soaked on TEST for 23 h; PROD needs 24 h']);
   });
 
-  it('counts from the first successful TEST deployment of the commit', () => {
+  // A candidate put back on TEST after a hotfix starts its 24 hours again (design, Releases step 8).
+  it('counts from the newest successful TEST deployment of the commit', () => {
     const answers = prodPassing();
     answers[DEPLOYMENTS] = [{ id: 6 }, { id: 5 }];
-    answers[statusesOf(6)] = [{ state: 'success', created_at: '2026-12-13T09:00:00Z' }];
-    expect(prod(answers)).toEqual([]);
+    answers[statusesOf(6)] = [{ state: 'success', created_at: new Date(NOW - 2 * HOUR).toISOString() }];
+    answers[statusesOf(5)] = [{ state: 'success', created_at: new Date(NOW - 30 * HOUR).toISOString() }];
+    expect(prod(answers)).toEqual(['5346bba02150 has soaked on TEST for 2 h; PROD needs 24 h']);
   });
 
   it('refuses a commit with no successful TEST deployment', () => {

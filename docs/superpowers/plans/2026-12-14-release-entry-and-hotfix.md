@@ -33,7 +33,7 @@
 2. A tag on a commit that is neither on `main` nor the head of a `hotfix/vX.Y.Z` branch must stop before the build. Task 1 tests both refusals.
 3. Promoting a hotfix with no newer pre-release (nothing was on TEST) redeploys nothing, and the redeploy job is skipped, not failed. Task 3 tests the empty answer; Task 7's `if:` is tested.
 4. A draft release, or a pre-release older than the promoted tag, is never put back on TEST. Task 3 tests both.
-5. While a hotfix occupies TEST, the candidate it replaced must not pass the PROD gate on its old soak. Task 2 tests that the newest TEST deployment being another commit refuses.
+5. A candidate redeployed to TEST starts its 24 h again; an older successful deployment never shortens it. Task 2 tests it. (A check that the candidate is what TEST runs now was dropped on 2026-12-14: the self-test's deploy cases write to the same fixture environment as the soaked fixture commit, so the check would refuse it, and promote-web.yml puts the candidate back in the same run that promotes the hotfix.)
 
 ---
 
@@ -60,11 +60,11 @@
 - Test: `tests/unit/release-gate.test.ts`
 
 **Interfaces:**
-- Produces: no new names. `prodGate`'s soak reason strings stay as they are, plus one new reason: `<short sha> is not what TEST runs now (<short other sha> is); redeploy it to TEST first`.
+- Produces: no new names; the soak's reason strings are unchanged.
 
-- [ ] **Step 1: Write the failing tests.** `counts the soak from the newest successful TEST deployment`: two successes, 30 h and 2 h ago, are expected to give `... has soaked on TEST for 2 h; PROD needs 24 h`. `refuses a candidate that another commit replaced on TEST`: the newest success in `repos/<repo>/deployments?environment=test&per_page=100` is for another sha, so expect the new reason. Change the one existing test that relied on the earliest success, saying why in the commit.
-- [ ] **Step 2: Run it red.** Same command. Expected: both new tests fail.
-- [ ] **Step 3: Implement.** Use `Math.max` over the sha's successes. Before that, read the environment's deployments without `sha=`, take the newest one with a `success` status, and refuse when its `sha` differs.
+- [ ] **Step 1: Write the failing test.** Replace `counts from the first successful TEST deployment of the commit` with `counts from the newest successful TEST deployment of the commit`: successes at 30 h and 2 h before now give `5346bba02150 has soaked on TEST for 2 h; PROD needs 24 h`.
+- [ ] **Step 2: Run it red.** Same command. Expected: it fails (the earliest success gives 30 h and passes).
+- [ ] **Step 3: Implement.** Use `Math.max` over the commit's successes, and update the header comment.
 - [ ] **Step 4: Run it green.** Expected: pass, coverage 100%.
 - [ ] **Step 5: Commit.** Title: `fix: the soak counts from the candidate's latest TEST deployment`.
 
