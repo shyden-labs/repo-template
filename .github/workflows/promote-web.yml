@@ -59,7 +59,7 @@ jobs:
       tag: ${{ inputs.tag }}
       sha: ${{ needs.commit.outputs.sha }}
       asset-name: build.tgz
-      bookmark-command: npm run --silent db:bookmark -- prod
+      bookmark-command: npm run db:bookmark -- prod
       migrate-command: npm run db:migrate -- prod
       restore-command: npm run db:restore -- prod
       deploy-command: npm run deploy:release -- prod
@@ -138,7 +138,7 @@ jobs:
       sha: ${{ needs.candidate.outputs.sha }}
       asset-name: build.tgz
       environment: test
-      bookmark-command: npm run --silent db:bookmark -- test
+      bookmark-command: npm run db:bookmark -- test
       migrate-command: npm run db:migrate -- test
       restore-command: npm run db:restore -- test
       deploy-command: npm run deploy:release -- test

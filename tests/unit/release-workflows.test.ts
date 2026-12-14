@@ -46,7 +46,7 @@ const runs = (job: Job | undefined, needle: string): Step[] => (job?.steps ?? []
  * each given its environment's name, so a script knows which Worker and database it acts on.
  */
 const commandsFor = (environment: string, suites = true): Record<string, string> => ({
-  'bookmark-command': `npm run --silent db:bookmark -- ${environment}`,
+  'bookmark-command': `npm run db:bookmark -- ${environment}`,
   'migrate-command': `npm run db:migrate -- ${environment}`,
   'restore-command': `npm run db:restore -- ${environment}`,
   'deploy-command': `npm run deploy:release -- ${environment}`,

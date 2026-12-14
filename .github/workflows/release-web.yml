@@ -112,7 +112,7 @@ jobs:
       artifact-id: ${{ needs.build.outputs.artifact-id }}
       sha256: ${{ needs.build.outputs.sha256 }}
       environment: test
-      bookmark-command: npm run --silent db:bookmark -- test
+      bookmark-command: npm run db:bookmark -- test
       migrate-command: npm run db:migrate -- test
       restore-command: npm run db:restore -- test
       deploy-command: npm run deploy:release -- test

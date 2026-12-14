@@ -37,6 +37,7 @@ From the template release named in the pull request, copy:
 | `.github/workflows/pull-request.yml`, `checks.yml`, `sonarcloud.yml` | The pull-request checks. Edit `pull-request.yml`'s SonarCloud project key and source folders. |
 | `.github/workflows/workflow-lint.yml`, `scripts/workflow-lint/` | The workflow checks (GitHub's checker, shellcheck, zizmor, the lockfile). |
 | `.github/workflows/build-release.yml` | The release build. |
+| `.github/workflows/release-web.yml`, `promote-web.yml`, `deploy-test.yml`, `promote-prod.yml`, `scripts/release-gate.ts`, `scripts/release-publish.ts` | A web project's release: the tag's pre-release and TEST deploy, then the promotion to PROD, which puts back on TEST the candidate a hotfix replaced (`docs/release-process.md`). Copied unchanged; the project provides the release scripts below. |
 | `.github/workflows/release-library.yml`, `scripts/release-gate.ts`, `scripts/device-signoff.ts` | A library's release to npm; libraries only. See [A library's npm setup](#a-librarys-npm-setup). |
 | `.github/workflows/visual.yml`, `visual-capture.yml`, `scripts/playwright-image.ts` | A web app's visual baseline check and its by-hand baseline capture; call `visual.yml` from the pull-request workflow. Its image is one literal pinned by digest: set it, in both places, to the image of the project's locked `@playwright/test`, and move it with every bump of that (the check's first step fails until it does). |
 | `.github/workflows/daily.yml`, `token-expiry.yml`, `.github/actions/heartbeat/` | The daily jobs and their heartbeat (step 4). |
@@ -230,7 +231,9 @@ design: no CI job holds the App's key). Copy them with the rest of `scripts/` (s
 
 ## The script contract
 
-The template's workflows call these npm scripts, and each project provides every one. A test
+The template's workflows call these npm scripts, and each project provides every one. The release scripts
+are given their environment's name as their one argument (`test` or `prod`), since TEST and PROD run the
+same scripts. A test
 (`tests/unit/script-contract.test.ts`) fails if a workflow calls a script this table does not name.
 
 Each script is defined by what it must catch, not by the tool. The template's own command is one way to
@@ -247,3 +250,11 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `test:integration` | `checks.yml` | Every failing integration test: tests that start real processes or local servers, with nothing outside the runner. | `vitest run --config vitest.integration.config.ts` |
 | `test:visual` | `visual.yml` | Every page that no longer matches its committed baseline, compared in the Playwright image of the project's locked `@playwright/test`. `--update-snapshots=all` must rewrite them (visual-capture.yml passes it). | `playwright test` over the project's visual suite |
 | `workflow-lint` | `workflow-lint.yml` | Every finding from GitHub's workflow checker, shellcheck and zizmor, and a stale lockfile. | `node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs`, copied as is. |
+| `release:build` | `release-web.yml` (through `build-release.yml`) | Builds the release once into `release/build.tgz`, the one file TEST and PROD deploy unchanged; for a Worker, the bundled output. | None: repo-template has no site. |
+| `db:bookmark` | `release-web.yml`, `promote-web.yml` | Saves a point to restore the given environment's data to, printing it on its last line (for D1, `wrangler d1 time-travel info`). | None: repo-template has no site. |
+| `db:migrate` | `release-web.yml`, `promote-web.yml` | Migrates the given environment's data before the build goes live (for D1, `wrangler d1 migrations apply --remote`). | None: repo-template has no site. |
+| `db:restore` | `release-web.yml`, `promote-web.yml` | Restores the given environment's data to `$BOOKMARK` after a failed migration (for D1, `wrangler d1 time-travel restore --bookmark "$BOOKMARK"`). | None: repo-template has no site. |
+| `deploy:release` | `release-web.yml`, `promote-web.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `wrangler deploy --no-bundle`). | None: repo-template has no site. |
+| `db:seed` | `release-web.yml`, `promote-web.yml` | Seeds TEST's data after its deploy. | None: repo-template has no site. |
+| `test:smoke` | `release-web.yml`, `promote-web.yml` | A few fast checks that the environment just deployed is healthy. | None: repo-template has no site. |
+| `test:suites` | `release-web.yml`, `promote-web.yml` | Every failing end-to-end and integration test, run against TEST. | None: repo-template has no site. |

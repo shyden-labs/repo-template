@@ -53,7 +53,8 @@ There are three environments:
     schema.
 11. **An urgent fix while `main` holds unreleased work** merges to `main` first and is cherry-picked to a
     short-lived `hotfix/vX.Y.Z` branch from the live tag, where a session tags the patch release; the
-    branch is deleted after. The candidate it replaced on TEST is redeployed, and its 24 hours start again.
+    branch is deleted after. Once the hotfix is live, the candidate it replaced on
+    TEST is redeployed there, and its 24 hours start again.
 
 ### A web project's release
 
@@ -62,18 +63,24 @@ bookmark is `wrangler d1 time-travel info`, the restore `wrangler d1 time-travel
 "$BOOKMARK"`, the migration `wrangler d1 migrations apply --remote`, the deploy `wrangler deploy
 --no-bundle`):
 
-1. The tag's entry workflow calls `build-release.yml`, publishes the pre-release with the build attached,
-   then calls `deploy-test.yml` with the build's artifact ID and SHA-256. It checks the build and its
+1. The tag starts `release-web.yml`. Its gate (`scripts/release-gate.ts --entry`) refuses a commit that is
+   neither on `main` nor the head of a `hotfix/vX.Y.Z` branch, or whose required checks did not pass. It calls
+   `build-release.yml`, publishes the pre-release with the build attached (`scripts/release-publish.ts`:
+   `gh release create <tag> --verify-tag --prerelease --generate-notes <build>`), then calls `deploy-test.yml`
+   with the build's artifact ID and SHA-256. It checks the build and its
    attestation, bookmarks and migrates TEST (a failed migration restores the bookmark and deploys nothing),
    deploys, seeds, smokes and runs the suites. Its job runs in the `test` environment, so GitHub records the
    deployment the 24-hour soak is counted from.
-2. A session starts the project's promotion workflow, which calls `promote-prod.yml` with the tag. Its gate
+2. A session starts `promote-web.yml` with the tag, which calls `promote-prod.yml`. Its gate
    (`scripts/release-gate.ts --prod`) refuses until every rule of step 8 holds, naming each one that does
    not. Then the deploy waits for Shyden's approval in the `prod` environment (his account as required
    reviewer, `main` and `v*` tags only), and verifies, bookmarks, migrates, deploys and smokes as on TEST.
-3. When `promoted` is `true`, the promotion workflow marks the release latest and no longer a pre-release
+3. When `promoted` is `true`, `promote-web.yml` marks the release latest and no longer a pre-release
    (`gh release edit "$TAG" --prerelease=false --latest`). That needs `contents: write`, so it lives in the
-   project's workflow, not in the reusable one.
+   project's workflow, not in the reusable one. It then names the newest pre-release above the promoted tag
+   (`scripts/release-gate.ts <owner/repo> --candidate-after <tag>`): after a hotfix, that is the candidate the
+   hotfix replaced on TEST. It goes back on TEST from its own release (`deploy-test.yml` given its tag), and its
+   24 hours start again, since the soak counts from the candidate's newest TEST deployment.
 4. When the smoke fails after the build went live, `promote-prod.yml` rolls back to the release marked
    latest (`scripts/release-gate.ts <owner/repo> --rollback-target`); the rollback is a PROD deploy too, so
    GitHub asks Shyden to approve it, and that request is his notice. With no live release yet, the rollback
@@ -103,5 +110,8 @@ self-test (`.github/workflows/self-test.yml`): the pull-request checks (`checks.
 promotion with its gate and rollback (`promote-prod.yml`, `scripts/release-gate.ts`), Dependabot
 automation, and the token-expiry check with its heartbeat (`token-expiry.yml`, `.github/actions/heartbeat`).
 The self-test runs the deploys as dry runs against a fixture environment that holds no rules or secrets. The
-real deploys, front doors and the entry workflow that publishes a release are first built and proven in the
-shyden.co.uk pilot (shyden-labs/shyden.co.uk#1419).
+entry and promotion workflows (`release-web.yml`, `promote-web.yml`) publish and mark releases, which needs
+`contents: write`, and no pull-request run is given that, so the self-test runs their scripts instead
+(`scripts/release-publish.ts --dry-run`, `--candidate-after`), and `tests/unit/release-workflows.test.ts` pins
+their shape. The real deploys, front doors and the first real publish are proven in the shyden.co.uk pilot
+(shyden-labs/shyden.co.uk#1419).
