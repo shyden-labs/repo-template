@@ -423,17 +423,17 @@ jobs:
     steps:
       - name: Both builds ended success and gave the same SHA-256
         env:
-          RESULT_A: ${{ needs.extension-build-a.result }}
-          RESULT_B: ${{ needs.extension-build-b.result }}
-          SHA_A: ${{ needs.extension-build-a.outputs.sha256 }}
-          SHA_B: ${{ needs.extension-build-b.outputs.sha256 }}
+          EARLIER_RESULT: ${{ needs.extension-build-a.result }}
+          LATER_RESULT: ${{ needs.extension-build-b.result }}
+          EARLIER_DIGEST: ${{ needs.extension-build-a.outputs.sha256 }}
+          LATER_DIGEST: ${{ needs.extension-build-b.outputs.sha256 }}
         run: |
-          if [ "$RESULT_A" != success ] || [ "$RESULT_B" != success ]; then
-            echo "::error title=self-test extension-reproducible::the builds ended $RESULT_A and $RESULT_B, expected success"
+          if [ "$EARLIER_RESULT" != success ] || [ "$LATER_RESULT" != success ]; then
+            echo "::error title=self-test extension-reproducible::the builds ended $EARLIER_RESULT and $LATER_RESULT, expected success"
             exit 1
           fi
-          if [ -z "$SHA_A" ] || [ "$SHA_A" != "$SHA_B" ]; then
-            echo "::error title=self-test extension-reproducible::two builds of one commit differ: $SHA_A and $SHA_B"
+          if [ -z "$EARLIER_DIGEST" ] || [ "$EARLIER_DIGEST" != "$LATER_DIGEST" ]; then
+            echo "::error title=self-test extension-reproducible::two builds of one commit differ: $EARLIER_DIGEST and $LATER_DIGEST"
             exit 1
           fi
 

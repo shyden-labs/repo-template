@@ -279,7 +279,10 @@ extension) and Releases steps 4 and 5.
 
 - [ ] **Step 1:** Add the case and assert with the fixture's `build.ts` writing an unsorted, timestamped
   zip (the stub); push and read `extension-reproducible` red, naming both digests.
-- [ ] **Step 2:** Make `build.ts` reproducible (sorted entries, fixed mtime, `zip -X -D`, `TZ=UTC`).
+- [ ] **Step 2:** Make `build.ts` reproducible (sorted entries, fixed mtime, `zip -X -D`, `TZ=UTC`). Give
+  `build-release.yml`'s upload `overwrite: true`: it names the artifact by the build's SHA-256, so the second of
+  two identical builds in one run is otherwise refused as a duplicate name. The second build `needs` the first,
+  so the overwrite comes after the first build's attest job has read its artifact.
 - [ ] **Step 3:** Push; green. Commit.
 
 ### Task B4: `release-extension.yml`
