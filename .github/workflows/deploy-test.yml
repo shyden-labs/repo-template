@@ -1,5 +1,10 @@
-# The TEST deploy (shyden-labs/repo-template#319; design, Releases step 4). Not written yet: this stub holds
-# its interface so the self-test's cases run, and fail, before the workflow exists.
+# The TEST deploy (shyden-labs/repo-template#319; design, Releases step 4). A web project's tag-triggered entry
+# workflow calls it in the same run, after build-release.yml and after publishing the pre-release. In order:
+# the build must be the file build-release.yml reported and attested; a bookmark is saved; the data migrates
+# (a failed migration restores the bookmark and nothing is deployed); the build deploys unchanged; TEST is
+# seeded; the smoke runs; then the end-to-end and integration suites. Because the job names its environment,
+# GitHub records the deployment, and the PROD gate reads its 24-hour soak from that record
+# (scripts/release-gate.ts). Deploys to one environment queue, and a running one is never cancelled.
 name: deploy-test
 on:
   workflow_call:
@@ -65,14 +70,124 @@ permissions: {}
 jobs:
   deploy:
     name: deploy
-    permissions: {}
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read # checkout
+      actions: read # download the build artifact
+      attestations: read # verify its attestation
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     outputs:
-      deployed: ''
-      restored: ''
+      deployed: ${{ steps.deploy.outputs.deployed }}
+      restored: ${{ steps.migrate.outputs.restored }}
     steps:
-      - name: Not written yet
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
         run: |
-          echo "::error title=deploy-test::not written yet (shyden-labs/repo-template#319)"
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache: publishers are the one exception to always using the cache
+      # (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      # The commands run the project's own tools (Wrangler), so its packages are installed.
+      - name: Install
+        timeout-minutes: 10
+        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: ${{ runner.temp }}/build
+      - name: Check the build's SHA-256
+        working-directory: ${{ runner.temp }}/build
+        env:
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          found=(*)
+          if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
+            echo "::error title=deploy-test::the build artifact holds ${#found[@]} entries, not one file"
+            exit 1
+          fi
+          got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ "$got" != "$EXPECTED" ]; then
+            echo "::error title=deploy-test::the build's SHA-256 is $got, but build-release.yml reported $EXPECTED"
+            exit 1
+          fi
+          echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      - name: Verify the build's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
+      - name: Save a bookmark
+        id: bookmark
+        env:
+          BOOKMARK_COMMAND: ${{ inputs.bookmark-command }}
+        run: |
+          set -o pipefail
+          bash -c "$BOOKMARK_COMMAND" | tee "$RUNNER_TEMP/bookmark.txt"
+          bookmark="$(tail -n 1 "$RUNNER_TEMP/bookmark.txt")"
+          if [ -z "$bookmark" ]; then
+            echo "::error title=deploy-test::the bookmark command's last line is empty, so there is nothing to restore to"
+            exit 1
+          fi
+          echo "bookmark=$bookmark" >> "$GITHUB_OUTPUT"
+      - name: Migrate, or restore the bookmark
+        id: migrate
+        env:
+          MIGRATE_COMMAND: ${{ inputs.migrate-command }}
+          RESTORE_COMMAND: ${{ inputs.restore-command }}
+          BOOKMARK: ${{ steps.bookmark.outputs.bookmark }}
+        run: |
+          if bash -c "$MIGRATE_COMMAND"; then
+            exit 0
+          fi
+          if bash -c "$RESTORE_COMMAND"; then
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            echo "::error title=deploy-test::the migration failed: the data is back at bookmark $BOOKMARK, and nothing was deployed"
+          else
+            echo "::error title=deploy-test::the migration failed, and restoring bookmark $BOOKMARK failed too"
+          fi
           exit 1
+      - name: Deploy
+        id: deploy
+        env:
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: |
+          bash -c "$DEPLOY_COMMAND"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Seed
+        if: ${{ inputs.seed-command != '' }}
+        env:
+          SEED_COMMAND: ${{ inputs.seed-command }}
+        run: bash -c "$SEED_COMMAND"
+      - name: Smoke
+        env:
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+        run: bash -c "$SMOKE_COMMAND"
+      - name: End-to-end and integration suites
+        if: ${{ inputs.suites-command != '' }}
+        env:
+          SUITES_COMMAND: ${{ inputs.suites-command }}
+        run: bash -c "$SUITES_COMMAND"
