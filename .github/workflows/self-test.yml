@@ -491,8 +491,9 @@ jobs:
   # the entry workflow itself is never called here: these cases run its TEST deploy on the stand-in extension's
   # zip, every store call with --dry-run. They run after the deploy-test cases, whose TEST concurrency group they
   # share.
+  # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
   extension-test-pass:
-    needs: [extension-build-a, deploy-test-no-data]
+    needs: [extension-build-b, deploy-test-no-data]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
@@ -500,8 +501,8 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
-      artifact-id: ${{ needs.extension-build-a.outputs.artifact-id }}
-      sha256: ${{ needs.extension-build-a.outputs.sha256 }}
+      artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
       bookmark-command: ''
@@ -513,7 +514,7 @@ jobs:
   # The tag says v0.0.0 but the zip's manifest.json says 0.1.0: the upload refuses before any store call, naming
   # both, so nothing is deployed and the smoke never runs.
   extension-test-version-mismatch:
-    needs: [extension-build-a, extension-test-pass]
+    needs: [extension-build-b, extension-test-pass]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
@@ -521,8 +522,8 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
-      artifact-id: ${{ needs.extension-build-a.outputs.artifact-id }}
-      sha256: ${{ needs.extension-build-a.outputs.sha256 }}
+      artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
       bookmark-command: ''
