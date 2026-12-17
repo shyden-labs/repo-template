@@ -23,7 +23,10 @@ describe('main', () => {
     slept = [];
     gh.mockReset();
   });
-  const say = (line: string): void => void out.push(line);
+  const say = (text: string): Promise<void> => {
+    out.push(...text.split('\n').filter((line) => line !== ''));
+    return Promise.resolve();
+  };
   const sleep = (ms: number): Promise<void> => {
     slept.push(ms);
     return Promise.resolve();
@@ -98,11 +101,40 @@ describe("main's defaults", () => {
     vi.restoreAllMocks();
   });
 
-  it('writes each job to standard output, a line each', async () => {
+  it('writes every job to standard output in one write, a line each', async () => {
     gh.mockReset().mockReturnValue(page(done('promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')));
-    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(((_text: string, done?: () => void) => {
+      done?.();
+      return true;
+    }) as typeof process.stdout.write);
     expect(await main(ARGS)).toBe(0);
-    expect(write).toHaveBeenCalledWith(`${JSON.stringify(done('promote-rollback / rollback', 'success'))}\n`);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]?.[0]).toBe(
+      `${JSON.stringify(done('promote-rollback / rollback', 'success'))}\n${JSON.stringify(done('promote-pass / rollback', 'skipped'))}\n`,
+    );
+  });
+
+  // run 50102357984: the runner's node exits as soon as main returns, and a pipe takes a large write
+  // asynchronously, so main returning before the write is flushed lost every line.
+  it('returns only once standard output has taken the whole write', async () => {
+    gh.mockReset().mockReturnValue(page(done('promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')));
+    let flushed: (() => void) | undefined;
+    vi.spyOn(process.stdout, 'write').mockImplementation(((_text: string, done?: () => void) => {
+      flushed = done;
+      return false;
+    }) as typeof process.stdout.write);
+    let returned = false;
+    const run = main(ARGS).then((code) => {
+      returned = true;
+      return code;
+    });
+    await vi.waitFor(() => {
+      expect(flushed).toBeTypeOf('function');
+    });
+    await Promise.resolve();
+    expect(returned).toBe(false);
+    flushed?.();
+    expect(await run).toBe(0);
   });
 
   it('really waits 5 s between reads', async () => {
@@ -111,7 +143,10 @@ describe("main's defaults", () => {
       .mockReturnValueOnce(page(running('promote-rollback / rollback'), done('promote-pass / rollback', 'skipped')))
       .mockReturnValueOnce(page(done('promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')));
     const said: string[] = [];
-    const run = main(ARGS, (line) => void said.push(line));
+    const run = main(ARGS, (text) => {
+      said.push(text);
+      return Promise.resolve();
+    });
     await vi.advanceTimersByTimeAsync(POLL_MS - 1);
     expect(gh).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
