@@ -485,6 +485,84 @@ jobs:
             exit 1
           fi
 
+  # The extension's release (shyden-labs/repo-template#318, Task B4) as a dry run: the tag's zip is built,
+  # its version checked against manifest.json, and it goes to the TEST item, every store call with --dry-run.
+  # It runs after the deploy-test cases, whose TEST concurrency group it shares.
+  extension-pass:
+    needs: deploy-test-no-data
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+      actions: read
+    uses: $/.github/workflows/release-extension.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.1.0
+      working-directory: tests/fixtures/ci/extension
+
+  # The tag says v0.0.0 but manifest.json says 0.1.0: the version check fails naming both, and nothing
+  # reaches the store.
+  extension-version-mismatch:
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+      actions: read
+    uses: $/.github/workflows/release-extension.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/extension
+
+  assert-extension-release:
+    needs: [extension-pass, extension-version-mismatch]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Each case ended as expected, at its own job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASS: ${{ needs.extension-pass.result }} uploaded=${{ needs.extension-pass.outputs.uploaded }}
+          MISMATCH: ${{ needs.extension-version-mismatch.result }} uploaded=${{ needs.extension-version-mismatch.outputs.uploaded }}
+        run: |
+          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[]')"
+          failed=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error title=self-test $1::release-extension.yml ended '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          expect() {
+            local job="$1" expected="$2" got
+            got="$(jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test extension-release::job '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          check extension-pass "$PASS" 'success uploaded=0.1.0'
+          check extension-version-mismatch "$MISMATCH" 'failure uploaded='
+          expect "extension-pass / version" success
+          expect "extension-pass / test / deploy" success
+          expect "extension-version-mismatch / version" failure
+          expect "extension-version-mismatch / test / deploy" skipped
+          exit "$failed"
+
   # deploy-test.yml (shyden-labs/repo-template#319) against the stand-in project's build. Nothing is deployed:
   # each command acts on the build file or prints. The environment is a fixture one, with no rules or secrets.
   # The cases run one after another: they share one deploy concurrency group, and GitHub keeps only one pending

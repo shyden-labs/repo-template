@@ -1,0 +1,36 @@
+# The browser extension's release (shyden-labs/repo-template#318, Task B4). Stub: the self-test's cases are red
+# against it first; the workflow itself follows.
+name: release-extension
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Every store call takes --dry-run and the fixture environments are used.
+        type: boolean
+        default: false
+      sha:
+        description: The commit to gate; empty means the commit that started the run.
+        type: string
+        default: ''
+      tag:
+        description: The release tag; empty means the tag that started the run.
+        type: string
+        default: ''
+      working-directory:
+        description: The extension's folder; the self-test points it at a stand-in extension.
+        type: string
+        default: .
+    outputs:
+      uploaded:
+        description: The version uploaded to the TEST item.
+        value: ''
+
+permissions: {}
+
+jobs:
+  stub:
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - run: exit 1

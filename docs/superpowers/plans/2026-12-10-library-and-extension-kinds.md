@@ -287,6 +287,14 @@ extension) and Releases steps 4 and 5.
 
 ### Task B4: `release-extension.yml`
 
+**Corrected 2026-12-17 (repo-template-6e):** one tag run cannot reach PROD. `promote-prod.yml`'s gate needs
+24 hours on TEST, so a single tag run would always stop at the gate. As the web kind does (`release-web.yml`
+for the tag and TEST, then `promote-web.yml` started by hand), B4 is two workflows. `release-extension.yml`
+covers the tag: gate, zip, version check, pre-release, then `deploy-test.yml` to the TEST item. A
+`workflow_dispatch` `promote-extension.yml` covers PROD: `promote-prod.yml` with the PROD item, the same zip
+and `rollback-command`, then the release marked latest. The self-test cases below cover the first; the second
+gets a dry-run case of its own.
+
 **Files:**
 - Create: `.github/workflows/release-extension.yml` (on `push: tags: ['v*']` and `workflow_call` with
   `dry-run`, `sha`, `tag`, `working-directory`, like `release-library.yml`). Jobs: `build-release.yml`
