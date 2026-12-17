@@ -98,6 +98,14 @@ describe('Dependabot keeps the pins from rotting', () => {
     );
   });
 
+  // GitHub's Dependabot docs say an entry reads the manifests in its listed directories and are silent on npm
+  // workspaces, so each workspace is listed by name (shyden-labs/repo-template#359).
+  const workspaces = (JSON.parse(readFileSync('package.json', 'utf8')) as { workspaces?: string[] }).workspaces ?? [];
+  it.each(workspaces)('has the npm updater read the workspace %s', (workspace) => {
+    const directories = configBody().split('- package-ecosystem:')[1]?.split('\n')[1] ?? '';
+    expect(directories).toContain(`'/${workspace}'`);
+  });
+
   // `/` alone reads only .github/workflows and a root action.yml, so the SHA pins in .github/actions would rot.
   it('has the github-actions updater read the workflows and every local action', () => {
     expect(configBody()).toContain(["  - package-ecosystem: 'github-actions'", "    directories: ['/', '/.github/actions/*']"].join('\n'));
