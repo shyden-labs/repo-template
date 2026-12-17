@@ -52,22 +52,9 @@ export async function waitForJobs(read: () => Job[], names: readonly string[], s
   }
 }
 
-/**
- * Writes `text` to standard output and resolves once it is flushed. The runner's node exits as soon as `main`
- * returns, and a pipe takes a large write asynchronously, so returning earlier lost every line (run 50102357984).
- */
-export function writeOut(text: string): Promise<void> {
-  return new Promise(
-    (resolve) =>
-      void process.stdout.write(text, () => {
-        resolve();
-      }),
-  );
-}
-
 export async function main(
   args: string[],
-  write: (text: string) => Promise<void> = writeOut,
+  write: (text: string) => void = (text) => void process.stdout.write(text),
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<number> {
   const [repo, runId, attempt, ...names] = args;
@@ -90,7 +77,7 @@ export async function main(
       .filter((line) => line.trim() !== '')
       .map((line) => JSON.parse(line) as Job);
   const jobs = await waitForJobs(read, names, sleep);
-  await write(jobs.map((job) => `${JSON.stringify(job)}\n`).join(''));
+  write(jobs.map((job) => `${JSON.stringify(job)}\n`).join(''));
   return 0;
 }
 
