@@ -1,12 +1,9 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { readFileSync, writeFileSync } from 'node:fs';
 import {
   checkProblem,
   databaseName,
   duplicateProblem,
   main,
-  parseJsonc,
-  previewConfig,
   previewName,
   previewNumber,
   slotProblem,
@@ -16,11 +13,10 @@ import {
 
 /**
  * The rules behind every pull request's DEV preview (shyden-labs/repo-template#312; the v0.2.0 design, goal 2):
- * which number a pull request's preview takes, its names, its generated Wrangler config, the slot cap, the
- * one-preview-per-ticket rule, and what the daily sweep removes.
+ * which number a pull request's preview takes, its names, the slot cap, the one-preview-per-ticket rule, and
+ * what the daily sweep removes. A preview's database is bound by the project's own cloudflare.config.ts, which cf
+ * builds with isPreview set (shyden-labs/repo-template#359), so nothing here writes a config.
  */
-
-vi.mock('node:fs', () => ({ readFileSync: vi.fn(), writeFileSync: vi.fn() }));
 
 const pr = (number: number, title: string, author = 'ShydenMcM'): OpenPr => ({ number, title, author });
 
@@ -47,41 +43,6 @@ describe('names', () => {
   it('names the preview t<n> and its database <product>-dev-t<n>', () => {
     expect(previewName(5)).toBe('t5');
     expect(databaseName('shop', 5)).toBe('shop-dev-t5');
-  });
-});
-
-describe('previewConfig', () => {
-  const base = {
-    name: 'shop-dev',
-    main: 'src/index.ts',
-    preview_urls: false,
-    d1_databases: [{ binding: 'DB', database_name: 'shop-dev', database_id: 'main-db' }],
-    previews: { vars: { TEAM_DOMAIN: 'https://t.cloudflareaccess.com' } },
-  };
-
-  it("binds the preview's own database, keeps the base's other settings, and turns preview URLs on", () => {
-    expect(previewConfig(base, 'shop', 5, 'db-5')).toEqual({
-      ...base,
-      name: 'shop-dev',
-      preview_urls: true,
-      previews: {
-        vars: { TEAM_DOMAIN: 'https://t.cloudflareaccess.com' },
-        d1_databases: [{ binding: 'DB', database_name: 'shop-dev-t5', database_id: 'db-5' }],
-      },
-    });
-  });
-
-  it('uses the binding name it is given, and works when the base has no previews block', () => {
-    const { previews: _none, ...bare } = base;
-    expect(previewConfig(bare, 'shop', 5, 'db-5', 'DATA')).toMatchObject({
-      previews: { d1_databases: [{ binding: 'DATA', database_name: 'shop-dev-t5', database_id: 'db-5' }] },
-    });
-  });
-
-  it('does not change the base it was given', () => {
-    const copy = structuredClone(base);
-    previewConfig(base, 'shop', 5, 'db-5');
-    expect(base).toEqual(copy);
   });
 });
 
@@ -155,30 +116,6 @@ describe('sweepTargets', () => {
   });
 });
 
-describe('parseJsonc', () => {
-  it('reads JSON with line and block comments and trailing commas, leaving comment-like text in strings', () => {
-    const text = `{
-      // a line comment
-      "name": "shop-dev", /* a block
-      comment */ "url": "https://x.example/a//b",
-      "note": "/* not a comment */",
-      "quote": "a \\" // still a string",
-      "list": [1, 2,],
-    }`;
-    expect(parseJsonc(text)).toEqual({
-      name: 'shop-dev',
-      url: 'https://x.example/a//b',
-      note: '/* not a comment */',
-      quote: 'a " // still a string',
-      list: [1, 2],
-    });
-  });
-
-  it('refuses a file that is not an object', () => {
-    expect(() => parseJsonc('[1]')).toThrow('the Wrangler config is not a JSON object');
-  });
-});
-
 describe('main', () => {
   const out: string[] = [];
   const errors: string[] = [];
@@ -186,7 +123,6 @@ describe('main', () => {
   afterEach(() => {
     out.length = 0;
     errors.length = 0;
-    vi.mocked(writeFileSync).mockReset();
   });
   const OPEN = JSON.stringify([{ number: 9, title: 'feat: c (Refs #7)', author: { login: 'ShydenMcM' } }]);
   const DATABASES = JSON.stringify([
@@ -218,27 +154,6 @@ describe('main', () => {
     ]);
   });
 
-  it('config: writes wrangler.preview.json beside the base config', () => {
-    vi.mocked(readFileSync).mockReturnValueOnce('{ "name": "shop-dev", // comment\n "main": "src/index.ts", }');
-    expect(main(['config', 'wrangler.jsonc', 'db-7'], { PRODUCT: 'shop', N: '7' }, io)).toBe(0);
-    expect(readFileSync).toHaveBeenCalledWith('wrangler.jsonc', 'utf8');
-    const [path, text] = vi.mocked(writeFileSync).mock.calls[0] ?? [];
-    expect(path).toBe('wrangler.preview.json');
-    expect(typeof text).toBe('string');
-    expect(JSON.parse(text as string)).toEqual({
-      name: 'shop-dev',
-      main: 'src/index.ts',
-      preview_urls: true,
-      previews: { d1_databases: [{ binding: 'DB', database_name: 'shop-dev-t7', database_id: 'db-7' }] },
-    });
-  });
-
-  it('config: writes the generated file into the same folder as a base config elsewhere', () => {
-    vi.mocked(readFileSync).mockReturnValueOnce('{}');
-    expect(main(['config', 'apps/web/wrangler.jsonc', 'db-7', 'DATA'], { PRODUCT: 'shop', N: '7' }, io)).toBe(0);
-    expect(vi.mocked(writeFileSync).mock.calls[0]?.[0]).toBe('apps/web/wrangler.preview.json');
-  });
-
   it('sweep: prints one preview number per line', () => {
     expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: '[]', DATABASES }, io)).toBe(0);
     expect(out).toEqual(['4']);
@@ -249,10 +164,15 @@ describe('main', () => {
     ['no subcommand', [], {}],
     ['a missing variable', ['number'], { TITLE: 'x' }],
     ['a number that is not one', ['check'], { PRODUCT: 'shop', N: 'x', PR_NUMBER: '9', CAP: '8', OPEN_PRS: '[]', DATABASES: '[]' }],
-    ['config without its arguments', ['config'], { PRODUCT: 'shop', N: '7' }],
   ])('refuses %s, naming the usage or the variable', (_case, args, env) => {
     expect(main(args, env, io)).toBe(1);
     expect(errors[0]).toMatch(/^::error title=preview::/);
+  });
+
+  // cf binds a preview's database through the project's cloudflare.config.ts, so no config is written here.
+  it('config: is no command, so it fails naming the usage and reads no file', () => {
+    expect(main(['config', 'tests/unit/preview.test.ts', 'db-7'], { PRODUCT: 'shop', N: '7' }, io)).toBe(1);
+    expect(errors).toEqual([`::error title=preview::usage: node scripts/preview.ts number | check | sweep`]);
   });
 
   describe('with its defaults', () => {
