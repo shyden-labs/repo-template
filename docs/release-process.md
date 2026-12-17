@@ -89,9 +89,11 @@ the deploy `cf deploy --prebuilt`):
 
 Cloudflare credentials: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are secrets of the `test`
 environment (the Non-Prod account) and of the `prod` environment (the production account), never of the
-repository. `deploy-test.yml` and `promote-prod.yml` declare both as optional `workflow_call` secrets; since
-their deploy jobs run in the environment, GitHub gives them that environment's values ("Reusing workflows":
-an environment secret wins over one passed by the caller). Only the steps whose commands act on Cloudflare
+repository. `deploy-test.yml` and `promote-prod.yml` declare both as optional `workflow_call` secrets, and
+`release-web.yml` and `promote-web.yml` pass both by name: GitHub gives a reusable workflow an environment
+secret only when its caller passes it, and the deploy job, which runs in the environment, then gets that
+environment's value ("Reuse workflows": "If the caller workflow doesn't pass an environment secret, the
+secret resolves to an empty string", shyden-labs/repo-template#374). Only the steps whose commands act on Cloudflare
 (bookmark, migrate, restore, deploy, seed) see them; the smoke and the suites test the site over the web (shyden-labs/repo-template#356).
 
 Deploys to one environment queue and never cancel a running one. GitHub keeps one waiting deploy per

@@ -26,11 +26,12 @@ interface Job {
   permissions?: Record<string, string>;
   uses?: string;
   with?: Record<string, string>;
+  secrets?: Record<string, string>;
   steps?: Step[];
 }
 interface Workflow {
   on: {
-    workflow_call?: { inputs: Record<string, Input> };
+    workflow_call?: { inputs: Record<string, Input>; secrets?: Record<string, { required?: boolean }> };
     workflow_dispatch?: { inputs: Record<string, Input> };
     push?: { tags?: string[]; branches?: string[] };
   };
@@ -107,9 +108,38 @@ describe('deploy-test.yml takes a release build when it is given a tag', () => {
   });
 });
 
+// GitHub's docs (Reuse workflows, "Using inputs and secrets in a reusable workflow"): "The caller workflow must
+// still pass the secret ... If the caller workflow doesn't pass an environment secret, the secret resolves to an
+// empty string in the reusable workflow." Passed by name, not inherited: each job gets these two alone.
+const cloudflare = {
+  CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+  CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
+};
+
+// The self-test is itself a reusable workflow, so a secret passed by name inside it is looked up among those its
+// own caller passed: pull-request.yml must hand it the fixture key (run 50148722989 read it empty without).
+describe('pull-request.yml hands the self-test the fixture signing key', () => {
+  const pullRequest = read('.github/workflows/pull-request.yml');
+  const selfTest = read('.github/workflows/self-test.yml');
+
+  it('passes it by name to the self-test job', () => {
+    expect(pullRequest.jobs['self-test']?.secrets).toEqual({ CWS_SIGNING_KEY: '${{ secrets.CWS_SIGNING_KEY }}' });
+  });
+
+  it('is declared, optional, by the self-test', () => {
+    expect(selfTest.on.workflow_call?.secrets).toEqual({
+      CWS_SIGNING_KEY: expect.objectContaining({ required: false }) as unknown,
+    });
+  });
+});
+
 describe('release-web.yml, the tag entry workflow', () => {
   const workflow = read('.github/workflows/release-web.yml');
   const { gate, build, publish, test } = workflow.jobs;
+
+  it("passes the test environment's Cloudflare credentials, by name, to the TEST deploy", () => {
+    expect(test?.secrets).toEqual(cloudflare);
+  });
 
   it('starts on a v* tag and nothing else', () => {
     expect(workflow.on).toEqual({ push: { tags: ['v*'] } });
@@ -176,6 +206,11 @@ describe('promote-web.yml, promotion and the candidate put back on TEST', () => 
   const { commit, promote, ...rest } = workflow.jobs;
   const markLatest = rest['mark-latest'];
   const { candidate, redeploy } = rest;
+
+  it("passes each environment's Cloudflare credentials, by name, to the PROD promotion and the TEST redeploy", () => {
+    expect(promote?.secrets).toEqual(cloudflare);
+    expect(redeploy?.secrets).toEqual(cloudflare);
+  });
 
   it('is started by hand with the tag to promote', () => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);

@@ -64,6 +64,9 @@ jobs:
       restore-command: npm run db:restore -- prod
       deploy-command: npm run deploy:release -- prod
       smoke-command: npm run test:smoke -- prod
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   mark-latest:
     name: mark-latest
@@ -145,3 +148,6 @@ jobs:
       seed-command: npm run db:seed -- test
       smoke-command: npm run test:smoke -- test
       suites-command: npm run test:suites -- test
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
