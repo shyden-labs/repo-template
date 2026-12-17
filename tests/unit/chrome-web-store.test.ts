@@ -412,20 +412,50 @@ describe('status', () => {
 });
 
 describe('rollback', () => {
-  const ROLLBACK = ['rollback', '--item', ITEM, '--new-version', '1.2.4', '--reason', 'smoke failed on 1.2.3'];
+  const ROLLBACK = ['rollback', '--item', ITEM, '--to', '1.2.2', '--reason', 'smoke failed on 1.2.3'];
+  const live = (crxVersion: string) => ({
+    json: { publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ crxVersion }] } },
+  });
 
-  it("calls the item's rollback method with the new version and reason", async () => {
+  it("calls the item's rollback method with the target, the next version above the live one, and the reason", async () => {
     const out = io();
-    const { calls, fetchFn } = store({
-      [STATUS_URL]: [{ json: { publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ crxVersion: '1.2.3' }] } } }],
-      [ROLLBACK_URL]: [{ json: {} }],
-    });
+    const { calls, fetchFn } = store({ [STATUS_URL]: [live('1.2.3')], [ROLLBACK_URL]: [{ json: {} }] });
     expect(await run(ROLLBACK, ENV, fetchFn, out)).toBe(0);
     const rollback = calls.find((call) => call.url === ROLLBACK_URL);
     expect(rollback?.method).toBe('POST');
     expect(rollback?.headers['authorization']).toBe(`Bearer ${TOKEN}`);
-    expect(JSON.parse(rollback?.body as string)).toEqual({ newVersion: '1.2.4', rollbackReason: 'smoke failed on 1.2.3' });
-    expect(out.lines).toEqual(['chrome-web-store: rolled back from 1.2.3; the previous version is live as 1.2.4']);
+    expect(JSON.parse(rollback?.body as string)).toEqual({
+      targetCrxVersion: '1.2.2',
+      newVersion: '1.2.3.1',
+      rollbackReason: 'smoke failed on 1.2.3',
+    });
+    expect(out.lines).toEqual(['chrome-web-store: rolled back from 1.2.3 to 1.2.2, now live as 1.2.3.1']);
+  });
+
+  // Google's reference: newVersion must be higher than the live version ("if the current published version is
+  // 1.1, the new version could be 1.1.1"); a manifest version has one to four integers, each at most 65535.
+  it.each([
+    ['1', '1.1'],
+    ['1.1', '1.1.1'],
+    ['1.2.3', '1.2.3.1'],
+    ['1.2.3.1', '1.2.3.2'],
+    ['1.2.3.65534', '1.2.3.65535'],
+  ])('with %s live, republishes as %s', async (published, next) => {
+    const out = io();
+    const { calls, fetchFn } = store({ [STATUS_URL]: [live(published)], [ROLLBACK_URL]: [{ json: {} }] });
+    expect(await run(ROLLBACK, ENV, fetchFn, out)).toBe(0);
+    const rollback = calls.find((call) => call.url === ROLLBACK_URL);
+    expect((JSON.parse(rollback?.body as string) as { newVersion: string }).newVersion).toBe(next);
+  });
+
+  it('with the fourth integer at its limit, fails naming it and sends no rollback', async () => {
+    const out = io();
+    const { calls, fetchFn } = store({ [STATUS_URL]: [live('1.2.3.65535')] });
+    expect(await run(ROLLBACK, ENV, fetchFn, out)).toBe(1);
+    expect(calls.map((call) => call.url)).toEqual([STATUS_URL]);
+    expect(errorLines(out.lines)).toEqual([
+      '::error title=chrome-web-store::no version above 1.2.3.65535 is left to republish as; roll back by hand in the developer dashboard',
+    ]);
   });
 
   it('with no published revision fails, naming it', async () => {
@@ -450,18 +480,18 @@ describe('rollback', () => {
     ]);
   });
 
-  it('without --new-version fails naming the flag', async () => {
+  it('without --to fails naming the flag', async () => {
     const out = io();
     const { calls, fetchFn } = store({});
     expect(await run(['rollback', '--item', ITEM, '--reason', 'x'], ENV, fetchFn, out)).toBe(1);
     expect(calls).toEqual([]);
-    expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::rollback needs --new-version']);
+    expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::rollback needs --to']);
   });
 
   it('without --reason fails naming the flag', async () => {
     const out = io();
     const { calls, fetchFn } = store({});
-    expect(await run(['rollback', '--item', ITEM, '--new-version', '1.2.4'], ENV, fetchFn, out)).toBe(1);
+    expect(await run(['rollback', '--item', ITEM, '--to', '1.2.2'], ENV, fetchFn, out)).toBe(1);
     expect(calls).toEqual([]);
     expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::rollback needs --reason']);
   });
@@ -471,7 +501,7 @@ describe('rollback', () => {
     const { calls, fetchFn } = store({});
     expect(await run([...ROLLBACK, '--dry-run'], {}, fetchFn, out)).toBe(0);
     expect(calls).toEqual([]);
-    expect(out.lines).toEqual(['chrome-web-store: dry run: would roll back and republish as 1.2.4; nothing sent']);
+    expect(out.lines).toEqual(['chrome-web-store: dry run: would roll back to 1.2.2, republished above the live version; nothing sent']);
   });
 });
 
@@ -574,7 +604,7 @@ describe('what the store leaves out', () => {
   it('a status answer with an empty body means nothing is published', async () => {
     const out = io();
     const fetchFn = (() => Promise.resolve(new Response('', { status: 200 }))) as typeof fetch;
-    expect(await run(['rollback', '--item', ITEM, '--new-version', '1.2.4', '--reason', 'x'], ENV, fetchFn, out)).toBe(1);
+    expect(await run(['rollback', '--item', ITEM, '--to', '1.2.2', '--reason', 'x'], ENV, fetchFn, out)).toBe(1);
     expect(errorLines(out.lines)).toEqual([
       '::error title=chrome-web-store::nothing is published, so there is nothing to roll back; the item is left as the store holds it',
     ]);

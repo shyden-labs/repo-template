@@ -3,7 +3,7 @@
  *
  *   node scripts/chrome-web-store.ts upload   --item <id> --version <x.y.z> [--dry-run]
  *   node scripts/chrome-web-store.ts status   --item <id> --version <x.y.z> [--dry-run]
- *   node scripts/chrome-web-store.ts rollback --item <id> --new-version <x.y.z> --reason <text> [--dry-run]
+ *   node scripts/chrome-web-store.ts rollback --item <id> --to <x.y.z> --reason <text> [--dry-run]
  *
  * Only the store's API V2 is used. Each endpoint and field is recorded, with the page it came from, in the
  * Task B0 comment on shyden-labs/repo-template#318. It reads these variables:
@@ -24,7 +24,7 @@ import { inflateRawSync } from 'node:zlib';
 import { runIfEntry } from './cli.ts';
 
 export const USAGE =
-  'usage: node scripts/chrome-web-store.ts <upload|status|rollback> --item <id> [--version <x.y.z>] [--new-version <x.y.z> --reason <text>] [--dry-run]';
+  'usage: node scripts/chrome-web-store.ts <upload|status|rollback> --item <id> [--version <x.y.z>] [--to <x.y.z> --reason <text>] [--dry-run]';
 
 /** What a run reads, prints and waits on, so a test can stand each in. */
 export interface Io {
@@ -39,7 +39,7 @@ const API = 'https://chromewebstore.googleapis.com';
 /** While the store processes an upload it is asked again every 10 s, for at most 300 s. */
 const POLL_MS = 10_000;
 const POLL_LIMIT = 30;
-const FLAGS_WITH_VALUES = new Set(['--item', '--version', '--new-version', '--reason']);
+const FLAGS_WITH_VALUES = new Set(['--item', '--version', '--to', '--reason']);
 /** The ItemState values a smoke passes on: in review, staged, or live to everyone or to testers. */
 const HEALTHY = new Set(['PENDING_REVIEW', 'STAGED', 'PUBLISHED', 'PUBLISHED_TO_TESTERS']);
 const ZIP_END = 0x06054b50;
@@ -192,12 +192,11 @@ class Store {
     return answer.state;
   }
 
-  async rollback(newVersion: string, reason: string): Promise<void> {
-    // targetCrxVersion is left unset: the reference says it then defaults to the last published version.
+  async rollback(targetCrxVersion: string, newVersion: string, reason: string): Promise<void> {
     await this.call('rollback', `${API}/v2/${this.name}:rollback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newVersion, rollbackReason: reason }),
+      body: JSON.stringify({ targetCrxVersion, newVersion, rollbackReason: reason }),
     });
   }
 }
@@ -253,11 +252,27 @@ async function smoke(args: Args, env: Env, fetchFn: typeof fetch, io: Io): Promi
   io.say(`chrome-web-store: version ${version} is ${state}`);
 }
 
+/** The largest integer a manifest version may hold (developer.chrome.com/docs/extensions/reference/manifest/version). */
+const VERSION_PART_MAX = 65535;
+
+/**
+ * The version a rollback republishes as: Google's rollback needs one higher than the live version (its
+ * reference: "if the current published version is 1.1, the new version could be 1.1.1"), so a part is added,
+ * or a fourth one raised; undefined when the fourth is already at its maximum.
+ */
+function versionAbove(live: string): string | undefined {
+  const parts = live.split('.');
+  if (parts.length < 4) return `${live}.1`;
+  const fourth = Number(parts[3]);
+  if (fourth >= VERSION_PART_MAX) return undefined;
+  return [...parts.slice(0, 3), String(fourth + 1)].join('.');
+}
+
 async function rollback(args: Args, env: Env, fetchFn: typeof fetch, io: Io): Promise<void> {
-  const newVersion = flag(args, '--new-version');
+  const target = flag(args, '--to');
   const reason = flag(args, '--reason');
   if (args.dryRun) {
-    io.say(`chrome-web-store: dry run: would roll back and republish as ${newVersion}; nothing sent`);
+    io.say(`chrome-web-store: dry run: would roll back to ${target}, republished above the live version; nothing sent`);
     return;
   }
   const store = new Store(args, env, fetchFn);
@@ -265,8 +280,12 @@ async function rollback(args: Args, env: Env, fetchFn: typeof fetch, io: Io): Pr
   if (live === undefined) {
     throw new Refusal('nothing is published, so there is nothing to roll back; the item is left as the store holds it');
   }
-  await store.rollback(newVersion, reason);
-  io.say(`chrome-web-store: rolled back from ${live}; the previous version is live as ${newVersion}`);
+  const newVersion = versionAbove(live);
+  if (newVersion === undefined) {
+    throw new Refusal(`no version above ${live} is left to republish as; roll back by hand in the developer dashboard`);
+  }
+  await store.rollback(target, newVersion, reason);
+  io.say(`chrome-web-store: rolled back from ${live} to ${target}, now live as ${newVersion}`);
 }
 
 const COMMANDS = new Map([

@@ -314,6 +314,16 @@ workflows' pieces instead: `extension-test-pass` and `extension-test-version-mis
 on the stand-in extension's zip with the store script as deploy and smoke commands, `--dry-run`; a promote
 case follows once the rollback's `--new-version` rule is designed, red before `promote-extension.yml`.
 
+**Rollback rule designed 2026-12-18 (repo-template-6e), from Google's reference
+(developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/rollback):** `rollback` takes
+`--to <x.y.z>` (sent as `targetCrxVersion`, so the build rolled back to is named, never left to the store's
+"last published" default) and `--reason`; `--new-version` is gone. The script reads the live version and
+republishes one above it, as the reference's own example does ("1.1 ... could be 1.1.1"): a part added when
+the live version has fewer than four, else the fourth raised; a fourth already at 65535 (the manifest's
+largest integer) fails naming it. The project's `rollback-command` is then `chrome-web-store.ts rollback
+--item "$CWS_ITEM_ID" --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed"`. Unit tests red then green
+locally; a one-character mutant of the limit check was caught.
+
 - [x] **Step 1 (first attempt, dropped):** both cases against a stub `release-extension.yml`; red on run
   50032690495, then found uncallable from a pull request.
 - [x] **Step 1:** Unit tests for `status --dry-run` red locally; `extension-test-pass` and
