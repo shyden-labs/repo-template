@@ -601,7 +601,9 @@ jobs:
       migrate-command: echo migrated
       restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
       deploy-command: test -s "$BUILD"
-      smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
+      # Fails while v0.0.0 (the promoted build) is live and passes once the rollback's tag is: the smoke reads
+      # the tag it expects live from RELEASE_TAG, as a real project's smoke checks the version it finds.
+      smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
 
   assert-promote-prod:
     needs: [promote-pass, promote-gate-fail, promote-rollback]
