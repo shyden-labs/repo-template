@@ -316,15 +316,30 @@ case follows once the rollback's `--new-version` rule is designed, red before `p
 
 - [x] **Step 1 (first attempt, dropped):** both cases against a stub `release-extension.yml`; red on run
   50032690495, then found uncallable from a pull request.
-- [ ] **Step 1:** Unit tests for `status --dry-run` red locally; `extension-test-pass` and
-  `extension-test-version-mismatch` pushed and read by name (pass red at the smoke, which has no dry run yet).
-- [ ] **Step 2:** Add `status --dry-run`; push; `assert-extension-test` green. Then write
-  `release-extension.yml` around the same commands (gate, zip, pre-release with the zip attached, TEST
-  deploy), its store credentials from google-github-actions/auth (Shyden runs `gh actions-lock`).
+- [x] **Step 1:** Unit tests for `status --dry-run` red locally; `extension-test-pass` and
+  `extension-test-version-mismatch` pushed and read by name on run 50073662213: pass red at its Smoke step,
+  which had no dry run yet; mismatch failing at Deploy, naming 0.1.0 and 0.0.0.
+- [ ] **Step 2:** Add `status --dry-run`; push; `assert-extension-test` green. Then `release-extension.yml`, its
+  shape pinned red first in `tests/unit/release-workflows.test.ts` as `release-web.yml`'s is: tag-only
+  (`push: tags: ['v*']`), `permissions: {}`, jobs `gate` (the entry gate, skipped in a template repository),
+  `build` (`build-release.yml`, `npm run release:build`, `release/extension.zip`), `publish` (the one
+  `contents: write` job; `release-publish.ts` with the zip), `test` (`deploy-test.yml`, environment `test`,
+  no data commands, `deploy-command: npm run deploy:release -- test`, `smoke-command: npm run test:smoke --
+  test`). The project's scripts run `chrome-web-store.ts upload|status --item "$CWS_ITEM_ID" --version
+  "${GITHUB_REF_NAME#v}"`, so the upload's own manifest check is the version check, before any store call.
+  Two pieces are still to design, each red first:
+  - **Store credentials:** `deploy-test.yml` and `promote-prod.yml` gain optional inputs for Google's
+    Workload Identity Federation (provider and service account, from the environment's variables); when set,
+    `google-github-actions/auth` (Google's own action) mints `CWS_ACCESS_TOKEN` with the
+    `chromewebstore` scope before the deploy, and `CWS_PUBLISHER_ID`/`CWS_ITEM_ID` come from the environment.
+    A new `uses:`, so Shyden runs `gh actions-lock`.
+  - **Verified uploads:** the zip is signed into a CRX with the environment's key before the upload. Look
+    first for Google's own packer (Chrome's `--pack-extension`, preinstalled on the runner) before any package.
 - [ ] **Step 3:** The promote case, red, then `promote-extension.yml` (`promote-prod.yml` with the PROD item,
   the same zip and `rollback-command`, then the release marked latest).
-- [ ] **Step 4:** Mutation once on a scratch PR: drop `status`'s dry-run branch; see `extension-test-pass`
-  red; close it.
+- [x] **Step 4:** Mutation: no scratch PR needed. Run 50073662213 ran the cases against the code without
+  `status`'s dry-run branch, and `extension-test-pass` was red at its Smoke step ("CWS_PUBLISHER_ID is not
+  set"), so the case is proven to fail when the branch is missing.
 
 ### Task B5: DEV, the zip on every pull request
 
