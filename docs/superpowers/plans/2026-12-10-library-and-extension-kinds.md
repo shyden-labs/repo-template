@@ -258,16 +258,16 @@ extension) and Releases steps 4 and 5.
   its place with `ROLLBACK_TO` set to the target tag)
 - Modify: `.github/workflows/self-test.yml` (cases below)
 
-- [ ] **Step 1: Write the failing self-test cases:** `deploy-test-no-data` (no data commands; expected
+- [x] **Step 1: Write the failing self-test cases:** `deploy-test-no-data` (no data commands; expected
   `success deployed=true restored=`) and `promote-rollback-command` (failing smoke, `rollback-command`
   writes a marker the assert reads; expected the marker present and the redeploy not run). Extend
   `assert-deploy-test` and `assert-promote-prod`.
-- [ ] **Step 2:** Push to the PR; read both cases failing by name (the inputs do not exist yet).
-- [ ] **Step 3:** Make the inputs optional and add `rollback-command`. Existing callers keep their
+- [x] **Step 2:** Push to the PR; read both cases failing by name (the inputs do not exist yet).
+- [x] **Step 3:** Make the inputs optional and add `rollback-command`. Existing callers keep their
   behaviour; the existing cases stay green.
-- [ ] **Step 4:** Push; both asserts green. Mutation on CI once: drop the `rollback-command` branch on a
+- [x] **Step 4:** Push; both asserts green. Mutation on CI once: drop the `rollback-command` branch on a
   scratch PR, see `promote-rollback-command` red, close it.
-- [ ] **Step 5:** Update `docs/release-process.md` for the optional inputs; commit.
+- [x] **Step 5:** Update `docs/release-process.md` for the optional inputs; commit.
 
 ### Task B3: the extension fixture and a reproducible zip
 
@@ -304,15 +304,26 @@ gets a dry-run case of its own.
   → `promote-prod.yml` with the PROD item, the same zip, `rollback-command` `… rollback …`. In dry-run every
   store call takes `--dry-run`, and the jobs that need store credentials use the self-test fixture
   environments, which hold none.
-- Modify: `.github/workflows/self-test.yml` (`extension-pass`, `extension-version-mismatch`) and run
-  `gh actions-lock` (Shyden, if the App cannot).
+- Modify: `.github/workflows/self-test.yml` and `scripts/chrome-web-store.ts` (`status --dry-run`).
 
-- [ ] **Step 1:** Add both cases calling a stub `release-extension.yml` that only exits 1; push; read both
-  red by name.
-- [ ] **Step 2:** Write the workflow. Expected after push: `extension-pass` reaches the dry-run upload and
-  status on the fixture build; `extension-version-mismatch` fails at the version check naming both
-  versions, with no store step run.
-- [ ] **Step 3:** Mutation once on a scratch PR: drop the version check; see `extension-version-mismatch`
+**Corrected again 2026-12-17 (repo-template-6e):** the self-test cannot call `release-extension.yml`. Its
+pre-release publish needs `contents: write`, which no pull-request run is given (Shyden's ruling 2026-12-14);
+`release-web.yml` is never called by the self-test for the same reason. The first red cases, which called a
+stub entry workflow (run 50032690495), were started again rather than patched. The self-test runs the entry
+workflows' pieces instead: `extension-test-pass` and `extension-test-version-mismatch` call `deploy-test.yml`
+on the stand-in extension's zip with the store script as deploy and smoke commands, `--dry-run`; a promote
+case follows once the rollback's `--new-version` rule is designed, red before `promote-extension.yml`.
+
+- [x] **Step 1 (first attempt, dropped):** both cases against a stub `release-extension.yml`; red on run
+  50032690495, then found uncallable from a pull request.
+- [ ] **Step 1:** Unit tests for `status --dry-run` red locally; `extension-test-pass` and
+  `extension-test-version-mismatch` pushed and read by name (pass red at the smoke, which has no dry run yet).
+- [ ] **Step 2:** Add `status --dry-run`; push; `assert-extension-test` green. Then write
+  `release-extension.yml` around the same commands (gate, zip, pre-release with the zip attached, TEST
+  deploy), its store credentials from google-github-actions/auth (Shyden runs `gh actions-lock`).
+- [ ] **Step 3:** The promote case, red, then `promote-extension.yml` (`promote-prod.yml` with the PROD item,
+  the same zip and `rollback-command`, then the release marked latest).
+- [ ] **Step 4:** Mutation once on a scratch PR: drop `status`'s dry-run branch; see `extension-test-pass`
   red; close it.
 
 ### Task B5: DEV, the zip on every pull request

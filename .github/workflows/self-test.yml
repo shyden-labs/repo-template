@@ -485,82 +485,90 @@ jobs:
             exit 1
           fi
 
-  # The extension's release (shyden-labs/repo-template#318, Task B4) as a dry run: the tag's zip is built,
-  # its version checked against manifest.json, and it goes to the TEST item, every store call with --dry-run.
-  # It runs after the deploy-test cases, whose TEST concurrency group it shares.
-  extension-pass:
-    needs: deploy-test-no-data
+  # The extension's TEST deploy (shyden-labs/repo-template#318, Task B4): release-extension.yml hands the tag's zip
+  # to deploy-test.yml with the store script as its deploy and smoke commands. Publishing the pre-release needs
+  # contents: write, which no pull-request run is given (Shyden's ruling 2026-12-14), so, as for release-web.yml,
+  # the entry workflow itself is never called here: these cases run its TEST deploy on the stand-in extension's
+  # zip, every store call with --dry-run. They run after the deploy-test cases, whose TEST concurrency group they
+  # share.
+  extension-test-pass:
+    needs: [extension-build-a, deploy-test-no-data]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
-      checks: read
-      statuses: read
-      pull-requests: read
-      id-token: write
-      attestations: write
       actions: read
-    uses: $/.github/workflows/release-extension.yml
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
     with:
-      dry-run: true
-      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
-      tag: v0.1.0
+      artifact-id: ${{ needs.extension-build-a.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-a.outputs.sha256 }}
+      environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
+      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
 
-  # The tag says v0.0.0 but manifest.json says 0.1.0: the version check fails naming both, and nothing
-  # reaches the store.
-  extension-version-mismatch:
+  # The tag says v0.0.0 but the zip's manifest.json says 0.1.0: the upload refuses before any store call, naming
+  # both, so nothing is deployed and the smoke never runs.
+  extension-test-version-mismatch:
+    needs: [extension-build-a, extension-test-pass]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
-      checks: read
-      statuses: read
-      pull-requests: read
-      id-token: write
-      attestations: write
       actions: read
-    uses: $/.github/workflows/release-extension.yml
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
     with:
-      dry-run: true
-      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
-      tag: v0.0.0
+      artifact-id: ${{ needs.extension-build-a.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-a.outputs.sha256 }}
+      environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
+      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
 
-  assert-extension-release:
-    needs: [extension-pass, extension-version-mismatch]
+  assert-extension-test:
+    needs: [extension-test-pass, extension-test-version-mismatch]
     if: ${{ always() }}
     permissions:
       actions: read
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Each case ended as expected, at its own job
+      - name: Each case ended as expected, at its own step
         env:
           GH_TOKEN: ${{ github.token }}
-          PASS: ${{ needs.extension-pass.result }} uploaded=${{ needs.extension-pass.outputs.uploaded }}
-          MISMATCH: ${{ needs.extension-version-mismatch.result }} uploaded=${{ needs.extension-version-mismatch.outputs.uploaded }}
+          PASS: ${{ needs.extension-test-pass.result }} deployed=${{ needs.extension-test-pass.outputs.deployed }}
+          MISMATCH: ${{ needs.extension-test-version-mismatch.result }} deployed=${{ needs.extension-test-version-mismatch.outputs.deployed }}
         run: |
           jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
             --jq '.jobs[]')"
           failed=0
           check() {
             if [ "$2" != "$3" ]; then
-              echo "::error title=self-test $1::release-extension.yml ended '$2', expected '$3'"
+              echo "::error title=self-test $1::deploy-test.yml ended '$2', expected '$3'"
               failed=1
             fi
           }
-          expect() {
-            local job="$1" expected="$2" got
-            got="$(jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs")"
+          expect_step() {
+            local job="$1" step="$2" expected="$3" got
+            got="$(jq -r --arg job "$job" --arg step "$step" \
+              'select(.name | endswith($job)) | .steps[] | select(.name == $step) | .conclusion // "none"' <<<"$jobs")"
             if [ "$got" != "$expected" ]; then
-              echo "::error title=self-test extension-release::job '$job' ended '${got:-missing}', expected $expected"
+              echo "::error title=self-test extension-test::step '$step' of '$job' ended '${got:-missing}', expected $expected"
               failed=1
             fi
           }
-          check extension-pass "$PASS" 'success uploaded=0.1.0'
-          check extension-version-mismatch "$MISMATCH" 'failure uploaded='
-          expect "extension-pass / version" success
-          expect "extension-pass / test / deploy" success
-          expect "extension-version-mismatch / version" failure
-          expect "extension-version-mismatch / test / deploy" skipped
+          check extension-test-pass "$PASS" 'success deployed=true'
+          check extension-test-version-mismatch "$MISMATCH" 'failure deployed='
+          expect_step "extension-test-pass / deploy" Deploy success
+          expect_step "extension-test-pass / deploy" Smoke success
+          expect_step "extension-test-version-mismatch / deploy" Deploy failure
+          expect_step "extension-test-version-mismatch / deploy" Smoke skipped
           exit "$failed"
 
   # deploy-test.yml (shyden-labs/repo-template#319) against the stand-in project's build. Nothing is deployed:

@@ -393,6 +393,22 @@ describe('status', () => {
     expect(calls).toEqual([]);
     expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::status needs --version']);
   });
+
+  it('with --dry-run makes no request and needs no credentials', async () => {
+    const out = io();
+    const { calls, fetchFn } = store({});
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3', '--dry-run'], {}, fetchFn, out)).toBe(0);
+    expect(calls).toEqual([]);
+    expect(out.lines).toEqual(['chrome-web-store: dry run: would check that version 1.2.3 is in review or published; nothing sent']);
+  });
+
+  it('with --dry-run still needs --version', async () => {
+    const out = io();
+    const { calls, fetchFn } = store({});
+    expect(await run(['status', '--item', ITEM, '--dry-run'], {}, fetchFn, out)).toBe(1);
+    expect(calls).toEqual([]);
+    expect(errorLines(out.lines)).toEqual(['::error title=chrome-web-store::status needs --version']);
+  });
 });
 
 describe('rollback', () => {
