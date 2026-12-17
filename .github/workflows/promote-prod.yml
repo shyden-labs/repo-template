@@ -91,10 +91,10 @@ on:
         default: ''
     secrets:
       CLOUDFLARE_API_TOKEN:
-        description: The environment's Cloudflare API token, given only to the steps running the project's commands.
+        description: The environment's Cloudflare API token, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
         required: false
       CLOUDFLARE_ACCOUNT_ID:
-        description: The environment's Cloudflare account ID, given only to the steps running the project's commands.
+        description: The environment's Cloudflare account ID, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
         required: false
     outputs:
       promoted:
@@ -300,8 +300,6 @@ jobs:
       - name: Smoke
         id: smoke
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
@@ -427,8 +425,6 @@ jobs:
       - name: Smoke
         id: smoke
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
           TAG: ${{ steps.target.outputs.tag }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
