@@ -934,6 +934,28 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
       - name: Read the release marked latest
         id: latest
         env:
@@ -958,8 +980,9 @@ jobs:
           ROLLBACK: ${{ needs.promote-rollback.result }} promoted=${{ needs.promote-rollback.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback.outputs.rolled-back-to }}
           ROLLBACK_COMMAND: ${{ needs.promote-rollback-command.result }} promoted=${{ needs.promote-rollback-command.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback-command.outputs.rolled-back-to }}
         run: |
-          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-            --jq '.jobs[]')"
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "promote-gate-fail / gate" "promote-gate-fail / deploy" "promote-gate-fail / rollback" \
+            "promote-pass / rollback" "promote-rollback / rollback")"
           failed=0
           check() {
             if [ "$2" != "$3" ]; then
@@ -1237,17 +1260,41 @@ jobs:
     if: ${{ always() }}
     permissions:
       actions: read
+      contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
       - name: Each case failed at its own job, and nothing after it ran
         env:
           GH_TOKEN: ${{ github.token }}
           GATE_RESULT: ${{ needs.library-gate-fail.result }}
           VERSION_RESULT: ${{ needs.library-version-mismatch.result }}
         run: |
-          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-            --jq '.jobs[]')"
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "library-gate-fail / gate" "library-gate-fail / stage" \
+            "library-version-mismatch / gate" "library-version-mismatch / stage")"
           conclusion() {
             local job="$1"
             jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs"
