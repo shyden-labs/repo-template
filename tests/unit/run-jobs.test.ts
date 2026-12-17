@@ -23,9 +23,8 @@ describe('main', () => {
     slept = [];
     gh.mockReset();
   });
-  const say = (text: string): Promise<void> => {
+  const say = (text: string): void => {
     out.push(...text.split('\n').filter((line) => line !== ''));
-    return Promise.resolve();
   };
   const sleep = (ms: number): Promise<void> => {
     slept.push(ms);
@@ -103,38 +102,12 @@ describe("main's defaults", () => {
 
   it('writes every job to standard output in one write, a line each', async () => {
     gh.mockReset().mockReturnValue(page(done('promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')));
-    const write = vi.spyOn(process.stdout, 'write').mockImplementation(((_text: string, done?: () => void) => {
-      done?.();
-      return true;
-    }) as typeof process.stdout.write);
+    const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     expect(await main(ARGS)).toBe(0);
     expect(write).toHaveBeenCalledTimes(1);
     expect(write.mock.calls[0]?.[0]).toBe(
       `${JSON.stringify(done('promote-rollback / rollback', 'success'))}\n${JSON.stringify(done('promote-pass / rollback', 'skipped'))}\n`,
     );
-  });
-
-  // run 50102357984: the runner's node exits as soon as main returns, and a pipe takes a large write
-  // asynchronously, so main returning before the write is flushed lost every line.
-  it('returns only once standard output has taken the whole write', async () => {
-    gh.mockReset().mockReturnValue(page(done('promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')));
-    let flushed: (() => void) | undefined;
-    vi.spyOn(process.stdout, 'write').mockImplementation(((_text: string, done?: () => void) => {
-      flushed = done;
-      return false;
-    }) as typeof process.stdout.write);
-    let returned = false;
-    const run = main(ARGS).then((code) => {
-      returned = true;
-      return code;
-    });
-    await vi.waitFor(() => {
-      expect(flushed).toBeTypeOf('function');
-    });
-    await Promise.resolve();
-    expect(returned).toBe(false);
-    flushed?.();
-    expect(await run).toBe(0);
   });
 
   it('really waits 5 s between reads', async () => {
@@ -145,7 +118,6 @@ describe("main's defaults", () => {
     const said: string[] = [];
     const run = main(ARGS, (text) => {
       said.push(text);
-      return Promise.resolve();
     });
     await vi.advanceTimersByTimeAsync(POLL_MS - 1);
     expect(gh).toHaveBeenCalledTimes(1);

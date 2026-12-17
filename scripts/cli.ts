@@ -8,12 +8,17 @@
  *
  * The call is awaited at the top of the module, so an error thrown by `main`
  * rejects the module and node prints it and exits 1.
+ *
+ * The code `main` returns is set as `process.exitCode`, never passed to
+ * `process.exit`: that ends node at once, losing any piped write past the 64 KB
+ * buffer (Node's docs, https://nodejs.org/api/process.html#processexitcode;
+ * shyden-labs/repo-template#371). Node ends by itself once the writes are done.
  */
 import { pathToFileURL } from 'node:url';
 
 export interface Proc {
   argv: string[];
-  exit(code: number): void;
+  exitCode?: number | string | null | undefined;
 }
 
 export async function runIfEntry(
@@ -24,5 +29,5 @@ export async function runIfEntry(
   const program = proc.argv[1];
   if (program === undefined || moduleUrl !== pathToFileURL(program).href) return;
   // An async main (one that reads over HTTP) is waited for; its rejection is left to node, which prints it and exits 1.
-  proc.exit(await main(proc.argv.slice(2)));
+  proc.exitCode = await main(proc.argv.slice(2));
 }
