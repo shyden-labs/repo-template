@@ -16,8 +16,13 @@ const URL_OF_SCRIPT = pathToFileURL(SCRIPT).href;
 function harness(argv: string[]) {
   const exits: number[] = [];
   const ran: string[][] = [];
+  // `exit` is kept on the stand-in only to prove it is never called: it ends node before a piped write is flushed.
+  const proc: { argv: string[]; exitCode?: number; exit: (code: number) => void } = {
+    argv,
+    exit: (code: number) => void exits.push(code),
+  };
   return {
-    proc: { argv, exit: (code: number) => void exits.push(code) },
+    proc,
     main: (args: string[]) => (ran.push(args), 3),
     exits,
     ran,
@@ -25,23 +30,26 @@ function harness(argv: string[]) {
 }
 
 describe('runIfEntry', () => {
-  it('runs main with the arguments after the script, and exits with its code', async () => {
+  it('runs main with the arguments after the script, and sets its code as the exit code without exiting', async () => {
     const h = harness(['node', SCRIPT, 'a', 'b']);
     await runIfEntry(URL_OF_SCRIPT, h.main, h.proc);
     expect(h.ran).toEqual([['a', 'b']]);
-    expect(h.exits).toEqual([3]);
+    expect(h.proc.exitCode).toBe(3);
+    expect(h.exits).toEqual([]);
   });
 
-  it('waits for an async main, then exits with the code it resolves to', async () => {
+  it('waits for an async main, then sets the code it resolves to as the exit code', async () => {
     const h = harness(['node', SCRIPT]);
     await runIfEntry(URL_OF_SCRIPT, () => Promise.resolve(4), h.proc);
-    expect(h.exits).toEqual([4]);
+    expect(h.proc.exitCode).toBe(4);
+    expect(h.exits).toEqual([]);
   });
 
   it('does nothing when another file is the program (the script was imported)', async () => {
     const h = harness(['node', '/repo/node_modules/vitest/vitest.mjs']);
     await runIfEntry(URL_OF_SCRIPT, h.main, h.proc);
     expect(h.ran).toEqual([]);
+    expect(h.proc.exitCode).toBeUndefined();
     expect(h.exits).toEqual([]);
   });
 
