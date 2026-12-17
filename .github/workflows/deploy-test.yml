@@ -44,17 +44,19 @@ on:
         type: string
         default: docker/node/Dockerfile
       bookmark-command:
-        description: Saves a point to restore the data to, printing it on its last line (D1 Time Travel).
+        description: >-
+          Saves a point to restore the data to, printing it on its last line (D1 Time Travel). Empty means the
+          project has no data, and no bookmark is saved.
         type: string
-        required: true
+        default: ''
       migrate-command:
-        description: Migrates the data, before the build goes live.
+        description: Migrates the data, before the build goes live. Empty means nothing is migrated.
         type: string
-        required: true
+        default: ''
       restore-command:
         description: Restores the data to BOOKMARK after a failed migration.
         type: string
-        required: true
+        default: ''
       deploy-command:
         description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
         type: string
@@ -200,6 +202,7 @@ jobs:
             --source-digest "$SOURCE" --deny-self-hosted-runners
       - name: Save a bookmark
         id: bookmark
+        if: ${{ inputs.bookmark-command != '' }}
         env:
           BOOKMARK_COMMAND: ${{ inputs.bookmark-command }}
         run: |
@@ -213,6 +216,7 @@ jobs:
           echo "bookmark=$bookmark" >> "$GITHUB_OUTPUT"
       - name: Migrate, or restore the bookmark
         id: migrate
+        if: ${{ inputs.migrate-command != '' }}
         env:
           MIGRATE_COMMAND: ${{ inputs.migrate-command }}
           RESTORE_COMMAND: ${{ inputs.restore-command }}
