@@ -83,8 +83,9 @@ the deploy `cf deploy --prebuilt`):
    24 hours start again, since the soak counts from the candidate's newest TEST deployment.
 4. When the smoke fails after the build went live, `promote-prod.yml` rolls back to the release marked
    latest (`scripts/release-gate.ts <owner/repo> --rollback-target`); the rollback is a PROD deploy too, so
-   GitHub asks Shyden to approve it, and that request is his notice. With no live release yet, the rollback
-   fails, saying so.
+   GitHub asks Shyden to approve it, and that request is his notice. The rolled-back build is smoked again;
+   each PROD smoke gets `RELEASE_TAG`, the tag it should find live (the one promoted, then the one rolled
+   back to), so it can check the version it finds. With no live release yet, the rollback fails, saying so.
 
 Deploys to one environment queue and never cancel a running one. GitHub keeps one waiting deploy per
 environment: a third started while one runs and one waits replaces the waiting one.
