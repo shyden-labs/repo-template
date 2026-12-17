@@ -533,17 +533,40 @@ jobs:
     if: ${{ always() }}
     permissions:
       actions: read
+      contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
       - name: Each case ended as expected, at its own step
         env:
           GH_TOKEN: ${{ github.token }}
           PASS: ${{ needs.extension-test-pass.result }} deployed=${{ needs.extension-test-pass.outputs.deployed }}
           MISMATCH: ${{ needs.extension-test-version-mismatch.result }} deployed=${{ needs.extension-test-version-mismatch.outputs.deployed }}
         run: |
-          jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-            --jq '.jobs[]')"
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "extension-test-pass / deploy" "extension-test-version-mismatch / deploy")"
           failed=0
           check() {
             if [ "$2" != "$3" ]; then
