@@ -50,6 +50,13 @@ on:
         description: The smoke run against the environment just deployed.
         type: string
         required: true
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The environment's private key that signs the build into a CRX (verified uploads). The caller passes it
+          by name: GitHub gives a reusable workflow no environment secret its caller did not pass. Optional:
+          without it the zip is deployed as built.
+        required: false
     outputs:
       deployed:
         description: "'true' once the deploy command succeeded."

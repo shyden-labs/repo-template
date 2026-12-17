@@ -116,3 +116,5 @@ jobs:
       environment: test
       deploy-command: npm run deploy:release -- test
       smoke-command: npm run test:smoke -- test
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}

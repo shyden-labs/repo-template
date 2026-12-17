@@ -512,6 +512,8 @@ jobs:
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
         node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
       smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
   # The tag says v0.0.0 but the zip's manifest.json says 0.1.0: the upload refuses before any store call, naming
   # both, so nothing is deployed and the smoke never runs.
@@ -531,6 +533,8 @@ jobs:
       working-directory: tests/fixtures/ci/extension
       deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
       smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
   assert-extension-test:
     needs: [extension-test-pass, extension-test-version-mismatch]

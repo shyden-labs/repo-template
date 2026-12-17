@@ -29,11 +29,12 @@ interface Job {
   permissions?: Record<string, string>;
   uses?: string;
   with?: Record<string, string>;
+  secrets?: Record<string, string>;
   steps?: Step[];
 }
 interface Workflow {
   on: {
-    workflow_call?: { inputs: Record<string, Input> };
+    workflow_call?: { inputs: Record<string, Input>; secrets?: Record<string, { required?: boolean }> };
     workflow_dispatch?: { inputs: Record<string, Input> };
     push?: { tags?: string[]; branches?: string[] };
   };
@@ -241,6 +242,13 @@ describe('release-extension.yml, the extension tag entry workflow', () => {
     // id-token: write lets the deploy job sign in to Google keylessly; only the extension's deploys grant it.
     expect(test?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read', 'id-token': 'write' });
   });
+
+  // GitHub's docs (Reuse workflows, "Using inputs and secrets in a reusable workflow"): "The caller workflow must
+  // still pass the secret ... If the caller workflow doesn't pass an environment secret, the secret resolves to an
+  // empty string in the reusable workflow." Passed by name, not inherited: the job gets that secret alone.
+  it("passes the test environment's signing key, by name, to the TEST deploy", () => {
+    expect(test?.secrets).toEqual({ CWS_SIGNING_KEY: '${{ secrets.CWS_SIGNING_KEY }}' });
+  });
 });
 
 // An extension's TEST deploy: deploy-test.yml's steps up to the attestation, unchanged, then Google's keyless
@@ -295,6 +303,12 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
       create_credentials_file: 'false',
     });
     expect(steps.indexOf(google as Step)).toBe(steps.findIndex((s) => s.name === "Verify the build's attestation") + 1);
+  });
+
+  it('declares the signing key as an optional secret, since without it the zip goes as built', () => {
+    expect(workflow.on.workflow_call?.secrets).toEqual({
+      CWS_SIGNING_KEY: expect.objectContaining({ required: false }) as unknown,
+    });
   });
 
   it('signs the build into a CRX with the environment key just before the upload, and deletes the key', () => {
