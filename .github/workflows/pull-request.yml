@@ -48,6 +48,10 @@ jobs:
       checks: read
       statuses: read
       actions: read
+      # promote-prod.yml's PROD gate also reads the TEST deployment record and the open blocking issues
+      # (shyden-labs/repo-template#319).
+      deployments: read
+      issues: read
     uses: $/.github/workflows/self-test.yml
 
   # GitHub's checker and shellcheck, zizmor and the lockfile check, on every workflow and action.

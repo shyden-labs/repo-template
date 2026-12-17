@@ -4,7 +4,7 @@
 # later step (the pre-release asset, TEST, then PROD) takes this same file. The build job runs the project's
 # own code and its packages', so it holds no signing permission; a second job, running none of it, signs the
 # file (shyden-labs/repo-template#318; SLSA's "Provenance is Unforgeable"). Publishing the pre-release
-# holds `contents: write`, so it lives in the entry workflow, built and proven in the shyden.co.uk pilot:
+# holds `contents: write`, so it lives in the entry workflow (release-web.yml, shyden-labs/repo-template#313):
 # GitHub checks every job's permissions against its caller's before a run starts, skipped jobs included,
 # so a publish job here would make the pull-request self-test that proves this build grant write too.
 name: build-release
