@@ -413,6 +413,10 @@ jobs:
       seed-command: echo seeded
       smoke-command: test -s "$BUILD"
       suites-command: echo suites passed
+    # The fixture environment holds one secret, the extension's throwaway signing key; passed here by name under
+    # the declared Cloudflare name, it proves a passed environment secret reaches the project's command.
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CWS_SIGNING_KEY }}
 
   # A failed migration restores the bookmark and deploys nothing.
   deploy-test-fail-migrate:
