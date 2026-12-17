@@ -14,8 +14,10 @@ on:
     secrets:
       CWS_SIGNING_KEY:
         description: >-
-          The fixture environment's throwaway extension signing key, which signs nothing real; the extension cases
-          pass it on to deploy-test-extension.yml. Optional: without it those cases fail, naming the missing key.
+          The fixture environment's one secret, a throwaway key that signs nothing real. The extension cases pass
+          it on to deploy-test-extension.yml to sign the stand-in build, and deploy-test-pass passes it on to prove
+          a passed environment secret reaches the project's command. Optional: without it those cases fail,
+          naming the missing key.
         required: false
 
 permissions: {}
@@ -625,10 +627,16 @@ jobs:
       bookmark-command: echo fixture-bookmark
       migrate-command: echo migrated
       restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
-      deploy-command: test -s "$BUILD"
+      # The deploy command must see CLOUDFLARE_ACCOUNT_ID: GitHub gives a reusable workflow an environment
+      # secret only when its caller passes it (shyden-labs/repo-template#374).
+      deploy-command: test -s "$BUILD" && test -n "$CLOUDFLARE_ACCOUNT_ID"
       seed-command: echo seeded
       smoke-command: test -s "$BUILD"
       suites-command: echo suites passed
+    # The fixture environment holds one secret, the extension's throwaway signing key; passed here by name under
+    # the declared Cloudflare name, it proves a passed environment secret reaches the project's command.
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CWS_SIGNING_KEY }}
 
   # A failed migration restores the bookmark and deploys nothing.
   deploy-test-fail-migrate:
