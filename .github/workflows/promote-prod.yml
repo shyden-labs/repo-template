@@ -68,7 +68,7 @@ on:
         type: string
         required: true
       deploy-command:
-        description: Deploys the build at BUILD unchanged (for a Worker, wrangler deploy --no-bundle).
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
         type: string
         required: true
       smoke-command:

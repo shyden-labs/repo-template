@@ -58,9 +58,9 @@ There are three environments:
 ### A web project's release
 
 Steps 6 to 10 are three workflows the project calls with its own commands (for a Worker with D1, the
-bookmark is `wrangler d1 time-travel info`, the restore `wrangler d1 time-travel restore --bookmark
-"$BOOKMARK"`, the migration `wrangler d1 migrations apply --remote`, the deploy `wrangler deploy
---no-bundle`):
+bookmark is `cf d1 time-travel get-bookmark <database-id>`, the restore `cf d1 time-travel restore
+<database-id> --bookmark "$BOOKMARK" --force`, the migration `cf d1 migrations apply <database-id>`,
+the deploy `cf deploy --prebuilt`):
 
 1. The tag's entry workflow calls `build-release.yml`, publishes the pre-release with the build attached,
    then calls `deploy-test.yml` with the build's artifact ID and SHA-256. It checks the build and its
