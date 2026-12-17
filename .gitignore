@@ -2,3 +2,5 @@ node_modules/
 .vite/
 coverage/
 scripts/workflow-lint/dist/
+# cf build output and local state (Cloudflare: cf projects)
+.cloudflare/

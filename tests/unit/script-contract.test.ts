@@ -33,7 +33,7 @@ describe('scriptsCalled', () => {
   });
 
   it('finds none in text with no npm run', () => {
-    expect(scriptsCalled(['run: npx wrangler deploy', 'run: npm ci'])).toEqual(new Set());
+    expect(scriptsCalled(['run: npx cf deploy', 'run: npm ci'])).toEqual(new Set());
   });
 });
 

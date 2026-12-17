@@ -1,0 +1,11 @@
+{
+  "//": "The front door's cf config, checked against the Workers types `cf workers types` writes (Cloudflare: cf projects, Types), with the resolution TypeScript gives bundled code. vite.config.ts runs in Node, so tsconfig.node.json checks it, and tsconfig.json references both, as Vite's own template splits them (shyden-labs/repo-template#359).",
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": []
+  },
+  "include": ["cloudflare.config.ts", ".cloudflare/types/index.d.ts"],
+  "exclude": []
+}
