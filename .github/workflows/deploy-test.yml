@@ -73,6 +73,13 @@ on:
         description: The end-to-end and integration suites against TEST; empty for none.
         type: string
         default: ''
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The environment's Cloudflare API token, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The environment's Cloudflare account ID, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
+        required: false
     outputs:
       deployed:
         description: "'true' once the deploy command succeeded."
@@ -204,6 +211,8 @@ jobs:
         id: bookmark
         if: ${{ inputs.bookmark-command != '' }}
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BOOKMARK_COMMAND: ${{ inputs.bookmark-command }}
         run: |
           set -o pipefail
@@ -218,6 +227,8 @@ jobs:
         id: migrate
         if: ${{ inputs.migrate-command != '' }}
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           MIGRATE_COMMAND: ${{ inputs.migrate-command }}
           RESTORE_COMMAND: ${{ inputs.restore-command }}
           BOOKMARK: ${{ steps.bookmark.outputs.bookmark }}
@@ -235,6 +246,8 @@ jobs:
       - name: Deploy
         id: deploy
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DEPLOY_COMMAND: ${{ inputs.deploy-command }}
         run: |
           bash -c "$DEPLOY_COMMAND"
@@ -242,6 +255,8 @@ jobs:
       - name: Seed
         if: ${{ inputs.seed-command != '' }}
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SEED_COMMAND: ${{ inputs.seed-command }}
         run: bash -c "$SEED_COMMAND"
       - name: Smoke

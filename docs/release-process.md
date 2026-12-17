@@ -92,6 +92,12 @@ A project with no data (a browser extension) leaves out `bookmark-command`, `mig
 A project whose store keeps its own earlier versions gives `promote-prod.yml` a `rollback-command`: after a
 failed PROD smoke it runs in place of the redeploy, with `ROLLBACK_TO` set to the tag rolled back to, and the
 smoke runs again as usual (shyden-labs/repo-template#318).
+Cloudflare credentials: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are secrets of the `test`
+environment (the Non-Prod account) and of the `prod` environment (the production account), never of the
+repository. `deploy-test.yml` and `promote-prod.yml` declare both as optional `workflow_call` secrets; since
+their deploy jobs run in the environment, GitHub gives them that environment's values ("Reusing workflows":
+an environment secret wins over one passed by the caller). Only the steps whose commands act on Cloudflare
+(bookmark, migrate, restore, deploy, seed) see them; the smoke and the suites test the site over the web (shyden-labs/repo-template#356).
 
 Deploys to one environment queue and never cancel a running one. GitHub keeps one waiting deploy per
 environment: a third started while one runs and one waits replaces the waiting one.
