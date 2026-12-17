@@ -171,6 +171,74 @@ describe('release-web.yml, the tag entry workflow', () => {
   });
 });
 
+// An extension's tag entry is the web kind's with the zip for the build and no database: the project's
+// deploy:release and test:smoke scripts run chrome-web-store.ts upload and status against the TEST item, and the
+// upload's own manifest check is the version check, before any store call (shyden-labs/repo-template#318).
+describe('release-extension.yml, the extension tag entry workflow', () => {
+  const workflow = read('.github/workflows/release-extension.yml');
+  const { gate, build, publish, test } = workflow.jobs;
+
+  it('starts on a v* tag and nothing else', () => {
+    expect(workflow.on).toEqual({ push: { tags: ['v*'] } });
+  });
+
+  it('grants nothing by default', () => {
+    expect(workflow.permissions).toEqual({});
+  });
+
+  it("is skipped in a template repository, so repo-template's own tags release nothing", () => {
+    expect(gate?.if).toBe('${{ !github.event.repository.is_template }}');
+  });
+
+  it('runs gate, build, publish, then TEST, in that order', () => {
+    expect(Object.keys(workflow.jobs)).toEqual(['gate', 'build', 'publish', 'test']);
+    expect(build?.needs).toBe('gate');
+    expect(publish?.needs).toBe('build');
+    expect(test?.needs).toEqual(['build', 'publish']);
+  });
+
+  it("gates the tag's commit with the entry gate", () => {
+    expect(runs(gate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
+    expect(gate?.permissions).toEqual({ contents: 'read', checks: 'read', statuses: 'read', 'pull-requests': 'read' });
+  });
+
+  it('builds the zip with build-release.yml from the npm-script contract', () => {
+    expect(build?.uses).toBe('$/.github/workflows/build-release.yml');
+    expect(build?.with).toEqual({ 'build-command': 'npm run release:build', 'artifact-path': 'release/extension.zip' });
+    expect(build?.permissions).toEqual({ contents: 'read', 'id-token': 'write', attestations: 'write' });
+  });
+
+  it('is the only job that writes contents, and it publishes the zip for real', () => {
+    expect(publish?.permissions).toEqual({ contents: 'write', actions: 'read' });
+    for (const job of [gate, build, test]) expect(job?.permissions?.contents).toBe('read');
+    const step = runs(publish, 'node scripts/release-publish.ts');
+    expect(step).toHaveLength(1);
+    expect(step[0]?.run).toContain('"$GITHUB_REF_NAME" build/extension.zip');
+    expect(step[0]?.run).not.toContain('--dry-run');
+    expect(step[0]?.env).toEqual({ GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' });
+  });
+
+  it('restores no cache in the job that publishes', () => {
+    const setup = (publish?.steps ?? []).find((s) => s.uses?.startsWith('actions/setup-node@')) as Step & {
+      with?: Record<string, unknown>;
+    };
+    expect(setup.with?.['package-manager-cache']).toBe(false);
+    expect((publish?.steps ?? []).some((s) => s.uses?.startsWith('actions/cache'))).toBe(false);
+  });
+
+  it('uploads the same zip to the TEST item, with no database commands', () => {
+    expect(test?.uses).toBe('$/.github/workflows/deploy-test.yml');
+    expect(test?.with).toEqual({
+      'artifact-id': '${{ needs.build.outputs.artifact-id }}',
+      sha256: '${{ needs.build.outputs.sha256 }}',
+      environment: 'test',
+      'deploy-command': 'npm run deploy:release -- test',
+      'smoke-command': 'npm run test:smoke -- test',
+    });
+    expect(test?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
+  });
+});
+
 describe('promote-web.yml, promotion and the candidate put back on TEST', () => {
   const workflow = read('.github/workflows/promote-web.yml');
   const { commit, promote, ...rest } = workflow.jobs;
