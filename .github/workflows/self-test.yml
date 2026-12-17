@@ -571,8 +571,29 @@ jobs:
       deploy-command: test -s "$BUILD"
       smoke-command: test -s "$BUILD"
 
+  # A project with no data (a browser extension: shyden-labs/repo-template#318): no bookmark, migration or
+  # restore command, so none of those steps runs and the build still deploys.
+  deploy-test-no-data:
+    needs: [build-release, deploy-test-wrong-sha]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
   assert-deploy-test:
-    needs: [deploy-test-pass, deploy-test-fail-migrate, deploy-test-fail-smoke, deploy-test-wrong-sha]
+    needs: [deploy-test-pass, deploy-test-fail-migrate, deploy-test-fail-smoke, deploy-test-wrong-sha, deploy-test-no-data]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -584,6 +605,7 @@ jobs:
           MIGRATE: ${{ needs.deploy-test-fail-migrate.result }} deployed=${{ needs.deploy-test-fail-migrate.outputs.deployed }} restored=${{ needs.deploy-test-fail-migrate.outputs.restored }}
           SMOKE: ${{ needs.deploy-test-fail-smoke.result }} deployed=${{ needs.deploy-test-fail-smoke.outputs.deployed }} restored=${{ needs.deploy-test-fail-smoke.outputs.restored }}
           WRONG_SHA: ${{ needs.deploy-test-wrong-sha.result }} deployed=${{ needs.deploy-test-wrong-sha.outputs.deployed }} restored=${{ needs.deploy-test-wrong-sha.outputs.restored }}
+          NO_DATA: ${{ needs.deploy-test-no-data.result }} deployed=${{ needs.deploy-test-no-data.outputs.deployed }} restored=${{ needs.deploy-test-no-data.outputs.restored }}
         run: |
           failed=0
           check() {
@@ -596,6 +618,7 @@ jobs:
           check deploy-test-fail-migrate "$MIGRATE" 'failure deployed= restored=true'
           check deploy-test-fail-smoke "$SMOKE" 'failure deployed=true restored='
           check deploy-test-wrong-sha "$WRONG_SHA" 'failure deployed= restored='
+          check deploy-test-no-data "$NO_DATA" 'success deployed=true restored='
           exit "$failed"
 
   # promote-prod.yml (shyden-labs/repo-template#319) as a dry run: the build comes from build-release, not a
@@ -702,6 +725,43 @@ jobs:
       # the tag it expects live from RELEASE_TAG, as a real project's smoke checks the version it finds.
       smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
 
+  # A project whose store rolls back by its own API (a browser extension: shyden-labs/repo-template#318):
+  # rollback-command runs in place of the redeploy, with ROLLBACK_TO set to the tag rolled back to.
+  promote-rollback-command:
+    needs: [build-release, promote-rollback]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      rollback-command: '[ -n "${ROLLBACK_TO:-}" ] && echo "rolled back to $ROLLBACK_TO by the project''s command"'
+      # Fails while v0.0.0 (the promoted build) is live and passes once the rollback's tag is: the smoke reads
+      # the tag it expects live from RELEASE_TAG, as a real project's smoke checks the version it finds.
+      smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
+
   # The pre-release publish (shyden-labs/repo-template#313) as a dry run over the stand-in project's build: the
   # command release-web.yml runs, printed, not run. Publishing needs contents: write, which no pull-request run
   # is given (Shyden's ruling 2026-12-14, least privilege), so the entry workflow itself is never called here.
@@ -783,7 +843,7 @@ jobs:
           fi
 
   assert-promote-prod:
-    needs: [promote-pass, promote-gate-fail, promote-rollback]
+    needs: [promote-pass, promote-gate-fail, promote-rollback, promote-rollback-command]
     if: ${{ always() }}
     permissions:
       actions: read
@@ -813,6 +873,7 @@ jobs:
           PASS: ${{ needs.promote-pass.result }} promoted=${{ needs.promote-pass.outputs.promoted }} rolled-back-to=${{ needs.promote-pass.outputs.rolled-back-to }}
           GATE: ${{ needs.promote-gate-fail.result }} promoted=${{ needs.promote-gate-fail.outputs.promoted }} rolled-back-to=${{ needs.promote-gate-fail.outputs.rolled-back-to }}
           ROLLBACK: ${{ needs.promote-rollback.result }} promoted=${{ needs.promote-rollback.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback.outputs.rolled-back-to }}
+          ROLLBACK_COMMAND: ${{ needs.promote-rollback-command.result }} promoted=${{ needs.promote-rollback-command.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback-command.outputs.rolled-back-to }}
         run: |
           jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
             --jq '.jobs[]')"
@@ -831,14 +892,29 @@ jobs:
               failed=1
             fi
           }
+          expect_step() {
+            local job="$1" step="$2" expected="$3" got
+            got="$(jq -r --arg job "$job" --arg step "$step" \
+              'select(.name | endswith($job)) | .steps[] | select(.name == $step) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test promote-prod::step '$step' of '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
           check promote-pass "$PASS" 'success promoted=true rolled-back-to='
           check promote-gate-fail "$GATE" 'failure promoted= rolled-back-to='
           check promote-rollback "$ROLLBACK" "failure promoted= rolled-back-to=$LATEST"
+          check promote-rollback-command "$ROLLBACK_COMMAND" "failure promoted= rolled-back-to=$LATEST"
           expect "promote-gate-fail / gate" failure
           expect "promote-gate-fail / deploy" skipped
           expect "promote-gate-fail / rollback" skipped
           expect "promote-pass / rollback" skipped
           expect "promote-rollback / rollback" success
+          expect "promote-rollback-command / rollback" success
+          # The project's rollback command ran in place of the redeploy.
+          expect_step "promote-rollback-command / rollback" "Roll back with the project's command" success
+          expect_step "promote-rollback-command / rollback" "Deploy" skipped
+          expect_step "promote-rollback / rollback" "Deploy" success
           exit "$failed"
 
   # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.

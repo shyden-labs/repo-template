@@ -77,6 +77,12 @@ on:
           promoted, or after a failed smoke the tag rolled back to.
         type: string
         required: true
+      rollback-command:
+        description: >-
+          Rolls PROD back by the project's own means (a store's rollback API), with ROLLBACK_TO set to the
+          tag rolled back to. Empty: the previous release's build is redeployed.
+        type: string
+        default: ''
       dry-run:
         description: The self-test's mode, taking the build from artifact-id and sha256 instead of a release.
         type: boolean
