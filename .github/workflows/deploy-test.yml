@@ -56,7 +56,7 @@ on:
         type: string
         required: true
       deploy-command:
-        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt --mode test).
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
         type: string
         required: true
       seed-command:

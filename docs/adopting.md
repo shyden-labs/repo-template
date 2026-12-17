@@ -254,7 +254,7 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `db:bookmark` | `release-web.yml`, `promote-web.yml` | Saves a point to restore the given environment's data to, printing it on its last line (for D1, `cf d1 time-travel get-bookmark <database-id>`). | None: repo-template has no site. |
 | `db:migrate` | `release-web.yml`, `promote-web.yml` | Migrates the given environment's data before the build goes live (for D1, `cf d1 migrations apply <database-id>`). | None: repo-template has no site. |
 | `db:restore` | `release-web.yml`, `promote-web.yml` | Restores the given environment's data to `$BOOKMARK` after a failed migration (for D1, `cf d1 time-travel restore <database-id> --bookmark "$BOOKMARK" --force`). | None: repo-template has no site. |
-| `deploy:release` | `release-web.yml`, `promote-web.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt --mode <env>`). | None: repo-template has no site. |
+| `deploy:release` | `release-web.yml`, `promote-web.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`). | None: repo-template has no site. |
 | `db:seed` | `release-web.yml`, `promote-web.yml` | Seeds TEST's data after its deploy. | None: repo-template has no site. |
 | `test:smoke` | `release-web.yml`, `promote-web.yml` | A few fast checks that the environment just deployed is healthy. | None: repo-template has no site. |
 | `test:suites` | `release-web.yml`, `promote-web.yml` | Every failing end-to-end and integration test, run against TEST. | None: repo-template has no site. |

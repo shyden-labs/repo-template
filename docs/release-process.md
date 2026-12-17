@@ -61,7 +61,7 @@ There are three environments:
 Steps 6 to 10 are three workflows the project calls with its own commands (for a Worker with D1, the
 bookmark is `cf d1 time-travel get-bookmark <database-id>`, the restore `cf d1 time-travel restore
 <database-id> --bookmark "$BOOKMARK" --force`, the migration `cf d1 migrations apply <database-id>`,
-the deploy `cf deploy --prebuilt --mode <env>`):
+the deploy `cf deploy --prebuilt`):
 
 1. The tag starts `release-web.yml`. Its gate (`scripts/release-gate.ts --entry`) refuses a commit that is
    neither on `main` nor the head of a `hotfix/vX.Y.Z` branch, or whose required checks did not pass. It calls
