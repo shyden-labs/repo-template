@@ -344,6 +344,9 @@ case follows once the rollback's `--new-version` rule is designed, red before `p
     Chrome's own packer (`google-chrome --pack-extension=<root> --pack-extension-key=<key>`, the method
     developer.chrome.com/docs/webstore/update gives, "Sign your extension updates"), and uploaded with the
     `X-Goog-Upload-Protocol: raw` and `X-Goog-Upload-File-Name: <name>.crx` headers the same page names.
+    **Proof (Shyden's ruling 2026-12-17):** a throwaway test key, which signs nothing real, is a secret of the
+    fixture environment `self-test-fixture-test`; only its public half is committed, and the self-test checks
+    the signed CRX3 carries it.
 - [ ] **Step 3:** The promote case, red, then `promote-extension.yml` (`promote-prod.yml` with the PROD item,
   the same zip and `rollback-command`, then the release marked latest).
 - [x] **Step 4:** Mutation: no scratch PR needed. Run 50073662213 ran the cases against the code without
