@@ -1,0 +1,10 @@
+{
+  "//": "vite.config.ts runs in Node (see tsconfig.worker.json; shyden-labs/repo-template#359).",
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "include": ["vite.config.ts"],
+  "exclude": []
+}

@@ -98,6 +98,14 @@ describe('Dependabot keeps the pins from rotting', () => {
     );
   });
 
+  // GitHub's Dependabot docs say an entry reads the manifests in its listed directories and are silent on npm
+  // workspaces, so each workspace is listed by name (shyden-labs/repo-template#359).
+  const workspaces = (JSON.parse(readFileSync('package.json', 'utf8')) as { workspaces?: string[] }).workspaces ?? [];
+  it.each(workspaces)('has the npm updater read the workspace %s', (workspace) => {
+    const directories = configBody().split('- package-ecosystem:')[1]?.split('\n')[1] ?? '';
+    expect(directories).toContain(`'/${workspace}'`);
+  });
+
   // `/` alone reads only .github/workflows and a root action.yml, so the SHA pins in .github/actions would rot.
   it('has the github-actions updater read the workflows and every local action', () => {
     expect(configBody()).toContain(["  - package-ecosystem: 'github-actions'", "    directories: ['/', '/.github/actions/*']"].join('\n'));
@@ -200,8 +208,10 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
   // but its tarball ships no binding.gyp, only a prebuilt universal fsevents.node that loads without it (shyden-labs/repo-template#70).
   // esbuild's postinstall only checks, and speeds up, the binary its optional platform package already ships;
   // the bundler runs without it (measured: `npx esbuild --version` printed 0.28.2 with the script skipped).
-  it('allowScripts denies esbuild and fsevents and approves nothing', () => {
-    expect(manifest().allowScripts).toEqual({ esbuild: false, fsevents: false });
+  // workerd's (cf's runtime, shyden-labs/repo-template#359) likewise only checks the binary its platform package
+  // ships (measured: `workerd --version` printed 2026-12-10, and `cf deploy --dry-run` built, with it skipped).
+  it('allowScripts denies esbuild, fsevents and workerd and approves nothing', () => {
+    expect(manifest().allowScripts).toEqual({ esbuild: false, fsevents: false, workerd: false });
   });
 
   // An allow-scripts line in .npmrc approves packages past allowScripts, so the file is pinned whole.
@@ -218,8 +228,8 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
       .filter(([, entry]) => entry.hasInstallScript === true)
       .map(([path]) => path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length));
     expect([withScripts.sort(), Object.keys({ ...manifest().allowScripts }).sort()]).toEqual([
-      ['esbuild', 'fsevents'],
-      ['esbuild', 'fsevents'],
+      ['esbuild', 'fsevents', 'workerd'],
+      ['esbuild', 'fsevents', 'workerd'],
     ]);
   });
 });
