@@ -26,5 +26,13 @@
     "skipLibCheck": false
   },
   "include": ["**/*.ts", "**/*.js", "**/*.mjs"],
-  "exclude": ["node_modules", "coverage", "scripts/workflow-lint/dist", "tests/fixtures/ci/visual-*"]
+  "exclude": [
+    "node_modules",
+    "coverage",
+    "scripts/workflow-lint/dist",
+    "tests/fixtures/ci/visual-*",
+    "workers/front-door/cloudflare.config.ts",
+    "workers/front-door/vite.config.ts",
+    "**/.cloudflare"
+  ]
 }

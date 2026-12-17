@@ -9,7 +9,7 @@
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:coverage": "vitest run --config vitest.unit.config.ts --coverage.enabled",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests/fixtures/ci",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests/fixtures/ci && npm run -s typecheck -w front-door",
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -37,7 +37,8 @@
   },
   "allowScripts": {
     "esbuild": false,
-    "fsevents": false
+    "fsevents": false,
+    "workerd": false
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown",

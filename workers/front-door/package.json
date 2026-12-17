@@ -2,9 +2,13 @@
   "name": "front-door",
   "private": true,
   "type": "module",
+  "scripts": {
+    "typecheck": "cf workers types && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.node.json"
+  },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.1.1",
     "cf": "1.1.0",
+    "typescript": "6.0.3",
     "vite": "8.4.4"
   }
 }

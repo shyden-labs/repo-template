@@ -1,0 +1,5 @@
+{
+  "//": "A solution file, as Vite's own template has: the cf config is checked by tsconfig.worker.json and vite.config.ts by tsconfig.node.json (shyden-labs/repo-template#359).",
+  "files": [],
+  "references": [{ "path": "./tsconfig.worker.json" }, { "path": "./tsconfig.node.json" }]
+}

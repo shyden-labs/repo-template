@@ -73,6 +73,8 @@ describe('eslint.config.js', () => {
       'coverage/',
       'node_modules/',
       'scripts/workflow-lint/dist/',
+      // cf's build output and generated types (shyden-labs/repo-template#359).
+      '**/.cloudflare/',
     ]);
   });
 });
