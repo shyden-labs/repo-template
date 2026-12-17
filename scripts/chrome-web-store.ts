@@ -2,7 +2,7 @@
  * The Chrome Web Store client of the browser-extension kind (shyden-labs/repo-template#318, Task B1).
  *
  *   node scripts/chrome-web-store.ts upload   --item <id> --version <x.y.z> [--dry-run]
- *   node scripts/chrome-web-store.ts status   --item <id> --version <x.y.z>
+ *   node scripts/chrome-web-store.ts status   --item <id> --version <x.y.z> [--dry-run]
  *   node scripts/chrome-web-store.ts rollback --item <id> --new-version <x.y.z> --reason <text> [--dry-run]
  *
  * Only the store's API V2 is used. Each endpoint and field is recorded, with the page it came from, in the
@@ -235,6 +235,10 @@ async function upload(args: Args, env: Env, fetchFn: typeof fetch, io: Io): Prom
 
 async function smoke(args: Args, env: Env, fetchFn: typeof fetch, io: Io): Promise<void> {
   const version = flag(args, '--version');
+  if (args.dryRun) {
+    io.say(`chrome-web-store: dry run: would check that version ${version} is in review or published; nothing sent`);
+    return;
+  }
   const item = await new Store(args, env, fetchFn).status();
   if (item.takenDown === true) throw new Refusal('the item is taken down; the reason is in the developer dashboard');
   const submitted = item.submittedItemRevisionStatus;
