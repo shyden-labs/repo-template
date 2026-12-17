@@ -506,7 +506,11 @@ jobs:
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
-      deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
+      # The fixture environment's CWS_SIGNING_KEY is a throwaway test key: the deploy first checks the build is a
+      # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads).
+      deploy-command: >-
+        bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
+        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
       smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
 
   # The tag says v0.0.0 but the zip's manifest.json says 0.1.0: the upload refuses before any store call, naming
@@ -585,6 +589,7 @@ jobs:
           }
           check extension-test-pass "$PASS" 'success deployed=true'
           check extension-test-version-mismatch "$MISMATCH" 'failure deployed='
+          expect_step "extension-test-pass / deploy" "Sign the build into a CRX" success
           expect_step "extension-test-pass / deploy" Deploy success
           expect_step "extension-test-pass / deploy" Smoke success
           expect_step "extension-test-version-mismatch / deploy" Deploy failure
