@@ -297,6 +297,17 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
     expect(steps.indexOf(google as Step)).toBe(steps.findIndex((s) => s.name === "Verify the build's attestation") + 1);
   });
 
+  it('signs the build into a CRX with the environment key just before the upload, and deletes the key', () => {
+    const sign = named('Sign the build into a CRX');
+    expect(sign?.env).toEqual({ CWS_SIGNING_KEY: '${{ secrets.CWS_SIGNING_KEY }}' });
+    expect(sign?.run).toContain('if [ -z "$CWS_SIGNING_KEY" ]; then');
+    expect(sign?.run).toContain('trap \'rm -f "$work/key.pem"\' EXIT');
+    expect(sign?.run).toContain('(umask 077 && printf \'%s\\n\' "$CWS_SIGNING_KEY" > "$work/key.pem")');
+    expect(sign?.run).toContain('google-chrome --no-message-box --pack-extension="$work/extension" --pack-extension-key="$work/key.pem"');
+    expect(sign?.run).toContain('echo "BUILD=$work/extension.crx" >> "$GITHUB_ENV"');
+    expect(steps.indexOf(sign as Step)).toBe(steps.findIndex((s) => s.name === 'Deploy') - 1);
+  });
+
   it('uploads, then smokes, with the store credentials and no Cloudflare ones', () => {
     const upload = named('Deploy');
     const smoke = named('Smoke');

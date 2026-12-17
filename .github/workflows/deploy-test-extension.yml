@@ -185,6 +185,29 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore
           create_credentials_file: 'false'
+      # The attested zip is packed into a CRX signed with the project's own key, so the item's ID stays the key's
+      # (developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux#create); the key is written only
+      # for the packer, readable by this user alone, and deleted at once. Without the secret the zip goes as built.
+      - name: Sign the build into a CRX
+        env:
+          CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+        run: |
+          if [ -z "$CWS_SIGNING_KEY" ]; then
+            echo "No CWS_SIGNING_KEY in this environment: the build is deployed unsigned, as built."
+            exit 0
+          fi
+          work="$RUNNER_TEMP/crx"
+          mkdir -p "$work/extension"
+          unzip -q "$BUILD" -d "$work/extension"
+          trap 'rm -f "$work/key.pem"' EXIT
+          (umask 077 && printf '%s\n' "$CWS_SIGNING_KEY" > "$work/key.pem")
+          google-chrome --no-message-box --pack-extension="$work/extension" --pack-extension-key="$work/key.pem"
+          rm -f "$work/key.pem"
+          if [ ! -s "$work/extension.crx" ]; then
+            echo "::error title=deploy-test-extension::Chrome wrote no CRX from $BUILD"
+            exit 1
+          fi
+          echo "BUILD=$work/extension.crx" >> "$GITHUB_ENV"
       - name: Deploy
         id: deploy
         env:
