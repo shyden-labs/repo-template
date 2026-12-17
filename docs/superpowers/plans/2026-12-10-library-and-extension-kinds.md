@@ -339,7 +339,7 @@ case follows once the rollback's `--new-version` rule is designed, red before `p
     as in the self-test); `CWS_PUBLISHER_ID`/`CWS_ITEM_ID` come from the environment's variables. Google's
     docs (developer.chrome.com/docs/webstore/service-accounts) confirm API v2 takes a service account added
     under the dashboard's Account section (one per publisher) and warn that key files are a risk. A new
-    `uses:`, so Shyden runs `gh actions-lock`. The self-test cases move from `deploy-test.yml` to these.
+    `uses:`, so the session runs `gh actions-lock` (Shyden's global permission, 2026-12-17). The self-test cases move from `deploy-test.yml` to these.
   - **Verified uploads:** the zip is signed into a CRX with the environment's key before the upload, with
     Chrome's own packer (`google-chrome --pack-extension=<root> --pack-extension-key=<key>`, the method
     developer.chrome.com/docs/webstore/update gives, "Sign your extension updates"), and uploaded with the
