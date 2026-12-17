@@ -1,0 +1,147 @@
+# A web project's promotion (shyden-labs/repo-template#313; design, Releases steps 5 to 8). A session starts it
+# with the candidate's tag; promote-prod.yml gates it, waits for Shyden's approval in the `prod` environment,
+# deploys the same build and smokes it, rolling back on a failed smoke. Once the release is live it is marked
+# latest. When the promoted release was a hotfix, the newer candidate it replaced on TEST is put back there from
+# its own release, and its 24-hour soak starts again (Shyden's ruling 2026-12-14: after the hotfix is live).
+#
+# Copied unchanged: the project's commands are the npm scripts docs/adopting.md lists, each given its
+# environment's name. In a template repository nothing runs. Marking the release latest needs
+# `contents: write`, so the self-test never calls this workflow: its shape is pinned by
+# tests/unit/release-workflows.test.ts, and the candidate it names is read by self-test's assert-candidate-after.
+name: promote-web
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to promote, vX.Y.Z.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  commit:
+    name: commit
+    if: ${{ !github.event.repository.is_template }}
+    permissions:
+      contents: read # the tag's commit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: The tag's commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=promote-web::$TAG is not a release tag vX.Y.Z"
+            exit 1
+          fi
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: commit
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ needs.commit.outputs.sha }}
+      asset-name: build.tgz
+      bookmark-command: npm run db:bookmark -- prod
+      migrate-command: npm run db:migrate -- prod
+      restore-command: npm run db:restore -- prod
+      deploy-command: npm run deploy:release -- prod
+      smoke-command: npm run test:smoke -- prod
+
+  mark-latest:
+    name: mark-latest
+    needs: promote
+    if: ${{ needs.promote.outputs.promoted == 'true' }}
+    permissions:
+      contents: write # mark the release latest and no longer a pre-release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Mark the release latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release edit "$TAG" --prerelease=false --latest
+
+  candidate:
+    name: candidate
+    needs: [promote, mark-latest]
+    if: ${{ needs.promote.outputs.promoted == 'true' }}
+    permissions:
+      contents: read # checkout, the releases and the candidate's commit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.candidate.outputs.tag }}
+      sha: ${{ steps.candidate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The script installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: The candidate the promoted release replaced on TEST
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -o pipefail
+          candidate="$(node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after "$TAG")"
+          echo "tag=$candidate" >> "$GITHUB_OUTPUT"
+          if [ -n "$candidate" ]; then
+            echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$candidate" --jq .sha)" >> "$GITHUB_OUTPUT"
+            echo "$candidate goes back on TEST, and its 24 hours start again"
+          fi
+
+  redeploy:
+    needs: candidate
+    if: ${{ needs.candidate.outputs.tag != '' }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      tag: ${{ needs.candidate.outputs.tag }}
+      sha: ${{ needs.candidate.outputs.sha }}
+      asset-name: build.tgz
+      environment: test
+      bookmark-command: npm run db:bookmark -- test
+      migrate-command: npm run db:migrate -- test
+      restore-command: npm run db:restore -- test
+      deploy-command: npm run deploy:release -- test
+      seed-command: npm run db:seed -- test
+      smoke-command: npm run test:smoke -- test
+      suites-command: npm run test:suites -- test
