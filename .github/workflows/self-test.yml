@@ -407,7 +407,9 @@ jobs:
       bookmark-command: echo fixture-bookmark
       migrate-command: echo migrated
       restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
-      deploy-command: test -s "$BUILD"
+      # The deploy command must see CLOUDFLARE_ACCOUNT_ID: GitHub gives a reusable workflow an environment
+      # secret only when its caller passes it (shyden-labs/repo-template#374).
+      deploy-command: test -s "$BUILD" && test -n "$CLOUDFLARE_ACCOUNT_ID"
       seed-command: echo seeded
       smoke-command: test -s "$BUILD"
       suites-command: echo suites passed

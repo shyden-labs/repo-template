@@ -26,6 +26,7 @@ interface Job {
   permissions?: Record<string, string>;
   uses?: string;
   with?: Record<string, string>;
+  secrets?: Record<string, string>;
   steps?: Step[];
 }
 interface Workflow {
@@ -107,9 +108,21 @@ describe('deploy-test.yml takes a release build when it is given a tag', () => {
   });
 });
 
+// GitHub's docs (Reuse workflows, "Using inputs and secrets in a reusable workflow"): "The caller workflow must
+// still pass the secret ... If the caller workflow doesn't pass an environment secret, the secret resolves to an
+// empty string in the reusable workflow." Passed by name, not inherited: each job gets these two alone.
+const cloudflare = {
+  CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+  CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
+};
+
 describe('release-web.yml, the tag entry workflow', () => {
   const workflow = read('.github/workflows/release-web.yml');
   const { gate, build, publish, test } = workflow.jobs;
+
+  it("passes the test environment's Cloudflare credentials, by name, to the TEST deploy", () => {
+    expect(test?.secrets).toEqual(cloudflare);
+  });
 
   it('starts on a v* tag and nothing else', () => {
     expect(workflow.on).toEqual({ push: { tags: ['v*'] } });
@@ -176,6 +189,11 @@ describe('promote-web.yml, promotion and the candidate put back on TEST', () => 
   const { commit, promote, ...rest } = workflow.jobs;
   const markLatest = rest['mark-latest'];
   const { candidate, redeploy } = rest;
+
+  it("passes each environment's Cloudflare credentials, by name, to the PROD promotion and the TEST redeploy", () => {
+    expect(promote?.secrets).toEqual(cloudflare);
+    expect(redeploy?.secrets).toEqual(cloudflare);
+  });
 
   it('is started by hand with the tag to promote', () => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
