@@ -31,7 +31,7 @@ interface Job {
 }
 interface Workflow {
   on: {
-    workflow_call?: { inputs: Record<string, Input> };
+    workflow_call?: { inputs: Record<string, Input>; secrets?: Record<string, { required?: boolean }> };
     workflow_dispatch?: { inputs: Record<string, Input> };
     push?: { tags?: string[]; branches?: string[] };
   };
@@ -115,6 +115,23 @@ const cloudflare = {
   CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
   CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
 };
+
+// The self-test is itself a reusable workflow, so a secret passed by name inside it is looked up among those its
+// own caller passed: pull-request.yml must hand it the fixture key (run 50148722989 read it empty without).
+describe('pull-request.yml hands the self-test the fixture signing key', () => {
+  const pullRequest = read('.github/workflows/pull-request.yml');
+  const selfTest = read('.github/workflows/self-test.yml');
+
+  it('passes it by name to the self-test job', () => {
+    expect(pullRequest.jobs['self-test']?.secrets).toEqual({ CWS_SIGNING_KEY: '${{ secrets.CWS_SIGNING_KEY }}' });
+  });
+
+  it('is declared, optional, by the self-test', () => {
+    expect(selfTest.on.workflow_call?.secrets).toEqual({
+      CWS_SIGNING_KEY: expect.objectContaining({ required: false }) as unknown,
+    });
+  });
+});
 
 describe('release-web.yml, the tag entry workflow', () => {
   const workflow = read('.github/workflows/release-web.yml');

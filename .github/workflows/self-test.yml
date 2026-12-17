@@ -11,6 +11,13 @@
 name: self-test
 on:
   workflow_call:
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The fixture environment's one secret, a throwaway key that signs nothing real; deploy-test-pass passes it
+          on to prove a passed environment secret reaches the project's command. Optional: without it that case
+          fails, naming the empty variable.
+        required: false
 
 permissions: {}
 
