@@ -8,7 +8,7 @@
 # tag before any store call. An extension has no database, so no data command is given. repo-template has no
 # extension of its own, so in a template repository the gate is skipped and nothing runs. Publishing needs
 # `contents: write`, which no pull-request run is given (Shyden's ruling 2026-12-14), so the self-test never calls
-# this workflow: it runs deploy-test.yml on the stand-in extension's zip, and this file's shape is pinned by
+# this workflow: it runs deploy-test-extension.yml on the stand-in extension's zip, and this file's shape is pinned by
 # tests/unit/release-workflows.test.ts.
 name: release-extension
 on:
@@ -108,7 +108,8 @@ jobs:
       contents: read
       actions: read
       attestations: read
-    uses: $/.github/workflows/deploy-test.yml
+      id-token: write # Google's keyless sign-in, for the store upload
+    uses: $/.github/workflows/deploy-test-extension.yml
     with:
       artifact-id: ${{ needs.build.outputs.artifact-id }}
       sha256: ${{ needs.build.outputs.sha256 }}
