@@ -11,6 +11,12 @@
 name: self-test
 on:
   workflow_call:
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The fixture environment's throwaway extension signing key, which signs nothing real; the extension cases
+          pass it on to deploy-test-extension.yml. Optional: without it those cases fail, naming the missing key.
+        required: false
 
 permissions: {}
 

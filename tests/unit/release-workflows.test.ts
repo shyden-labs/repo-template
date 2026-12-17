@@ -254,6 +254,23 @@ describe('release-extension.yml, the extension tag entry workflow', () => {
 // An extension's TEST deploy: deploy-test.yml's steps up to the attestation, unchanged, then Google's keyless
 // sign-in and the upload. Its own file, so that only an extension's deploy job holds id-token: write (Shyden's
 // ruling 2026-12-17; GitHub's least-privilege hardening guide). shyden-labs/repo-template#318.
+// The self-test is itself a reusable workflow, so a secret passed by name inside it is looked up among those its
+// own caller passed: pull-request.yml must hand it the fixture key (run 50147231804 read it empty without).
+describe('pull-request.yml hands the self-test the fixture signing key', () => {
+  const pullRequest = read('.github/workflows/pull-request.yml');
+  const selfTest = read('.github/workflows/self-test.yml');
+
+  it('passes it by name to the self-test job', () => {
+    expect(pullRequest.jobs['self-test']?.secrets).toEqual({ CWS_SIGNING_KEY: '${{ secrets.CWS_SIGNING_KEY }}' });
+  });
+
+  it('is declared, optional, by the self-test', () => {
+    expect(selfTest.on.workflow_call?.secrets).toEqual({
+      CWS_SIGNING_KEY: expect.objectContaining({ required: false }) as unknown,
+    });
+  });
+});
+
 describe('deploy-test-extension.yml, the extension TEST deploy', () => {
   const workflow = read('.github/workflows/deploy-test-extension.yml');
   const web = read('.github/workflows/deploy-test.yml');

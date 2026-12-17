@@ -53,6 +53,10 @@ jobs:
       deployments: read
       issues: read
     uses: $/.github/workflows/self-test.yml
+    # The fixture environment's throwaway signing key: a reusable workflow gets an environment secret only when
+    # its caller passes it, at every level (shyden-labs/repo-template#318).
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
   # GitHub's checker and shellcheck, zizmor and the lockfile check, on every workflow and action.
   workflow-lint:
