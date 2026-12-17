@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { USAGE, isReleaseBranch, main, releaseGate, type GateInput, type GhApi } from '../../scripts/release-gate.ts';
+import {
+  USAGE,
+  isReleaseBranch,
+  main,
+  prodGate,
+  releaseGate,
+  rollbackTarget,
+  type GateInput,
+  type GhApi,
+} from '../../scripts/release-gate.ts';
 
 /**
  * The release gate (shyden-labs/repo-template#318): before a release is staged, the tag's commit must be on
@@ -54,6 +63,16 @@ function apiFrom(answers: Answers): GhApi {
     if (!(path in answers)) throw new Error(`unexpected gh api call: ${path}`);
     return answers[path];
   };
+}
+
+/** gh answers with --slurp: every page in one array. */
+function answerAsGh(answers: Answers): void {
+  gh.mockImplementation((_file, args) => {
+    const path = (args as string[]).at(-1) ?? '';
+    const answer = answers[path];
+    if (answer === undefined) throw new Error(`unexpected gh api call: ${path}`);
+    return JSON.stringify([answer]);
+  });
 }
 
 const gate = (answers: Answers, input: GateInput = INPUT): string[] => releaseGate(input, apiFrom(answers));
@@ -301,16 +320,6 @@ describe('main', () => {
   const say = (line: string): void => void out.push(line);
   const ARGS = [REPO, SHA, '--signoff-context', CTX, '--signoff-app', APP];
 
-  /** gh answers with --slurp: every page in one array. */
-  function answerAsGh(answers: Answers): void {
-    gh.mockImplementation((_file, args) => {
-      const path = (args as string[]).at(-1) ?? '';
-      const answer = answers[path];
-      if (answer === undefined) throw new Error(`unexpected gh api call: ${path}`);
-      return JSON.stringify([answer]);
-    });
-  }
-
   it.each([
     ['no arguments', []],
     ['a repository without its owner', ['demo', SHA, '--signoff-context', CTX, '--signoff-app', APP]],
@@ -374,5 +383,188 @@ describe('main', () => {
     const answers = withoutRules(passing());
     answerAsGh(answers);
     expect(main([...ARGS, '--required-checks', 'checks / verify, codecov/patch'], say)).toBe(0);
+  });
+});
+
+describe('prodGate', () => {
+  const BLOCKING = `repos/${REPO}/issues?labels=blocking&state=open&per_page=100`;
+  const DEPLOYMENTS = `repos/${REPO}/deployments?sha=${SHA}&environment=test&per_page=100`;
+  const statusesOf = (id: number) => `repos/${REPO}/deployments/${id}/statuses?per_page=100`;
+  const DEPLOYED = '2026-12-12T09:00:00Z';
+  const HOUR = 3_600_000;
+  /** 24 hours to the millisecond after the TEST deployment succeeded. */
+  const NOW = Date.parse(DEPLOYED) + 24 * HOUR;
+
+  /** A GitHub where the commit passes the PROD gate: released, soaked 24 h on TEST, nothing blocking. */
+  function prodPassing(): Answers {
+    return {
+      ...passing(),
+      [BLOCKING]: [],
+      [DEPLOYMENTS]: [{ id: 5 }],
+      [statusesOf(5)]: [
+        { state: 'success', created_at: DEPLOYED },
+        { state: 'in_progress', created_at: '2026-12-12T08:58:00Z' },
+      ],
+    };
+  }
+
+  const prod = (answers: Answers, now = NOW): string[] => prodGate(INPUT, apiFrom(answers), now);
+
+  /** The passing answers with the TEST deployments listed under another environment's path instead. */
+  function movedTo(path: string): Answers {
+    const { [DEPLOYMENTS]: deployments, ...rest } = prodPassing();
+    return { ...rest, [path]: deployments };
+  }
+
+  it('passes a release 24 hours after its TEST deployment succeeded, with no blocking issue open', () => {
+    expect(prod(prodPassing())).toEqual([]);
+  });
+
+  it('refuses before 24 hours have passed, naming the hours so far', () => {
+    expect(prod(prodPassing(), NOW - 1)).toEqual(['5346bba02150 has soaked on TEST for 23 h; PROD needs 24 h']);
+  });
+
+  it("says 0 h, never a negative count, when the deployment is stamped after this runner's clock", () => {
+    expect(prod(prodPassing(), Date.parse(DEPLOYED) - 30_000)).toEqual(['5346bba02150 has soaked on TEST for 0 h; PROD needs 24 h']);
+  });
+
+  it('counts from the first successful TEST deployment of the commit', () => {
+    const answers = prodPassing();
+    answers[DEPLOYMENTS] = [{ id: 6 }, { id: 5 }];
+    answers[statusesOf(6)] = [{ state: 'success', created_at: '2026-12-13T09:00:00Z' }];
+    expect(prod(answers)).toEqual([]);
+  });
+
+  it('refuses a commit with no successful TEST deployment', () => {
+    const answers = prodPassing();
+    answers[statusesOf(5)] = [{ state: 'failure', created_at: DEPLOYED }];
+    expect(prod(answers)).toEqual(['5346bba02150 has no successful TEST deployment']);
+  });
+
+  it('refuses a commit never deployed to TEST', () => {
+    expect(prod({ ...prodPassing(), [DEPLOYMENTS]: [] })).toEqual(['5346bba02150 has no successful TEST deployment']);
+  });
+
+  it('refuses while a blocking issue is open, naming it', () => {
+    expect(prod({ ...prodPassing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] })).toEqual([
+      'blocking issue 12 is open: Sign-in fails',
+    ]);
+  });
+
+  it('does not count a pull request labelled blocking as an issue', () => {
+    const pull = { number: 13, title: 'Fix sign-in', pull_request: { url: `https://api.github.com/repos/${REPO}/pulls/13` } };
+    expect(prod({ ...prodPassing(), [BLOCKING]: [pull] })).toEqual([]);
+  });
+
+  it('passes when the tag it is given points at the gated commit', () => {
+    const answers: Answers = { ...prodPassing(), [`repos/${REPO}/commits/v1.2.3`]: { sha: SHA } };
+    expect(prodGate({ ...INPUT, tag: 'v1.2.3' }, apiFrom(answers), NOW)).toEqual([]);
+  });
+
+  it('refuses a tag that points at another commit, naming both', () => {
+    const answers: Answers = { ...prodPassing(), [`repos/${REPO}/commits/v1.2.3`]: { sha: HEAD } };
+    expect(prodGate({ ...INPUT, tag: 'v1.2.3' }, apiFrom(answers), NOW)).toEqual([
+      'tag v1.2.3 points at 88aae88a7843, not the gated commit 5346bba02150',
+    ]);
+  });
+
+  it('reads the soak from the TEST environment it is given', () => {
+    const FIXTURE = `repos/${REPO}/deployments?sha=${SHA}&environment=self-test-fixture-test&per_page=100`;
+    const answers = movedTo(FIXTURE);
+    expect(prodGate({ ...INPUT, testEnvironment: 'self-test-fixture-test' }, apiFrom(answers), NOW)).toEqual([]);
+  });
+
+  describe('main --prod', () => {
+    let out: string[];
+    const say = (line: string): void => void out.push(line);
+    const ARGS = [REPO, SHA, '--signoff-context', CTX, '--signoff-app', APP, '--prod'];
+    beforeEach(() => {
+      out = [];
+      gh.mockReset();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+      return () => void vi.useRealTimers();
+    });
+
+    it('runs the PROD gate, naming each failure as the prod gate', () => {
+      answerAsGh(prodPassing());
+      vi.setSystemTime(Date.parse(DEPLOYED) + 3 * HOUR);
+      expect(main(ARGS, say)).toBe(1);
+      expect(out).toEqual(['::error title=prod gate::5346bba02150 has soaked on TEST for 3 h; PROD needs 24 h']);
+    });
+
+    it('passes, saying so', () => {
+      answerAsGh(prodPassing());
+      expect(main(ARGS, say)).toBe(0);
+      expect(out).toEqual(['prod gate: passed on 5346bba02150']);
+    });
+
+    it('takes the TEST environment from --test-environment', () => {
+      answerAsGh(movedTo(`repos/${REPO}/deployments?sha=${SHA}&environment=fixture&per_page=100`));
+      expect(main([...ARGS, '--test-environment', 'fixture'], say)).toBe(0);
+    });
+
+    it('takes the tag from --tag', () => {
+      answerAsGh({ ...prodPassing(), [`repos/${REPO}/commits/v1.2.3`]: { sha: HEAD } });
+      expect(main([...ARGS, '--tag', 'v1.2.3'], say)).toBe(1);
+      expect(out).toEqual(['::error title=prod gate::tag v1.2.3 points at 88aae88a7843, not the gated commit 5346bba02150']);
+    });
+
+    it('refuses --tag without a name, calling nothing', () => {
+      expect(() => main([...ARGS, '--tag', ' '], say)).toThrow(USAGE);
+      expect(gh).not.toHaveBeenCalled();
+    });
+
+    it('refuses --test-environment without a name, calling nothing', () => {
+      expect(() => main([...ARGS, '--test-environment'], say)).toThrow(USAGE);
+      expect(() => main([...ARGS, '--test-environment', ' '], say)).toThrow(USAGE);
+      expect(gh).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps every reason the release gate gives, then the soak, then the blocking issues', () => {
+    const answers: Answers = { ...prodPassing(), [BLOCKING]: [{ number: 12, title: 'Sign-in fails' }] };
+    answers[`repos/${REPO}/commits/${SHA}/statuses`] = [];
+    expect(prod(answers, NOW - HOUR)).toEqual([
+      `no ${CTX} status on 5346bba02150`,
+      '5346bba02150 has soaked on TEST for 23 h; PROD needs 24 h',
+      'blocking issue 12 is open: Sign-in fails',
+    ]);
+  });
+});
+
+describe('rollbackTarget', () => {
+  const LATEST = `repos/${REPO}/releases/latest`;
+
+  it('returns the tag of the release marked latest', () => {
+    expect(rollbackTarget(REPO, apiFrom({ [LATEST]: { tag_name: 'v0.2.0' } }))).toBe('v0.2.0');
+  });
+
+  it('refuses when no release is live yet, naming it', () => {
+    const api: GhApi = () => {
+      throw new Error('gh: Not Found (HTTP 404)');
+    };
+    expect(() => rollbackTarget(REPO, api)).toThrow('no live release to roll back to');
+  });
+
+  it('passes on any other failure unchanged', () => {
+    const api: GhApi = () => {
+      throw new Error('gh: Bad credentials (HTTP 401)');
+    };
+    expect(() => rollbackTarget(REPO, api)).toThrow('gh: Bad credentials (HTTP 401)');
+  });
+
+  it('prints the tag from the command line', () => {
+    const out: string[] = [];
+    gh.mockReset();
+    answerAsGh({ [LATEST]: { tag_name: 'v0.2.0' } });
+    expect(main([REPO, '--rollback-target'], (line) => void out.push(line))).toBe(0);
+    expect(out).toEqual(['v0.2.0']);
+  });
+
+  it('refuses a repository without its owner, calling nothing', () => {
+    gh.mockReset();
+    expect(() => main(['demo', '--rollback-target'], () => undefined)).toThrow(USAGE);
+    expect(gh).not.toHaveBeenCalled();
   });
 });
