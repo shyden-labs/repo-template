@@ -486,7 +486,7 @@ jobs:
           fi
 
   # The extension's TEST deploy (shyden-labs/repo-template#318, Task B4): release-extension.yml hands the tag's zip
-  # to deploy-test.yml with the store script as its deploy and smoke commands. Publishing the pre-release needs
+  # to deploy-test-extension.yml with the store script as its deploy and smoke commands. Publishing the pre-release needs
   # contents: write, which no pull-request run is given (Shyden's ruling 2026-12-14), so, as for release-web.yml,
   # the entry workflow itself is never called here: these cases run its TEST deploy on the stand-in extension's
   # zip, every store call with --dry-run. They run after the deploy-test cases, whose TEST concurrency group they
@@ -499,15 +499,13 @@ jobs:
       contents: read
       actions: read
       attestations: read
-    uses: $/.github/workflows/deploy-test.yml
+      id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
+    uses: $/.github/workflows/deploy-test-extension.yml
     with:
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
-      bookmark-command: ''
-      migrate-command: ''
-      restore-command: ''
       deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
       smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
 
@@ -520,15 +518,13 @@ jobs:
       contents: read
       actions: read
       attestations: read
-    uses: $/.github/workflows/deploy-test.yml
+      id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
+    uses: $/.github/workflows/deploy-test-extension.yml
     with:
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
-      bookmark-command: ''
-      migrate-command: ''
-      restore-command: ''
       deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
       smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
 

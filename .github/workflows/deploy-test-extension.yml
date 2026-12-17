@@ -1,0 +1,77 @@
+# The extension's TEST deploy (shyden-labs/repo-template#318, Task B4). Stub: the self-test's extension cases
+# are red against it first; the workflow itself follows. It names every action the workflow will use, so the
+# workflow lockfile is refreshed once.
+name: deploy-test-extension
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: The workflow artifact holding the build, from build-release.yml in the same run; empty with tag.
+        type: string
+        default: ''
+      sha256:
+        description: The build's SHA-256, as build-release.yml reported it; empty with tag.
+        type: string
+        default: ''
+      tag:
+        description: A release whose kept build is deployed instead of a workflow artifact; empty for none.
+        type: string
+        default: ''
+      sha:
+        description: With tag, the tag's commit, which the build's attestation must name.
+        type: string
+        default: ''
+      asset-name:
+        description: With tag, the release asset holding the build.
+        type: string
+        default: ''
+      environment:
+        description: The GitHub environment deployed to; its deployment record is what the PROD gate's soak reads.
+        type: string
+        default: test
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
+        type: string
+        required: true
+      smoke-command:
+        description: The smoke run against the environment just deployed.
+        type: string
+        required: true
+    outputs:
+      deployed:
+        description: "'true' once the deploy command succeeded."
+        value: ${{ jobs.deploy.outputs.deployed }}
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      deployed: ''
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: ${{ false }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        if: ${{ false }}
+        with:
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.2
+        if: ${{ false }}
+      - uses: google-github-actions/auth@v3.0.0
+        if: ${{ false }}
+      - run: exit 1

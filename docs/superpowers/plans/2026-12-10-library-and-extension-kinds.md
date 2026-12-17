@@ -328,13 +328,22 @@ case follows once the rollback's `--new-version` rule is designed, red before `p
   test`). The project's scripts run `chrome-web-store.ts upload|status --item "$CWS_ITEM_ID" --version
   "${GITHUB_REF_NAME#v}"`, so the upload's own manifest check is the version check, before any store call.
   Two pieces are still to design, each red first:
-  - **Store credentials:** `deploy-test.yml` and `promote-prod.yml` gain optional inputs for Google's
-    Workload Identity Federation (provider and service account, from the environment's variables); when set,
-    `google-github-actions/auth` (Google's own action) mints `CWS_ACCESS_TOKEN` with the
-    `chromewebstore` scope before the deploy, and `CWS_PUBLISHER_ID`/`CWS_ITEM_ID` come from the environment.
-    A new `uses:`, so Shyden runs `gh actions-lock`.
-  - **Verified uploads:** the zip is signed into a CRX with the environment's key before the upload. Look
-    first for Google's own packer (Chrome's `--pack-extension`, preinstalled on the runner) before any package.
+  - **Store credentials (Shyden's ruling 2026-12-17: separate extension workflows):** keyless Workload
+    Identity Federation needs the deploy job to hold `id-token: write`, and a reusable workflow's job can use
+    only what its caller grants, so sharing `deploy-test.yml`/`promote-prod.yml` would make every web deploy
+    grant it unused (GitHub's least-privilege hardening guide). Instead `deploy-test-extension.yml` and
+    `promote-extension-prod.yml` carry the shared steps (build from the artifact or release, SHA-256,
+    attestation) plus `google-github-actions/auth@v3.0.0` (Google's own action), which mints
+    `CWS_ACCESS_TOKEN` with the `https://www.googleapis.com/auth/chromewebstore` scope from the environment's
+    `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` variables (skipped when the provider is empty,
+    as in the self-test); `CWS_PUBLISHER_ID`/`CWS_ITEM_ID` come from the environment's variables. Google's
+    docs (developer.chrome.com/docs/webstore/service-accounts) confirm API v2 takes a service account added
+    under the dashboard's Account section (one per publisher) and warn that key files are a risk. A new
+    `uses:`, so Shyden runs `gh actions-lock`. The self-test cases move from `deploy-test.yml` to these.
+  - **Verified uploads:** the zip is signed into a CRX with the environment's key before the upload, with
+    Chrome's own packer (`google-chrome --pack-extension=<root> --pack-extension-key=<key>`, the method
+    developer.chrome.com/docs/webstore/update gives, "Sign your extension updates"), and uploaded with the
+    `X-Goog-Upload-Protocol: raw` and `X-Goog-Upload-File-Name: <name>.crx` headers the same page names.
 - [ ] **Step 3:** The promote case, red, then `promote-extension.yml` (`promote-prod.yml` with the PROD item,
   the same zip and `rollback-command`, then the release marked latest).
 - [x] **Step 4:** Mutation: no scratch PR needed. Run 50073662213 ran the cases against the code without

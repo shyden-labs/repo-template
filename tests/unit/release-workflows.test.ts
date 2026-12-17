@@ -14,6 +14,7 @@ interface Step {
   uses?: string;
   if?: string;
   env?: Record<string, string>;
+  with?: Record<string, string>;
   run?: string;
 }
 interface Input {
@@ -22,6 +23,8 @@ interface Input {
 }
 interface Job {
   if?: string;
+  environment?: string;
+  concurrency?: Record<string, unknown>;
   needs?: string | string[];
   permissions?: Record<string, string>;
   uses?: string;
@@ -226,8 +229,8 @@ describe('release-extension.yml, the extension tag entry workflow', () => {
     expect((publish?.steps ?? []).some((s) => s.uses?.startsWith('actions/cache'))).toBe(false);
   });
 
-  it('uploads the same zip to the TEST item, with no database commands', () => {
-    expect(test?.uses).toBe('$/.github/workflows/deploy-test.yml');
+  it('uploads the same zip to the TEST item with deploy-test-extension.yml, with no database commands', () => {
+    expect(test?.uses).toBe('$/.github/workflows/deploy-test-extension.yml');
     expect(test?.with).toEqual({
       'artifact-id': '${{ needs.build.outputs.artifact-id }}',
       sha256: '${{ needs.build.outputs.sha256 }}',
@@ -235,7 +238,79 @@ describe('release-extension.yml, the extension tag entry workflow', () => {
       'deploy-command': 'npm run deploy:release -- test',
       'smoke-command': 'npm run test:smoke -- test',
     });
-    expect(test?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
+    // id-token: write lets the deploy job sign in to Google keylessly; only the extension's deploys grant it.
+    expect(test?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read', 'id-token': 'write' });
+  });
+});
+
+// An extension's TEST deploy: deploy-test.yml's steps up to the attestation, unchanged, then Google's keyless
+// sign-in and the upload. Its own file, so that only an extension's deploy job holds id-token: write (Shyden's
+// ruling 2026-12-17; GitHub's least-privilege hardening guide). shyden-labs/repo-template#318.
+describe('deploy-test-extension.yml, the extension TEST deploy', () => {
+  const workflow = read('.github/workflows/deploy-test-extension.yml');
+  const web = read('.github/workflows/deploy-test.yml');
+  const inputs = workflow.on.workflow_call?.inputs ?? {};
+  const deploy = workflow.jobs.deploy;
+  const steps = deploy?.steps ?? [];
+  const named = (name: string): Step | undefined => steps.find((s) => s.name === name);
+  const google = steps.find((s) => s.uses?.startsWith('google-github-actions/auth@'));
+  const store = {
+    CWS_ACCESS_TOKEN: '${{ steps.google.outputs.access_token }}',
+    CWS_PUBLISHER_ID: '${{ vars.CWS_PUBLISHER_ID }}',
+    CWS_ITEM_ID: '${{ vars.CWS_ITEM_ID }}',
+  };
+
+  it("takes deploy-test.yml's inputs, less the data and suites commands", () => {
+    const data = ['bookmark-command', 'migrate-command', 'restore-command', 'seed-command', 'suites-command'];
+    const expected = Object.fromEntries(Object.entries(web.on.workflow_call?.inputs ?? {}).filter(([name]) => !data.includes(name)));
+    expect(inputs).toEqual(expected);
+  });
+
+  it('grants nothing by default, and the deploy job only what it needs', () => {
+    expect(workflow.permissions).toEqual({});
+    expect(deploy?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read', 'id-token': 'write' });
+  });
+
+  it("records the deployment in the caller's environment, one deploy at a time, never cancelled", () => {
+    expect(deploy?.environment).toBe('${{ inputs.environment }}');
+    expect(deploy?.concurrency).toEqual({ group: 'deploy-${{ inputs.environment }}', 'cancel-in-progress': false });
+  });
+
+  it("runs deploy-test.yml's steps unchanged up to the attestation", () => {
+    const webSteps = web.jobs.deploy?.steps ?? [];
+    const through = webSteps.findIndex((s) => s.name === "Verify the build's attestation") + 1;
+    expect(through).toBeGreaterThan(0);
+    expect(steps.slice(0, through)).toEqual(webSteps.slice(0, through));
+  });
+
+  it("signs in to Google keylessly, with the store's scope, only when the environment names a provider", () => {
+    expect(google?.uses).toBe('google-github-actions/auth@v3.0.0');
+    expect(google?.id).toBe('google');
+    expect(google?.if).toBe("${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}");
+    expect(google?.with).toEqual({
+      workload_identity_provider: '${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}',
+      service_account: '${{ vars.GCP_SERVICE_ACCOUNT }}',
+      token_format: 'access_token',
+      access_token_scopes: 'https://www.googleapis.com/auth/chromewebstore',
+      create_credentials_file: 'false',
+    });
+    expect(steps.indexOf(google as Step)).toBe(steps.findIndex((s) => s.name === "Verify the build's attestation") + 1);
+  });
+
+  it('uploads, then smokes, with the store credentials and no Cloudflare ones', () => {
+    const upload = named('Deploy');
+    const smoke = named('Smoke');
+    expect(upload?.id).toBe('deploy');
+    expect(upload?.env).toEqual({ ...store, DEPLOY_COMMAND: '${{ inputs.deploy-command }}' });
+    expect(upload?.run).toContain('bash -c "$DEPLOY_COMMAND"');
+    expect(upload?.run).toContain('echo "deployed=true" >> "$GITHUB_OUTPUT"');
+    expect(smoke?.env).toEqual({ ...store, SMOKE_COMMAND: '${{ inputs.smoke-command }}' });
+    expect(smoke?.run).toBe('bash -c "$SMOKE_COMMAND"');
+    expect(steps.slice(-2)).toEqual([upload, smoke]);
+  });
+
+  it('reports whether the zip was uploaded', () => {
+    expect(workflow.on.workflow_call).toHaveProperty('outputs.deployed.value', '${{ jobs.deploy.outputs.deployed }}');
   });
 });
 
