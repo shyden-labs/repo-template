@@ -189,6 +189,14 @@ roll back. Do the switch between releases, with nothing waiting to go to product
        of `develop` to `main` is exactly such a merge commit on `main`.
    - Then Shyden moves `develop` to `main` the old way, one last time; `develop` and `main` must then hold
      the same tree.
+   - GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02, unless an
+     Actions event policy allows it ([GitHub changelog](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/)):
+     such a run ends `startup_failure` and its check never posts. So when `main` requires a check from an
+     old `pull_request_target` workflow (an old release-cut check, for one), the session measures by hand
+     every condition that check stood for and writes them on the move's pull request, and Shyden
+     removes that check from `main`'s required checks before the move. The template uses no `pull_request_target`
+     and retires the old workflow, so the trigger is not allowed again: GitHub names it among the most
+     exploited workflow weaknesses.
 3. **Open the checks pull request against `main`**, and do not merge it yet. It holds steps 1 to 3 for the
    checks only: the old check workflows, their scripts, tests and git hooks removed; the template's
    pull-request checks, workflow checks, Dependabot and local hook copied in; `gh actions-lock` run.
