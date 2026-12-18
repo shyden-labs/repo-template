@@ -32,3 +32,12 @@ describe("sonarcloud.yml keeps the template's analysis scope", () => {
     expect(scan?.with?.args).toContain('-Dsonar.tests=${{ inputs.sonar-tests }}');
   });
 });
+
+// Sonar reads coverage/lcov.info against its own checkout, so the report names only files git tracks: the cf
+// CLI's generated types (workers/*/.cloudflare/, git-ignored) are left out (shyden-labs/repo-template#402 AC4).
+describe('the coverage report Sonar reads', () => {
+  it('leaves out the generated Cloudflare types', async () => {
+    const { default: config } = await import('../../vitest.unit.config.ts');
+    expect(config.test.coverage.exclude).toContain('**/.cloudflare/**');
+  });
+});
