@@ -48,6 +48,23 @@ describe('the template-root action', () => {
   });
 });
 
+describe('workflow-lint brings its own checker', () => {
+  // Its checker imports npm packages, which a calling project need not have: they are installed from the
+  // template's own lockfile, in TEMPLATE_ROOT, and the checker reads the project's files from the checkout.
+  const steps = (): (Step & { name?: string; 'working-directory'?: string })[] => jobsOf('workflow-lint.yml')['workflow-lint']?.steps ?? [];
+
+  it('installs in TEMPLATE_ROOT', () => {
+    const install = steps().find((s) => s.name === 'Install');
+    expect(install?.['working-directory']).toBe('${{ env.TEMPLATE_ROOT }}');
+  });
+
+  it('runs the checker built in TEMPLATE_ROOT, not the project npm script', () => {
+    const lint = steps().find((s) => s.name === "GitHub's checker and shellcheck");
+    expect(lint?.run).not.toContain('npm run workflow-lint');
+    expect(lint?.run).toContain('"$TEMPLATE_ROOT/scripts/workflow-lint/dist/lint.mjs"');
+  });
+});
+
 describe('called workflows run the template scripts from TEMPLATE_ROOT', () => {
   it('finds the called workflows', () => {
     expect(called).toEqual(expect.arrayContaining(['checks.yml', 'deploy-test.yml', 'promote-prod.yml', 'workflow-lint.yml']));
