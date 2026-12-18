@@ -9,7 +9,7 @@ import { USAGE, defaultIo, main, publishArgs, type Io } from '../../scripts/rele
  * uploads the build, then publishes. The self-test runs it with --dry-run, since no pull-request run may write.
  */
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
-vi.mock('node:fs', () => ({ statSync: vi.fn() }));
+vi.mock('node:fs', () => ({ statSync: vi.fn(), existsSync: vi.fn(), realpathSync: vi.fn() }));
 vi.mock('../../scripts/tools.ts', () => ({ toolPath: (name: string) => `/fixed/${name}` }));
 
 const ASSET = 'build/ci-fixture-pass-0.0.0.tgz';
