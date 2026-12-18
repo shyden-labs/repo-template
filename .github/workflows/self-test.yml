@@ -1441,12 +1441,33 @@ jobs:
       signoff-app: repo-template-agent[bot]
       required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
 
+  # A library with no prepack packs no build (shyden-labs/repo-template#405): the stage must refuse its tarball.
+  library-no-build:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library-no-build
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
   assert-library-fails:
-    needs: [library-gate-fail, library-version-mismatch]
+    needs: [library-gate-fail, library-version-mismatch, library-no-build]
     if: ${{ always() }}
     permissions:
       actions: read
       contents: read
+      checks: read # the stage job's annotations
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -1477,10 +1498,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GATE_RESULT: ${{ needs.library-gate-fail.result }}
           VERSION_RESULT: ${{ needs.library-version-mismatch.result }}
+          NO_BUILD_RESULT: ${{ needs.library-no-build.result }}
         run: |
           jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             "library-gate-fail / gate" "library-gate-fail / stage" \
-            "library-version-mismatch / gate" "library-version-mismatch / stage")"
+            "library-version-mismatch / gate" "library-version-mismatch / stage" \
+            "library-no-build / gate" "library-no-build / stage")"
           conclusion() {
             local job="$1"
             jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs"
@@ -1500,4 +1523,14 @@ jobs:
           expect "library-gate-fail / stage" skipped
           expect "library-version-mismatch / gate" success
           expect "library-version-mismatch / stage" failure
+          [ "$NO_BUILD_RESULT" = failure ] || { echo "::error title=self-test library-no-build::ended $NO_BUILD_RESULT, expected failure"; failed=1; }
+          expect "library-no-build / gate" success
+          expect "library-no-build / stage" failure
+          # The stage fails by name: its annotations name each file the tarball lacks (a job's ID is its check run's).
+          stage_id="$(jq -r 'select(.name | endswith("library-no-build / stage")) | .id' <<<"$jobs")"
+          messages="$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$stage_id/annotations" --jq '.[].message')"
+          for missing in "dist/index.js, which package.json names in main" "dist/cli.js, which package.json names in bin.ci-fixture-no-build"; do
+            grep -qF "The tarball has no $missing" <<<"$messages" ||
+              { echo "::error title=self-test library-no-build::the stage never said: The tarball has no $missing"; failed=1; }
+          done
           exit "$failed"

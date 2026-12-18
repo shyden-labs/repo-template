@@ -43,4 +43,10 @@ describe('docs/adopting.md', () => {
     expect(guide).toContain('Conventional Commits');
     expect(guide).toContain('`dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot');
   });
+
+  // npm pack runs only the package's own lifecycle scripts (shyden-labs/repo-template#405).
+  it("tells a library to build in prepack, citing npm's scripts docs", () => {
+    expect(guide).toContain('`"prepack": "npm run build"`');
+    expect(guide).toContain('docs.npmjs.com/cli/using-npm/scripts');
+  });
 });
