@@ -100,9 +100,10 @@ function count(env: Env, name: string): number {
   return Number(value);
 }
 
+/** gh names a GitHub App `app/<name>` here; the event payload, and so the title rule, says `<name>[bot]`. */
 function openPrs(env: Env): OpenPr[] {
   const list = JSON.parse(need(env, 'OPEN_PRS')) as { number: number; title: string; author: { login: string } }[];
-  return list.map((pr) => ({ number: pr.number, title: pr.title, author: pr.author.login }));
+  return list.map((pr) => ({ number: pr.number, title: pr.title, author: pr.author.login.replace(/^app\/(.+)$/, '$1[bot]') }));
 }
 
 const databases = (env: Env): string[] => (JSON.parse(need(env, 'DATABASES')) as { name: string }[]).map((d) => d.name);

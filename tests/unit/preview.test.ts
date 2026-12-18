@@ -154,6 +154,14 @@ describe('main', () => {
     ]);
   });
 
+  // gh names a GitHub App's login with an app/ prefix in its JSON (measured 2026-12-19 on this repository's own
+  // Dependabot pull request), where the event payload says dependabot[bot].
+  it("sweep: keeps Dependabot's preview, whose author gh pr list names app/dependabot", () => {
+    const open = JSON.stringify([{ number: 4, title: 'chore(deps): bump x', author: { is_bot: true, login: 'app/dependabot' } }]);
+    expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: open, DATABASES }, io)).toBe(0);
+    expect(out).toEqual([]);
+  });
+
   it('sweep: prints one preview number per line', () => {
     expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: '[]', DATABASES }, io)).toBe(0);
     expect(out).toEqual(['4']);
