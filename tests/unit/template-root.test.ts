@@ -86,3 +86,14 @@ describe('called workflows run the template scripts from TEMPLATE_ROOT', () => {
     expect(missing.map(([name]) => name)).toEqual([]);
   });
 });
+
+describe('the build is verified as repo-template built it', () => {
+  // A project calling the template's build gets attestations signed by the called workflow, so the signer is
+  // repo-template's build-release.yml wherever it runs (`gh attestation verify --help`: a reusable workflow's
+  // attestation must be checked with --signer-workflow; shyden-labs/repo-template#361).
+  it.each(['deploy-test.yml', 'promote-prod.yml'])('%s names repo-template build-release.yml as the signer', (file) => {
+    const signers = [...text(file).matchAll(/--signer-workflow\s+"?([^"\s\\]+)"?/g)].map((m) => m[1]);
+    expect(signers.length).toBeGreaterThan(0);
+    expect(new Set(signers)).toEqual(new Set(['shyden-labs/repo-template/.github/workflows/build-release.yml']));
+  });
+});
