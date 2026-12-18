@@ -237,24 +237,28 @@ describe('release-extension.yml, the extension tag entry workflow', () => {
   });
 
   it("gates the tag's commit with the entry gate", () => {
-    expect(runs(gate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
+    expect(runs(gate, 'node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
     expect(gate?.permissions).toEqual({ contents: 'read', checks: 'read', statuses: 'read', 'pull-requests': 'read' });
   });
 
   it('builds the zip with build-release.yml from the npm-script contract', () => {
     expect(build?.uses).toBe('$/.github/workflows/build-release.yml');
     expect(build?.with).toEqual({ 'build-command': 'npm run release:build', 'artifact-path': 'release/extension.zip' });
-    expect(build?.permissions).toEqual({ contents: 'read', 'id-token': 'write', attestations: 'write' });
+    expect(build?.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write', attestations: 'write' });
   });
 
   it('is the only job that writes contents, and it publishes the zip for real', () => {
     expect(publish?.permissions).toEqual({ contents: 'write', actions: 'read' });
     for (const job of [gate, build, test]) expect(job?.permissions?.contents).toBe('read');
-    const step = runs(publish, 'node scripts/release-publish.ts');
+    const step = runs(publish, 'node "$TEMPLATE_ROOT/scripts/release-publish.ts"');
     expect(step).toHaveLength(1);
     expect(step[0]?.run).toContain('"$GITHUB_REF_NAME" build/extension.zip');
     expect(step[0]?.run).not.toContain('--dry-run');
-    expect(step[0]?.env).toEqual({ GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' });
+    expect(step[0]?.env).toEqual({
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      GH_TOKEN: '${{ github.token }}',
+      GH_REPO: '${{ github.repository }}',
+    });
   });
 
   it('restores no cache in the job that publishes', () => {
@@ -316,7 +320,7 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
 
   it("records the deployment in the caller's environment, one deploy at a time, never cancelled", () => {
     expect(deploy?.environment).toBe('${{ inputs.environment }}');
-    expect(deploy?.concurrency).toEqual({ group: 'deploy-${{ inputs.environment }}', 'cancel-in-progress': false });
+    expect(deploy?.concurrency).toEqual({ group: 'deploy-${{ inputs.environment }}', 'cancel-in-progress': false, queue: 'max' });
   });
 
   it("runs deploy-test.yml's steps unchanged up to the attestation", () => {

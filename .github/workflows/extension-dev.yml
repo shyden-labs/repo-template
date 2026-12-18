@@ -66,9 +66,13 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
+      - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Build
         env:
           BUILD_COMMAND: ${{ inputs.build-command }}
