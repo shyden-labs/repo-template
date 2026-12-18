@@ -17,6 +17,8 @@ import { toolPath } from './tools.ts';
 export const USAGE = 'usage: node scripts/run-jobs.ts <owner/repo> <run id> <attempt> <job> [<job> ...]';
 export const WAIT_CEILING_MS = 60_000;
 export const POLL_MS = 5_000;
+/** GitHub's default page size for listing a run's jobs. */
+export const PAGE_SIZE = 30;
 
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 const NUMBER_PATTERN = /^\d+$/;
