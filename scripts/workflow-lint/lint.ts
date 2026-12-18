@@ -12,7 +12,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { validate, type ActionsMetadataProvider } from '@actions/languageservice';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { isMap, isScalar, isSeq, LineCounter, parse, parseDocument, Scalar, type YAMLMap } from 'yaml';
@@ -160,7 +160,24 @@ async function lintFile(file: string): Promise<string[]> {
   for (const step of runSteps(text)) {
     findings.push(...shellcheckStep(file, step));
   }
+  const lock = lockFinding(file);
+  if (lock !== undefined) findings.push(lock);
   return findings;
+}
+
+/**
+ * A workflow its folder's actions.lock does not list: GitHub's "Require lockfile" policy will not start it, even
+ * with no `uses:`, and then no job runs to say why (shyden-labs/repo-template#364). Only a workflow directly in a
+ * `.github/workflows/` folder that holds a lockfile is checked; the lockfile's keys are repository paths.
+ */
+function lockFinding(file: string): string | undefined {
+  const folder = dirname(file);
+  if (!folder.endsWith('.github/workflows')) return undefined;
+  const lockfile = join(folder, 'actions.lock');
+  if (!existsSync(lockfile)) return undefined;
+  const listed = (parse(readFileSync(lockfile, 'utf8')) as { workflows?: Record<string, unknown> }).workflows ?? {};
+  const key = `.github/workflows/${basename(file)}`;
+  return key in listed ? undefined : `${file}: not in ${lockfile}, so GitHub will not start it; run gh actions-lock`;
 }
 
 /** The files a path names: the file itself, or each .yml and .yaml file under a folder. */
