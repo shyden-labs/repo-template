@@ -24,6 +24,7 @@ jobs:
   sonarcloud:
     needs: checks
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       pull-requests: read
     uses: $/.github/workflows/sonarcloud.yml
@@ -56,7 +57,7 @@ jobs:
       issues: read
     uses: $/.github/workflows/self-test.yml
     # The fixture environment's throwaway signing key: a reusable workflow gets an environment secret only when
-    # its caller passes it, at every level (shyden-labs/repo-template#374).
+    # its caller passes it, at every level (shyden-labs/repo-template#318, shyden-labs/repo-template#374).
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 

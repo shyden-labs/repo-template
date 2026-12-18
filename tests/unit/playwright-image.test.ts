@@ -9,7 +9,7 @@ import { USAGE, imageProblem, lockedVersion, main } from '../../scripts/playwrig
  * does not match the version in your project/tests, Playwright will be unable to locate browser executables").
  * So a Dependabot bump of @playwright/test fails here, naming the image to move to, until a session moves it.
  */
-vi.mock('node:fs', () => ({ readFileSync: vi.fn() }));
+vi.mock('node:fs', () => ({ readFileSync: vi.fn(), existsSync: vi.fn(), realpathSync: vi.fn() }));
 const read = vi.mocked(readFileSync);
 
 const lock = (packages: Record<string, { version?: string }>): string => JSON.stringify({ lockfileVersion: 3, packages });

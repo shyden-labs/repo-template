@@ -6,3 +6,5 @@ scripts/workflow-lint/dist/
 .cloudflare/
 # Miniflare's cache of workers.cloudflare.com/cf.json, written by cf dev (shyden-labs/repo-template#369)
 .wrangler/
+# A session's working files (shyden-labs/repo-template#400)
+.superpowers/

@@ -1,0 +1,253 @@
+# A browser extension's TEST deploy (shyden-labs/repo-template#318, Task B4). release-extension.yml calls it in
+# the same run, after build-release.yml and the pre-release. The zip must be the file build-release.yml reported
+# and attested, as deploy-test.yml checks a web build: its steps up to the attestation are copied unchanged,
+# pinned by tests/unit/release-workflows.test.ts. Then the job signs in to Google with no stored key (Workload
+# Identity Federation), and the project's commands upload the zip to the TEST item and read its status. It is a
+# file of its own so that only an extension's deploy job holds id-token: write (Shyden's ruling 2026-12-17). The
+# environment's variables name the Google provider and service account and the store's publisher and item; with
+# no provider (the self-test's fixture environment) the sign-in is skipped and the commands take --dry-run.
+name: deploy-test-extension
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: The workflow artifact holding the build, from build-release.yml in the same run; empty with tag.
+        type: string
+        default: ''
+      sha256:
+        description: The build's SHA-256, as build-release.yml reported it; empty with tag.
+        type: string
+        default: ''
+      tag:
+        description: A release whose kept build is deployed instead of a workflow artifact; empty for none.
+        type: string
+        default: ''
+      sha:
+        description: With tag, the tag's commit, which the build's attestation must name.
+        type: string
+        default: ''
+      asset-name:
+        description: With tag, the release asset holding the build.
+        type: string
+        default: ''
+      environment:
+        description: The GitHub environment deployed to; its deployment record is what the PROD gate's soak reads.
+        type: string
+        default: test
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
+        type: string
+        required: true
+      smoke-command:
+        description: The smoke run against the environment just deployed.
+        type: string
+        required: true
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The environment's private key that signs the build into a CRX (verified uploads). The caller passes it
+          by name: GitHub gives a reusable workflow no environment secret its caller did not pass. Optional:
+          without it the zip is deployed as built.
+        required: false
+    outputs:
+      deployed:
+        description: "'true' once the deploy command succeeded."
+        value: ${{ jobs.deploy.outputs.deployed }}
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout
+      actions: read # download the build artifact
+      attestations: read # verify its attestation
+      id-token: write # Google's keyless sign-in
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache: publishers are the one exception to always using the cache
+      # (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      # The commands run the project's own tools (cf), so its packages are installed.
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: Take the build from this run's artifact, or a whole release
+        id: source
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
+          ASSET: ${{ inputs.asset-name }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          if [ -n "$TAG" ]; then
+            if [ -z "$SHA" ] || [ -z "$ASSET" ] || [ -n "$ARTIFACT_ID" ] || [ -n "$SHA256" ]; then
+              echo "::error title=deploy-test::with tag, give sha and asset-name, and no artifact-id or sha256"
+              exit 1
+            fi
+          elif [ -z "$ARTIFACT_ID" ] || [ -z "$SHA256" ]; then
+            echo "::error title=deploy-test::give artifact-id and sha256, or a tag with its sha and asset-name"
+            exit 1
+          fi
+      - name: Take this run's build
+        if: ${{ !inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          ARTIFACT_DIR: ${{ runner.temp }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: Take the release's build
+        id: release
+        if: ${{ inputs.tag }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset-name }}
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+                --jq ".assets[] | select(.name == env.ASSET) | .digest")" \
+              && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir build --clobber; then
+              echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Downloading $ASSET from $TAG, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=deploy-test::$ASSET could not be downloaded from $TAG in 3 tries"
+          exit 1
+      - name: Check the build's SHA-256
+        working-directory: ${{ runner.temp }}/build
+        env:
+          EXPECTED: ${{ inputs.tag && steps.release.outputs.sha256 || inputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          found=(*)
+          if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
+            echo "::error title=deploy-test::the build artifact holds ${#found[@]} entries, not one file"
+            exit 1
+          fi
+          got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ "$got" != "$EXPECTED" ]; then
+            echo "::error title=deploy-test::the build's SHA-256 is $got, but $EXPECTED was reported for it"
+            exit 1
+          fi
+          echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from this run's commit (or the tag's), on GitHub's runners.
+      - name: Verify the build's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.tag && inputs.sha || github.sha }}
+        run: |
+          gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
+            --source-digest "$SOURCE" --deny-self-hosted-runners
+      # A short-lived token for the service account linked in the store's dashboard, with the store's scope
+      # (developer.chrome.com/docs/webstore/service-accounts); no key file is written.
+      - uses: google-github-actions/auth@v3.0.0
+        id: google
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: 'false'
+      # The attested zip is packed into a CRX signed with the project's own key, so the item's ID stays the key's
+      # (developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux#create); the key is written only
+      # for the packer, readable by this user alone, and deleted at once. Without the secret the zip goes as built.
+      - name: Sign the build into a CRX
+        env:
+          CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+        run: |
+          if [ -z "$CWS_SIGNING_KEY" ]; then
+            echo "No CWS_SIGNING_KEY in this environment: the build is deployed unsigned, as built."
+            exit 0
+          fi
+          work="$RUNNER_TEMP/crx"
+          mkdir -p "$work/extension"
+          unzip -q "$BUILD" -d "$work/extension"
+          trap 'rm -f "$work/key.pem"' EXIT
+          (umask 077 && printf '%s\n' "$CWS_SIGNING_KEY" > "$work/key.pem")
+          google-chrome --no-message-box --pack-extension="$work/extension" --pack-extension-key="$work/key.pem"
+          rm -f "$work/key.pem"
+          if [ ! -s "$work/extension.crx" ]; then
+            echo "::error title=sign::Chrome wrote no CRX from $BUILD"
+            exit 1
+          fi
+          echo "BUILD=$work/extension.crx" >> "$GITHUB_ENV"
+      - name: Deploy
+        id: deploy
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: |
+          bash -c "$DEPLOY_COMMAND"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Smoke
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+        run: bash -c "$SMOKE_COMMAND"

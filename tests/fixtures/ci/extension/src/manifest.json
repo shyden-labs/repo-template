@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "CI fixture extension",
+  "version": "0.1.0",
+  "description": "A stand-in for the template's self-test; never published.",
+  "background": { "service_worker": "service-worker.js", "type": "module" }
+}
