@@ -1,4 +1,12 @@
-# STUB (shyden-labs/repo-template#318, B4 step 3): the trigger only, so its tests fail by name first.
+# A browser extension's promotion (shyden-labs/repo-template#318, Task B4 step 3), as promote-web.yml is a web
+# project's. A session starts it with the candidate's tag; promote-extension-prod.yml gates it, waits for Shyden's
+# approval in the `prod` environment, signs and uploads the same zip to the PROD item and smokes it, rolling back
+# through the store on a failed smoke. Once live, the release is marked latest; when it was a hotfix, the newer
+# candidate it replaced is put back on the TEST item from its own release, and its 24-hour soak starts again.
+#
+# Copied unchanged: the project's commands are the npm scripts docs/adopting.md lists, each given its
+# environment's name. In a template repository nothing runs. Marking the release latest needs `contents: write`,
+# so the self-test never calls this workflow: its shape is pinned by tests/unit/release-workflows.test.ts.
 name: promote-extension
 on:
   workflow_dispatch:
@@ -14,8 +22,124 @@ jobs:
   commit:
     name: commit
     if: ${{ !github.event.repository.is_template }}
+    permissions:
+      contents: read # the tag's commit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: The tag's commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=promote-web::$TAG is not a release tag vX.Y.Z"
+            exit 1
+          fi
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: commit
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+      id-token: write # Google's keyless sign-in, for the store
+    uses: $/.github/workflows/promote-extension-prod.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ needs.commit.outputs.sha }}
+      asset-name: extension.zip
+      deploy-command: npm run deploy:release -- prod
+      smoke-command: npm run test:smoke -- prod
+      rollback-command: npm run rollback:release -- prod
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+
+  mark-latest:
+    name: mark-latest
+    needs: promote
+    if: ${{ needs.promote.outputs.promoted == 'true' }}
+    permissions:
+      contents: write # mark the release latest and no longer a pre-release
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Not built yet
-        run: exit 1
+      - name: Mark the release latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release edit "$TAG" --prerelease=false --latest
+
+  candidate:
+    name: candidate
+    needs: [promote, mark-latest]
+    if: ${{ needs.promote.outputs.promoted == 'true' }}
+    permissions:
+      contents: read # checkout, the releases and the candidate's commit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.candidate.outputs.tag }}
+      sha: ${{ steps.candidate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The script installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: The candidate the promoted release replaced on TEST
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -o pipefail
+          candidate="$(node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after "$TAG")"
+          echo "tag=$candidate" >> "$GITHUB_OUTPUT"
+          if [ -n "$candidate" ]; then
+            echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$candidate" --jq .sha)" >> "$GITHUB_OUTPUT"
+            echo "$candidate goes back on TEST, and its 24 hours start again"
+          fi
+
+  redeploy:
+    needs: candidate
+    if: ${{ needs.candidate.outputs.tag != '' }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write # Google's keyless sign-in, for the store
+    uses: $/.github/workflows/deploy-test-extension.yml
+    with:
+      tag: ${{ needs.candidate.outputs.tag }}
+      sha: ${{ needs.candidate.outputs.sha }}
+      asset-name: extension.zip
+      environment: test
+      deploy-command: npm run deploy:release -- test
+      smoke-command: npm run test:smoke -- test
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}

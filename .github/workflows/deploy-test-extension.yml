@@ -211,7 +211,7 @@ jobs:
           google-chrome --no-message-box --pack-extension="$work/extension" --pack-extension-key="$work/key.pem"
           rm -f "$work/key.pem"
           if [ ! -s "$work/extension.crx" ]; then
-            echo "::error title=deploy-test-extension::Chrome wrote no CRX from $BUILD"
+            echo "::error title=sign::Chrome wrote no CRX from $BUILD"
             exit 1
           fi
           echo "BUILD=$work/extension.crx" >> "$GITHUB_ENV"
