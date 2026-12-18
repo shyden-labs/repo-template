@@ -94,6 +94,140 @@ Two things the first switch tripped on (playwright-devices, 2026-12-18):
 - `dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot's, so a session's
   merge hook that refuses a skipped check needs Shyden's approval for that check by name.
 
+### A web project's previews and DEV
+
+Each pull request gets its own DEV: a Cloudflare Workers Preview `t<n>` of the Worker `<product>-dev`, with its own D1
+database `<product>-dev-t<n>`, at `https://<n>-dev.<domain>` through the front door. `<n>` is the ticket the title
+names. Two open pull requests cannot share a ticket, and at most 8 previews exist at once (Cloudflare's free plan
+allows 10 D1 databases; DEV and TEST hold two). In `pull-request.yml`, beside `checks`:
+
+```yaml
+jobs:
+  preview:
+    needs: checks
+    # A fork's pull request is given no secrets, so it gets no preview.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: shyden-labs/repo-template/.github/workflows/deploy-preview.yml@<40-hex SHA> # <tag>
+    with:
+      product: example
+      domain: example.com
+      migrate-command: npm run db:migrate -- preview
+      seed-command: npm run db:seed -- preview
+      deploy-command: npm run deploy:preview
+      smoke-command: npm run test:smoke -- preview
+      suites-command: npm run test:suites -- preview
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ACCESS_CLIENT_ID: ${{ secrets.ACCESS_CLIENT_ID }}
+      ACCESS_CLIENT_SECRET: ${{ secrets.ACCESS_CLIENT_SECRET }}
+```
+
+The migrate, seed and deploy commands read `PREVIEW_NAME`, `DATABASE_NAME` and `DATABASE_ID`; the smoke and the suites
+read `BASE_URL`, and sign in to Cloudflare Access with `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET`.
+
+The sweep removes every preview that no open pull request names. Call it when a pull request closes, from a new file,
+`preview-closed.yml`:
+
+```yaml
+name: preview-closed
+on:
+  pull_request:
+    types: [closed]
+permissions: {}
+jobs:
+  sweep:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: shyden-labs/repo-template/.github/workflows/sweep-previews.yml@<40-hex SHA> # <tag>
+    with:
+      product: example
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+```
+
+and every day from `daily.yml`, for what a changed title or a failed run left behind, with its heartbeat (step 4):
+
+```yaml
+jobs:
+  sweep:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: shyden-labs/repo-template/.github/workflows/sweep-previews.yml@<40-hex SHA> # <tag>
+    with:
+      product: example
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  sweep-heartbeat:
+    needs: sweep
+    if: ${{ !cancelled() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: shyden-labs/repo-template/.github/actions/heartbeat@<tag>
+        with:
+          ping-url: ${{ secrets.HEALTHCHECK_SWEEP_URL }}
+          status: ${{ needs.sweep.result == 'success' && 'success' || 'fail' }}
+```
+
+DEV main deploys on every merge, from a new file, `dev.yml`. The front door deploys by hand from a release tag, through
+`prod`, which waits for Shyden's approval, from `front-door.yml`:
+
+```yaml
+name: dev
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  dev:
+    permissions:
+      contents: read
+    uses: shyden-labs/repo-template/.github/workflows/deploy-worker.yml@<40-hex SHA> # <tag>
+    with:
+      environment: dev
+      migrate-command: npm run db:migrate -- dev
+      deploy-command: npm run deploy:dev
+      smoke-command: npm run test:smoke -- dev
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ACCESS_CLIENT_ID: ${{ secrets.ACCESS_CLIENT_ID }}
+      ACCESS_CLIENT_SECRET: ${{ secrets.ACCESS_CLIENT_SECRET }}
+```
+
+```yaml
+name: front-door
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  front-door:
+    permissions:
+      contents: read
+    uses: shyden-labs/repo-template/.github/workflows/deploy-worker.yml@<40-hex SHA> # <tag>
+    with:
+      environment: prod
+      deploy-command: cd workers/front-door && ../../node_modules/.bin/cf deploy
+      smoke-command: npm run test:smoke -- front-door
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+```
+
+Dependabot's pull requests get a preview too, named by their own number. GitHub's documentation: "When a Dependabot
+event triggers a workflow, the only secrets available to the workflow are Dependabot secrets." So the four DEV secrets
+above are also saved as Dependabot secrets, or every Dependabot preview fails.
+
 ### A browser extension's store setup
 
 - Give TEST and PROD a different signing key for each store item, each kept as `CWS_SIGNING_KEY` in its own
@@ -351,6 +485,8 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `db:migrate` | `release-web.yml`, `promote-web.yml` | Migrates the given environment's data before the build goes live (for D1, `cf d1 migrations apply <database-id>`). | None: repo-template has no site. |
 | `db:restore` | `release-web.yml`, `promote-web.yml` | Restores the given environment's data to `$BOOKMARK` after a failed migration (for D1, `cf d1 time-travel restore <database-id> --bookmark "$BOOKMARK" --force`). | None: repo-template has no site. |
 | `deploy:release` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`; for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item "$CWS_ITEM_ID" --version "${RELEASE_TAG#v}"`). | None: repo-template has no site. |
+| `deploy:preview` | `deploy-preview.yml` | Builds and deploys the pull request's preview, bound to its own database (for a Worker, `cf previews deploy --preview-name "$PREVIEW_NAME"`). | None: repo-template has no site. |
+| `deploy:dev` | `deploy-worker.yml` | Builds and deploys DEV main (for a Worker, `cf deploy --mode dev`). | None: repo-template has no site. |
 | `db:seed` | `release-web.yml`, `promote-web.yml` | Seeds TEST's data after its deploy. | None: repo-template has no site. |
 | `test:smoke` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | A few fast checks that the environment just deployed is healthy (for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item "$CWS_ITEM_ID" --version "${RELEASE_TAG#v}"`). | None: repo-template has no site. |
 | `test:suites` | `release-web.yml`, `promote-web.yml` | Every failing end-to-end and integration test, run against TEST. | None: repo-template has no site. |

@@ -83,11 +83,191 @@ on:
 
 permissions: {}
 
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
 jobs:
+  number:
+    name: number
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      n: ${{ steps.number.outputs.n }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: The preview number
+        id: number
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          TITLE: ${{ inputs.pr-title || github.event.pull_request.title }}
+          AUTHOR: ${{ inputs.pr-author || github.event.pull_request.user.login }}
+          PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
+        run: |
+          n="$(node "$TEMPLATE_ROOT/scripts/preview.ts" number)"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: deploy
+    needs: number
+    environment: ${{ inputs.environment }}
+    # One job at a time per preview, its removal in sweep-previews.yml included; a running one is never cancelled.
+    concurrency:
+      group: preview-${{ inputs.product }}-t${{ needs.number.outputs.n }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout
+      pull-requests: read # which previews the open pull requests hold
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      PRODUCT: ${{ inputs.product }}
+      N: ${{ needs.number.outputs.n }}
+      PREVIEW_NAME: t${{ needs.number.outputs.n }}
+      BASE_URL: https://${{ needs.number.outputs.n }}-dev.${{ inputs.domain }}
     steps:
-      - name: Not built yet
-        run: exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: One preview per ticket, and a free slot
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_COMMAND: ${{ inputs.cf-command }}
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
+          CAP: ${{ inputs.slot-cap }}
+        run: |
+          cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
+          DATABASES="$(cf d1 list --per-page 100 --fields uuid,name)"
+          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author)"
+          export DATABASES OPEN_PRS
+          node "$TEMPLATE_ROOT/scripts/preview.ts" check
+      # Made on the pull request's first push, and found again on each later one.
+      - name: The preview's database
+        id: database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_COMMAND: ${{ inputs.cf-command }}
+        run: |
+          cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
+          name="$PRODUCT-dev-$PREVIEW_NAME"
+          find_id() {
+            local list
+            list="$(cf d1 list --per-page 100 --fields uuid,name)"
+            jq -r --arg name "$name" '.[] | select(.name == $name) | .uuid' <<<"$list"
+          }
+          id="$(find_id)"
+          if [ -z "$id" ]; then
+            cf d1 create --name "$name"
+            id="$(find_id)"
+          fi
+          if [ -z "$id" ]; then
+            echo "::error title=deploy-preview::the database $name was created, but is not in the account's list"
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Migrate
+        if: ${{ inputs.migrate-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: ${{ steps.database.outputs.id }}
+          DATABASE_NAME: ${{ steps.database.outputs.name }}
+          MIGRATE_COMMAND: ${{ inputs.migrate-command }}
+        run: bash -c "$MIGRATE_COMMAND"
+      - name: Seed
+        if: ${{ inputs.seed-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: ${{ steps.database.outputs.id }}
+          DATABASE_NAME: ${{ steps.database.outputs.name }}
+          SEED_COMMAND: ${{ inputs.seed-command }}
+        run: bash -c "$SEED_COMMAND"
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_ID: ${{ steps.database.outputs.id }}
+          DATABASE_NAME: ${{ steps.database.outputs.name }}
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: bash -c "$DEPLOY_COMMAND"
+      - name: Smoke
+        env:
+          ACCESS_CLIENT_ID: ${{ secrets.ACCESS_CLIENT_ID }}
+          ACCESS_CLIENT_SECRET: ${{ secrets.ACCESS_CLIENT_SECRET }}
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+        run: bash -c "$SMOKE_COMMAND"
+      - name: End-to-end and integration suites
+        if: ${{ inputs.suites-command != '' }}
+        env:
+          ACCESS_CLIENT_ID: ${{ secrets.ACCESS_CLIENT_ID }}
+          ACCESS_CLIENT_SECRET: ${{ secrets.ACCESS_CLIENT_SECRET }}
+          SUITES_COMMAND: ${{ inputs.suites-command }}
+        run: bash -c "$SUITES_COMMAND"

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -73,5 +74,51 @@ describe('docs/adopting.md', () => {
   it("tells a library to build in prepack, citing npm's scripts docs", () => {
     expect(guide).toContain('`"prepack": "npm run build"`');
     expect(guide).toContain('docs.npmjs.com/cli/using-npm/scripts');
+  });
+});
+
+// A web project copies these calls, so each must name a workflow the template has, give every input it requires and
+// no other (shyden-labs/repo-template#312).
+describe('the preview and DEV calls in the guide', () => {
+  interface Call {
+    uses?: string;
+    with?: Record<string, unknown>;
+    secrets?: Record<string, string>;
+  }
+  const section = guide.split("### A web project's previews and DEV\n")[1]?.split('\n### ')[0] ?? '';
+  const calls = [...section.matchAll(/```yaml\n([\s\S]*?)```/g)].flatMap(([, block]) =>
+    Object.values((parse(block ?? '') as { jobs?: Record<string, Call> }).jobs ?? {}).flatMap((job) => {
+      const file = /^shyden-labs\/repo-template\/\.github\/workflows\/([a-z-]+\.yml)@/.exec(job.uses ?? '')?.[1];
+      return file === undefined ? [] : [{ file, job }];
+    }),
+  );
+
+  it('cover a preview, its removal on close and daily, DEV main and the front door', () => {
+    expect(calls.map(({ file }) => file)).toEqual([
+      'deploy-preview.yml',
+      'sweep-previews.yml',
+      'sweep-previews.yml',
+      'deploy-worker.yml',
+      'deploy-worker.yml',
+    ]);
+  });
+
+  it('give each workflow the inputs it requires, and only inputs and secrets it has', () => {
+    for (const { file, job } of calls) {
+      const { inputs = {}, secrets = {} } = (
+        parse(readFileSync(`.github/workflows/${file}`, 'utf8')) as {
+          on: { workflow_call: { inputs?: Record<string, { required?: boolean }>; secrets?: Record<string, unknown> } };
+        }
+      ).on.workflow_call;
+      const given = Object.keys(job.with ?? {});
+      const required = Object.keys(inputs).filter((name) => inputs[name]?.required);
+      expect(given, file).toEqual(expect.arrayContaining(required));
+      expect(Object.keys(inputs), file).toEqual(expect.arrayContaining(given));
+      expect(Object.keys(secrets), file).toEqual(expect.arrayContaining(Object.keys(job.secrets ?? {})));
+    }
+  });
+
+  it("says Dependabot's runs read Dependabot's own secrets", () => {
+    expect(section).toContain('the only secrets available to the workflow are Dependabot secrets');
   });
 });
