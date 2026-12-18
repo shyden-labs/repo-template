@@ -876,7 +876,7 @@ jobs:
       sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
       signoff-context: self-test / fixture-sign-off
       signoff-app: repo-template-agent[bot]
-      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
       test-environment: self-test-fixture-test
       # The fixture environment holding the throwaway signing key stands in for PROD, so the CRX is checked here too.
       prod-environment: self-test-fixture-test
@@ -916,7 +916,7 @@ jobs:
       sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
       signoff-context: self-test / fixture-sign-off
       signoff-app: repo-template-agent[bot]
-      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
       test-environment: self-test-fixture-test
       # The fixture environment holding the throwaway signing key stands in for PROD, so the CRX is checked here too.
       prod-environment: self-test-fixture-test
