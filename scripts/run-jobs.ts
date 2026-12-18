@@ -73,11 +73,21 @@ export async function main(
     throw new Error(USAGE);
   }
   const path = `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs`;
-  const read = (): Job[] =>
-    execFileSync(toolPath('gh'), ['api', '--paginate', path, '--jq', '.jobs[] | tojson'], { encoding: 'utf8' })
+  // Page by page, never `--paginate`: its `Link: rel="next"` URLs answered HTTP 502 on every re-run attempt
+  // of run 50255658580, while the same pages asked for by number answered 200 (shyden-labs/repo-template#392).
+  const readPage = (k: number): Job[] =>
+    execFileSync(toolPath('gh'), ['api', `${path}?per_page=${PAGE_SIZE}&page=${k}`, '--jq', '.jobs[] | tojson'], { encoding: 'utf8' })
       .split('\n')
       .filter((line) => line.trim() !== '')
       .map((line) => JSON.parse(line) as Job);
+  const read = (): Job[] => {
+    const jobs: Job[] = [];
+    for (let k = 1; ; k++) {
+      const page = readPage(k);
+      jobs.push(...page);
+      if (page.length < PAGE_SIZE) return jobs;
+    }
+  };
   const jobs = await waitForJobs(read, names, sleep);
   write(jobs.map((job) => `${JSON.stringify(job)}\n`).join(''));
   return 0;
