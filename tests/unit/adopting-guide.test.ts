@@ -16,6 +16,13 @@ describe('docs/adopting.md', () => {
     expect(guide).toContain("removes that check from `main`'s required checks before the move");
   });
 
+  // shyden-labs/repo-template#383: sonarcloud.yml does not wait on the quality gate, so only SonarCloud's own
+  // check run enforces it on `main`, and only when repo-setup is given it as a required check.
+  it('names SonarCloud Code Analysis among the checks repo-setup is given, saying why', () => {
+    expect(guide).toContain('--check "SonarCloud Code Analysis=12526"');
+    expect(guide).toContain('the only check that waits on the Sonar quality gate');
+  });
+
   // shyden-labs/repo-template#361: projects call the template's workflows at a release instead of copying them,
   // and Dependabot keeps the release current.
   it('describes calling the template, not copying it', () => {
