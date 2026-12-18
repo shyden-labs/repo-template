@@ -20,7 +20,7 @@ Prettier config move to a package separately (shyden-labs/repo-template#391).
   Dependabot"). A bump changes no lockfile entry (the call is not in the lockfile).
 - **Auto-merge:** Shyden, 2026-12-18: every green template bump auto-merges, patch and minor, 0.x included
   (he chose it over SemVer §4's 0.x caution). The existing `dependabot-automerge.yml` already merges patch and
-  minor; `dependabot/fetch-metadata` labels v0.3.2 → v0.4.0 `semver-minor` (measured, comment on #361).
+  minor; `dependabot/fetch-metadata` labels v0.3.2 → v0.4.0 `semver-minor` (measured, comment on shyden-labs/repo-template#361).
 
 ## Measured
 

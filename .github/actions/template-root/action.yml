@@ -1,0 +1,19 @@
+# Where the template's own files are, at the called commit (shyden-labs/repo-template#361). A project calls the
+# template's workflows from its own repository, so the checkout is the project's; GitHub fetches this action
+# from repo-template with the whole repository beside it (measured: run 50245141538, and cross-repository
+# shyden-labs/shyden.co.uk run 50260286897). Later steps run `node "$TEMPLATE_ROOT/scripts/<x>.ts"`.
+name: template-root
+description: Sets TEMPLATE_ROOT to the repo-template repository this action came from.
+runs:
+  using: composite
+  steps:
+    - name: Find the template
+      shell: bash
+      run: |
+        root="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+        if [ ! -f "$root/scripts/cli.ts" ]; then
+          echo "::error title=template-root::No scripts/cli.ts beside the action, at $root"
+          exit 1
+        fi
+        echo "Template scripts from $root"
+        echo "TEMPLATE_ROOT=$root" >> "$GITHUB_ENV"

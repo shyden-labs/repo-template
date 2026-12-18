@@ -140,6 +140,7 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
       - name: The PROD gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -154,7 +155,7 @@ jobs:
           extra=()
           if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
           if [ -n "$TAG" ]; then extra+=(--tag "$TAG"); fi
-          node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$SHA" \
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
             --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" \
             --prod --test-environment "$TEST_ENVIRONMENT" "${extra[@]}"
 
@@ -199,9 +200,10 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Take the dry run's build
         if: ${{ inputs.dry-run }}
         env:
@@ -361,16 +363,17 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: The release to roll back to
         id: target
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(node scripts/release-gate.ts "$GITHUB_REPOSITORY" --rollback-target)"
+          tag="$(node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --rollback-target)"
           commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
           echo "Rolling back to $tag ($commit)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"

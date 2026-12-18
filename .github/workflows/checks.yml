@@ -86,9 +86,10 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
+      - uses: $/.github/actions/template-root
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Build
         run: npm run build
       - name: Format
@@ -150,9 +151,10 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
+      - uses: $/.github/actions/template-root
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Integration tests
         run: npm run test:integration
 
@@ -205,11 +207,12 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       # The title and author reach the script only through the environment, never spliced into the script.
+      - uses: $/.github/actions/template-root
       - name: The title ends with its ticket
         env:
           TITLE: ${{ inputs.pr-title || github.event.pull_request.title }}
           AUTHOR: ${{ inputs.pr-author || github.event.pull_request.user.login }}
-        run: node scripts/pr-title.ts
+        run: node "$TEMPLATE_ROOT/scripts/pr-title.ts"
       # Conventional Commits, and the ticket goes at the end as (Refs #N), never straight after the type.
       - uses: amannn/action-semantic-pull-request@v6.1.4
         env:

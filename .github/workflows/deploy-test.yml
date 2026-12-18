@@ -131,9 +131,10 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       # The commands run the project's own tools (cf), so its packages are installed.
+      - uses: $/.github/actions/template-root
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Take the build from this run's artifact, or a whole release
         id: source
         env:
