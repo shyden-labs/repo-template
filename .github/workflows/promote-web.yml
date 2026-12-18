@@ -114,14 +114,17 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
       - name: The candidate the promoted release replaced on TEST
         id: candidate
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           set -o pipefail
-          candidate="$(node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after "$TAG")"
+          candidate="$(node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --candidate-after "$TAG")"
           echo "tag=$candidate" >> "$GITHUB_OUTPUT"
           if [ -n "$candidate" ]; then
             echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$candidate" --jq .sha)" >> "$GITHUB_OUTPUT"

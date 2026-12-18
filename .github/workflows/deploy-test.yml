@@ -132,9 +132,13 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       # The commands run the project's own tools (cf), so its packages are installed.
+      - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Take the build from this run's artifact, or a whole release
         id: source
         env:
@@ -211,14 +215,14 @@ jobs:
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
-      # Built by build-release.yml in this repository, from this run's commit (or the tag's), on GitHub's runners.
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from this run's commit (or the tag's), on GitHub's runners.
       - name: Verify the build's attestation
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.tag && inputs.sha || github.sha }}
         run: |
           gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
             --source-digest "$SOURCE" --deny-self-hosted-runners
       - name: Save a bookmark
         id: bookmark
