@@ -1,0 +1,71 @@
+import { describe, it, expect } from 'vitest';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+
+/**
+ * Projects call the template's workflows from their own repositories (shyden-labs/repo-template#361), where the
+ * checkout is the project's, not the template's. So a called workflow finds the template's scripts through
+ * `.github/actions/template-root`, which sets TEMPLATE_ROOT to the template beside the action, at the called
+ * commit (measured: run 50245141538 here, shyden-labs/shyden.co.uk run 50260286897 cross-repository).
+ * Reading a file is not a process or a connection, so this stays a unit test.
+ */
+interface Step {
+  uses?: string;
+  run?: string;
+}
+interface Job {
+  steps?: Step[];
+}
+
+const WORKFLOWS = '.github/workflows';
+const ACTION = '.github/actions/template-root/action.yml';
+const USES_ROOT = '$/.github/actions/template-root';
+/** The template's own proof, never called by a project. */
+const TEMPLATE_ONLY = new Set(['self-test.yml']);
+
+const text = (file: string): string => readFileSync(`${WORKFLOWS}/${file}`, 'utf8');
+const called = readdirSync(WORKFLOWS)
+  .filter((f) => /\.ya?ml$/.test(f) && !TEMPLATE_ONLY.has(f))
+  .filter((f) => /^\s*workflow_call:/m.test(text(f)));
+const jobsOf = (file: string): Record<string, Job> => (parse(text(file)) as { jobs?: Record<string, Job> }).jobs ?? {};
+
+/** A `scripts/` path in a run line that is not read through TEMPLATE_ROOT. */
+const fromCheckout = (run: string): string[] =>
+  [...run.matchAll(/(\S*)scripts\/[\w./-]+/g)].map((m) => m[0]).filter((path) => !/^"?\$\{?TEMPLATE_ROOT\}?\/scripts\//.test(path));
+const runsScript = (step: Step): boolean => /scripts\/[\w./-]+/.test(step.run ?? '');
+
+describe('the template-root action', () => {
+  it('exists', () => {
+    expect(existsSync(ACTION)).toBe(true);
+  });
+
+  it('sets TEMPLATE_ROOT from the action path and checks the scripts are there', () => {
+    const action = existsSync(ACTION) ? readFileSync(ACTION, 'utf8') : '';
+    expect(action).toContain('GITHUB_ACTION_PATH');
+    expect(action).toContain('TEMPLATE_ROOT=');
+    expect(action).toContain('GITHUB_ENV');
+    expect(action).toContain('scripts/cli.ts');
+  });
+});
+
+describe('called workflows run the template scripts from TEMPLATE_ROOT', () => {
+  it('finds the called workflows', () => {
+    expect(called).toEqual(expect.arrayContaining(['checks.yml', 'deploy-test.yml', 'promote-prod.yml', 'workflow-lint.yml']));
+  });
+
+  it.each(called)('%s names no script in the checkout', (file) => {
+    const found = Object.entries(jobsOf(file)).flatMap(([name, job]) =>
+      (job.steps ?? []).flatMap((s) => fromCheckout(s.run ?? '').map((p) => `${name}: ${p}`)),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it.each(called)('%s sets TEMPLATE_ROOT before each job runs a script', (file) => {
+    const missing = Object.entries(jobsOf(file)).filter(([, job]) => {
+      const steps = job.steps ?? [];
+      const first = steps.findIndex(runsScript);
+      return first !== -1 && !steps.slice(0, first).some((s) => s.uses === USES_ROOT);
+    });
+    expect(missing.map(([name]) => name)).toEqual([]);
+  });
+});
