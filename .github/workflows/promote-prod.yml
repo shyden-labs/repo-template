@@ -263,14 +263,14 @@ jobs:
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
-      # Built by build-release.yml in this repository, from exactly this commit, on GitHub's own runners.
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
       - name: Verify the build's attestation
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.dry-run && github.sha || inputs.sha }}
         run: |
           gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
             --source-digest "$SOURCE" --deny-self-hosted-runners
       - name: Save a bookmark
         id: bookmark
@@ -438,14 +438,14 @@ jobs:
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
-      # Built by build-release.yml in this repository, from exactly this commit, on GitHub's own runners.
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
       - name: Verify the build's attestation
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.dry-run && github.sha || steps.target.outputs.commit }}
         run: |
           gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
             --source-digest "$SOURCE" --deny-self-hosted-runners
       - name: Deploy
         env:
