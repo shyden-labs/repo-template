@@ -86,9 +86,17 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
+      - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      # The whole installed tree, every scope: dependency review sees only what a pull request changes, so a
+      # vulnerability already in the lockfile is caught here (shyden-labs/repo-template#394).
+      - name: Audit every dependency
+        run: npm audit --audit-level=low
       - name: Build
         run: npm run build
       - name: Format
@@ -150,9 +158,13 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
+      - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Integration tests
         run: npm run test:integration
 
@@ -171,6 +183,8 @@ jobs:
           base-ref: ${{ inputs.dependency-base-ref || github.event.pull_request.base.sha }}
           head-ref: ${{ inputs.dependency-head-ref || github.event.pull_request.head.sha }}
           fail-on-severity: low
+          # Every scope, devDependencies included: the action checks only runtime by default (shyden-labs/repo-template#394).
+          fail-on-scopes: runtime, development, unknown
           deny-licenses: >-
             GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later,
             SSPL-1.0, GPL-2.0, GPL-2.0+, GPL-3.0, GPL-3.0+, AGPL-3.0
@@ -205,11 +219,14 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       # The title and author reach the script only through the environment, never spliced into the script.
+      - uses: $/.github/actions/template-root
+        id: template
       - name: The title ends with its ticket
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           TITLE: ${{ inputs.pr-title || github.event.pull_request.title }}
           AUTHOR: ${{ inputs.pr-author || github.event.pull_request.user.login }}
-        run: node scripts/pr-title.ts
+        run: node "$TEMPLATE_ROOT/scripts/pr-title.ts"
       # Conventional Commits, and the ticket goes at the end as (Refs #N), never straight after the type.
       - uses: amannn/action-semantic-pull-request@v6.1.4
         env:

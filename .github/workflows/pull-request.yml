@@ -24,6 +24,7 @@ jobs:
   sonarcloud:
     needs: checks
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       pull-requests: read
     uses: $/.github/workflows/sonarcloud.yml

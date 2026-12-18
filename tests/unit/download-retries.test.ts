@@ -22,6 +22,8 @@ const DOWNLOADS = [
   /\bdocker\s+pull\b/,
   /\bwget\b/,
   /\bgh\s+release\s+download\b/,
+  /\bgh\s+run\s+download\b/,
+  /\bgh\s+api\s+\S*actions\/artifacts\//,
   /\bgh\s+api\s+\S*releases\b/,
   /\bcurl\b(?![^\n]*--output\s+\/dev\/null)(?![^\n]*-o\s+\/dev\/null)/,
 ];

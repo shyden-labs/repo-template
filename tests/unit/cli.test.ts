@@ -65,4 +65,29 @@ describe('runIfEntry', () => {
     await runIfEntry(URL_OF_SCRIPT, h.main);
     expect(h.ran).toEqual([]);
   });
+
+  // shyden-labs/repo-template#393: an installed npm bin starts through node_modules/.bin/<name>, a symlink, so
+  // argv[1] names the link, not the module; it is resolved before the two are compared.
+  const BIN = '/repo/node_modules/.bin/tool';
+  const linksTo = (target: string) => (path: string) => (path === BIN ? target : path);
+
+  it('runs main when the program is a link to the script', async () => {
+    const h = harness(['node', BIN, 'a']);
+    await runIfEntry(URL_OF_SCRIPT, h.main, h.proc, linksTo(SCRIPT));
+    expect(h.ran).toEqual([['a']]);
+    expect(h.proc.exitCode).toBe(3);
+  });
+
+  it('does nothing when the program is a link to another file', async () => {
+    const h = harness(['node', BIN, 'a']);
+    await runIfEntry(URL_OF_SCRIPT, h.main, h.proc, linksTo('/repo/scripts/other.ts'));
+    expect(h.ran).toEqual([]);
+    expect(h.proc.exitCode).toBeUndefined();
+  });
+
+  it('compares a program path that does not exist as it is', async () => {
+    const h = harness(['node', SCRIPT]);
+    await runIfEntry(URL_OF_SCRIPT, h.main, h.proc);
+    expect(h.ran).toEqual([[]]);
+  });
 });

@@ -245,8 +245,10 @@ jobs:
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
       dependency-head-ref: 5b4fc3f39683c71f3a5f5b597f1737b872117cc4 # fixtures/licence-gpl
 
+  # It also asserts the two vulnerability cases (shyden-labs/repo-template#394), so the repository's required
+  # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
-    needs: fail-licence
+    needs: [fail-licence, fail-vuln-dev, fail-audit]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -260,6 +262,50 @@ jobs:
             echo "::error title=self-test fail-licence::checks.yml ended $RESULT, expected failure"
             exit 1
           fi
+      - name: checks.yml on fail-vuln-dev ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-vuln-dev.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-vuln-dev::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+      - name: checks.yml on fail-audit ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-audit.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-audit::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds minimist 1.2.5 as a devDependency, MIT-licensed, with a known advisory (GHSA-xvch-5gv4-984h).
+  # Dependency review must refuse a vulnerable package in every scope, not only runtime (shyden-labs/repo-template#394).
+  fail-vuln-dev:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: e7e9618174d026a0d41ba1b08f405e68d8120df8 # fixtures/vuln-dev
+
+  # Every check of the project passes except the whole-tree audit: its lockfile already holds minimist 1.2.5,
+  # which no pull request adds, so only an audit of the whole tree can see it (shyden-labs/repo-template#394).
+  fail-audit:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-audit
+      upload-coverage: false
 
   # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:
   # "unknown licenses is ok ... operate on an "innocent until proven guilty" basis"), so checks.yml must pass.
@@ -343,6 +389,7 @@ jobs:
   # release asset is first proven by the shyden.co.uk pilot's first release (repo-template builds none).
   build-release:
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       id-token: write
       attestations: write
@@ -357,6 +404,7 @@ jobs:
     needs: build-release
     if: ${{ always() }}
     permissions:
+      actions: read # the GitHub CLI downloads this run's artifact
       contents: read
       attestations: read
     runs-on: ubuntu-26.04
@@ -370,10 +418,24 @@ jobs:
             echo "::error title=self-test build-release::build-release.yml ended $RESULT, expected success"
             exit 1
           fi
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          artifact-ids: ${{ needs.build-release.outputs.artifact-id }}
-          path: build
+      - name: Take this run's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build-release.outputs.artifact-id }}
+          ARTIFACT_DIR: ${{ github.workspace }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
       - name: The build's SHA-256 matches the one build-release.yml reported
         env:
           EXPECTED: ${{ needs.build-release.outputs.sha256 }}
@@ -964,10 +1026,24 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          artifact-ids: ${{ needs.build-release.outputs.artifact-id }}
-          path: build
+      - name: Take this run's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build-release.outputs.artifact-id }}
+          ARTIFACT_DIR: ${{ github.workspace }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
       - name: The dry run prints the design's publish command
         run: |
           set -o pipefail
@@ -1278,6 +1354,7 @@ jobs:
   # main later cannot turn this case red. All three stage with npm's dry-run, so nothing reaches npm.
   library-pass:
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       checks: read
       statuses: read
@@ -1314,6 +1391,7 @@ jobs:
   # The pull request's own head: not on main, merged from no pull request, and no sign-off.
   library-gate-fail:
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       checks: read
       statuses: read
@@ -1333,6 +1411,7 @@ jobs:
   # The tarball says 0.0.1 but the tag says v0.0.0.
   library-version-mismatch:
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       checks: read
       statuses: read

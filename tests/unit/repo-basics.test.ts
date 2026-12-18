@@ -32,3 +32,10 @@ describe('the notice', () => {
     expect(readFileSync('NOTICE', 'utf8').split('\n')[0]).toBe('Copyright 2026 Shyden Labs');
   });
 });
+
+describe('.gitignore', () => {
+  // The global rules keep a session's working files in .superpowers/ (shyden-labs/repo-template#400).
+  it('keeps session files in .superpowers/ out of git', () => {
+    expect(readFileSync('.gitignore', 'utf8').split('\n')).toContain('.superpowers/');
+  });
+});

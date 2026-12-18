@@ -1,6 +1,6 @@
 # Shyden Labs repo template
 
-[![Shyden's coding progress](https://shyden-labs.github.io/hands-on/card.svg)](https://progress.shyden.co.uk)
+[![Shyden's coding progress](https://progress.shyden.co.uk/card.svg)](https://progress.shyden.co.uk)
 
 **Progress page:** none for repo-template itself. A new project replaces
 this line with a link to its own progress page (a Claude artifact, also

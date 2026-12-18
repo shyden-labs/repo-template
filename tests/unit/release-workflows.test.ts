@@ -85,11 +85,13 @@ describe('deploy-test.yml takes a release build when it is given a tag', () => {
       ARTIFACT_ID: '${{ inputs.artifact-id }}',
       SHA256: '${{ inputs.sha256 }}',
     });
-    expect(steps.indexOf(check as Step)).toBeLessThan(steps.findIndex((s) => s.uses?.startsWith('actions/download-artifact@')));
+    expect(steps.indexOf(check as Step)).toBeLessThan(
+      steps.findIndex((s) => s.run?.includes('/actions/artifacts/$ARTIFACT_ID/zip') ?? false),
+    );
   });
 
   it('takes the workflow artifact only without a tag', () => {
-    expect(step((s) => s.uses?.startsWith('actions/download-artifact@') ?? false)?.if).toBe('${{ !inputs.tag }}');
+    expect(step((s) => s.run?.includes('/actions/artifacts/$ARTIFACT_ID/zip') ?? false)?.if).toBe('${{ !inputs.tag }}');
   });
 
   it("takes the release's build, with GitHub's digest of it, only with a tag", () => {
@@ -164,24 +166,28 @@ describe('release-web.yml, the tag entry workflow', () => {
   });
 
   it("gates the tag's commit with the entry gate", () => {
-    expect(runs(gate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
+    expect(runs(gate, 'node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
     expect(gate?.permissions).toEqual({ contents: 'read', checks: 'read', statuses: 'read', 'pull-requests': 'read' });
   });
 
   it('builds with build-release.yml from the npm-script contract', () => {
     expect(build?.uses).toBe('$/.github/workflows/build-release.yml');
     expect(build?.with).toEqual({ 'build-command': 'npm run release:build', 'artifact-path': 'release/build.tgz' });
-    expect(build?.permissions).toEqual({ contents: 'read', 'id-token': 'write', attestations: 'write' });
+    expect(build?.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write', attestations: 'write' });
   });
 
   it('is the only job that writes contents, and it publishes for real', () => {
     expect(publish?.permissions).toEqual({ contents: 'write', actions: 'read' });
     for (const job of [gate, build, test]) expect(job?.permissions?.contents).toBe('read');
-    const step = runs(publish, 'node scripts/release-publish.ts');
+    const step = runs(publish, 'node "$TEMPLATE_ROOT/scripts/release-publish.ts"');
     expect(step).toHaveLength(1);
     expect(step[0]?.run).toContain('"$GITHUB_REF_NAME" build/build.tgz');
     expect(step[0]?.run).not.toContain('--dry-run');
-    expect(step[0]?.env).toEqual({ GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' });
+    expect(step[0]?.env).toEqual({
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      GH_TOKEN: '${{ github.token }}',
+      GH_REPO: '${{ github.repository }}',
+    });
   });
 
   it('restores no cache in the job that publishes', () => {
@@ -427,7 +433,7 @@ describe('promote-web.yml, promotion and the candidate put back on TEST', () => 
 
   it('names the candidate the promoted release replaced on TEST', () => {
     expect(candidate?.if).toBe("${{ needs.promote.outputs.promoted == 'true' }}");
-    expect(runs(candidate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after "$TAG"')).toHaveLength(1);
+    expect(runs(candidate, 'node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --candidate-after "$TAG"')).toHaveLength(1);
   });
 
   it('puts the candidate back on TEST from its release, only when there is one', () => {
@@ -611,5 +617,34 @@ describe('promote-extension.yml, the extension promotion started by hand', () =>
     });
     expect(redeploy?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read', 'id-token': 'write' });
     expect(redeploy?.secrets).toEqual(signingKey);
+  });
+});
+
+// GitHub's CLI manual (gh attestation verify): "if your attestation was generated via a reusable workflow then that
+// reusable workflow is the signer". A library calls release-library.yml from repo-template, which calls
+// build-release.yml beside it, so the signer is repo-template's file at the called commit: GitHub's `job` context
+// names it (Contexts reference: job.workflow_repository, job.workflow_sha), never `$GITHUB_REPOSITORY`, the caller
+// (shyden-labs/repo-template#403).
+describe("release-library.yml verifies the tarball against the template's own build-release.yml", () => {
+  const stage = read('.github/workflows/release-library.yml').jobs.stage;
+  const verify = (stage?.steps ?? []).find((s) => s.run?.includes('gh attestation verify'));
+
+  it('names the signer from the job context of the called workflow', () => {
+    expect(verify?.env?.SIGNER_REPOSITORY).toBe('${{ job.workflow_repository }}');
+    expect(verify?.run).toContain('--signer-workflow "$SIGNER_REPOSITORY/.github/workflows/build-release.yml"');
+  });
+
+  it('pins the signer to the called commit', () => {
+    expect(verify?.env?.SIGNER_SHA).toBe('${{ job.workflow_sha }}');
+    expect(verify?.run).toContain('--signer-digest "$SIGNER_SHA"');
+  });
+
+  // The attestation's source is the commit the run built (GitHub's OIDC `sha` claim), the same in the build job.
+  it('pins the source to the commit this run built', () => {
+    expect(verify?.run).toContain('--source-digest "$GITHUB_SHA"');
+  });
+
+  it("never takes the caller's repository as the signer", () => {
+    expect(verify?.run).not.toContain('--signer-workflow "$GITHUB_REPOSITORY');
   });
 });
