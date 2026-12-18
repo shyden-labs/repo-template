@@ -136,6 +136,9 @@ node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id
   can then create, move or delete a `v*` tag, so nobody else can start a release.
 - One `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368,
   Codecov 254, SonarCloud 12526).
+- Always give `--check "SonarCloud Code Analysis=12526"`: `sonarcloud.yml` sends the analysis but does not wait
+  for its result, so SonarCloud's own check run is the only check that waits on the Sonar quality gate. Without
+  it, `main` takes a pull request that fails the gate.
 - It reads everything back and fails naming what falls short, including any environment outside its kind.
   It never deletes an environment.
 - The "Require lockfile" Actions policy has no API: add it by hand in Settings, Actions, Policies.

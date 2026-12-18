@@ -15,4 +15,11 @@ describe('docs/adopting.md', () => {
     expect(guide).toContain('changelog/2026-12-02-github-actions-will-block-pull-request-target');
     expect(guide).toContain("removes that check from `main`'s required checks before the move");
   });
+
+  // shyden-labs/repo-template#383: sonarcloud.yml does not wait on the quality gate, so only SonarCloud's own
+  // check run enforces it on `main`, and only when repo-setup is given it as a required check.
+  it('names SonarCloud Code Analysis among the checks repo-setup is given, saying why', () => {
+    expect(guide).toContain('--check "SonarCloud Code Analysis=12526"');
+    expect(guide).toContain('the only check that waits on the Sonar quality gate');
+  });
 });
