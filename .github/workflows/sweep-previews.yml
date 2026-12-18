@@ -1,5 +1,6 @@
 # Removes every preview no open pull request names (shyden-labs/repo-template#312): the Workers Preview, then its
 # database. A project calls it when a pull request closes, and daily for what a retitle or a failed run left behind.
+# Its jobs hold the DEV account's credentials, so they restore no cache, as a deploying job does.
 name: sweep-previews
 on:
   workflow_call:
@@ -77,13 +78,12 @@ jobs:
         timeout-minutes: 6
         with:
           node-version: ${{ steps.node.outputs.version }}
-          cache: 'true'
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
-          cache: npm
-          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+          package-manager-cache: false
       - uses: $/.github/actions/template-root
         id: template
       - name: Install
@@ -103,7 +103,7 @@ jobs:
         run: |
           cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
           DATABASES="$(cf d1 list --per-page 100 --fields uuid,name)"
-          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author)"
+          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"
           export DATABASES OPEN_PRS
           found="$(node "$TEMPLATE_ROOT/scripts/preview.ts" sweep)"
           echo "To remove: ${found:-none}"
@@ -154,13 +154,12 @@ jobs:
         timeout-minutes: 6
         with:
           node-version: ${{ steps.node.outputs.version }}
-          cache: 'true'
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
-          cache: npm
-          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+          package-manager-cache: false
       - uses: $/.github/actions/template-root
         id: template
       - name: Install
@@ -180,7 +179,7 @@ jobs:
         run: |
           cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
           DATABASES="$(cf d1 list --per-page 100 --fields uuid,name)"
-          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author)"
+          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"
           export DATABASES OPEN_PRS
           found="$(node "$TEMPLATE_ROOT/scripts/preview.ts" sweep)"
           if ! grep -qx "$N" <<<"$found"; then

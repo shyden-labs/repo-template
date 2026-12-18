@@ -122,3 +122,20 @@ describe('the preview and DEV calls in the guide', () => {
     expect(section).toContain('the only secrets available to the workflow are Dependabot secrets');
   });
 });
+
+// shyden-labs/repo-template#420: the lint rules assume the strict compiler options, so the guide lists each one.
+describe('what a project sets before its first checks', () => {
+  const { compilerOptions } = JSON.parse(readFileSync('tsconfig.json', 'utf8')) as { compilerOptions: Record<string, unknown> };
+  const STRICT = /^(?:strict|no[A-Z]\w+|exactOptionalPropertyTypes|skipLibCheck)$/;
+  const options = Object.keys(compilerOptions).filter((name) => STRICT.test(name) && name !== 'noEmit');
+
+  it.each(options)('the guide names the compiler option %s', (name) => {
+    expect(guide).toContain(`\`${name}\``);
+  });
+
+  it('the Workers recipe names the token permissions to check first', () => {
+    const recipe = readFileSync('docs/pages-to-workers.md', 'utf8');
+    expect(recipe).toContain('Workers Scripts Edit');
+    expect(recipe).toContain('D1 Edit');
+  });
+});

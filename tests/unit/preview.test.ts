@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   checkProblem,
@@ -160,6 +161,24 @@ describe('main', () => {
     const open = JSON.stringify([{ number: 4, title: 'chore(deps): bump x', author: { is_bot: true, login: 'app/dependabot' } }]);
     expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: open, DATABASES }, io)).toBe(0);
     expect(out).toEqual([]);
+  });
+
+  // A fork's pull request gets no preview, and its title is anyone's to write (shyden-labs/repo-template#312).
+  it('check and sweep: a pull request from a fork holds no ticket and keeps no preview', () => {
+    const fork = JSON.stringify([{ number: 11, title: 'feat: d (Refs #4)', author: { login: 'someone' }, isCrossRepository: true }]);
+    expect(main(['check'], { PRODUCT: 'shop', N: '4', PR_NUMBER: '9', CAP: '8', OPEN_PRS: fork, DATABASES }, io)).toBe(0);
+    expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: fork, DATABASES }, io)).toBe(0);
+    expect(out).toEqual(['4']);
+  });
+
+  it.each([
+    ['deploy-preview.yml', 1],
+    ['sweep-previews.yml', 2],
+  ])('%s asks GitHub which pull requests come from a fork', (file, times) => {
+    const workflow = readFileSync(`.github/workflows/${file}`, 'utf8');
+    expect(workflow.match(/gh pr list .*/g)).toEqual(
+      Array.from({ length: times }, () => 'gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"'),
+    );
   });
 
   it('sweep: prints one preview number per line', () => {

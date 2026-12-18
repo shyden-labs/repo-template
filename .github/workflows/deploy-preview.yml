@@ -203,7 +203,7 @@ jobs:
         run: |
           cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
           DATABASES="$(cf d1 list --per-page 100 --fields uuid,name)"
-          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author)"
+          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"
           export DATABASES OPEN_PRS
           node "$TEMPLATE_ROOT/scripts/preview.ts" check
       # Made on the pull request's first push, and found again on each later one.
