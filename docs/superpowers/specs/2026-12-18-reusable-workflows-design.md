@@ -52,12 +52,12 @@ Prettier config move to a package separately (shyden-labs/repo-template#391).
    own `actions.lock` records it and Dependabot bumps it with the workflow calls. (Chosen over moving those jobs
    into a new reusable workflow: same reach, far less change.) Template-only jobs (`self-test`) stay in the
    template's `pull-request.yml` alone.
-5. **`callers/`**: the project form of each entry file (`pull-request.yml`, `release-web.yml`,
-   `promote-web.yml`, `daily.yml`, `visual-capture.yml`), identical to the template's except that every
-   `uses: $/.github/workflows/<f>` reads `uses: shyden-labs/repo-template/.github/workflows/<f>@<SHA> # <tag>`,
-   `uses: $/.github/actions/template-root` reads `uses: shyden-labs/repo-template/.github/actions/template-root@<tag>`,
-   and template-only jobs are absent. A unit test pins that equivalence, so the two cannot drift.
-   `scripts/pin-callers.ts <tag>` writes them into a project with the tag's commit SHA.
+5. **Entry files from the release, by one documented command** (`docs/adopting.md`, step 2): the template's
+   entry files at the tag, with `uses: $/.github/workflows/<f>` rewritten to
+   `uses: shyden-labs/repo-template/.github/workflows/<f>@<SHA> # <tag>` and `uses: $/.github/actions/template-root`
+   to `uses: shyden-labs/repo-template/.github/actions/template-root@<tag>`; the template-only `self-test` job is
+   deleted by hand. Chosen over a `callers/` folder and a pinning script (keep it simple: no new code to keep
+   in step with the entry files).
 6. **`docs/adopting.md`** describes calling: copy `callers/` (pinned by the script), `dependabot.yml`'s
    `github-actions` ecosystem with a `repo-template` group, and no copied workflow or script. Projects that
    copied earlier delete those copies in the same PR.
@@ -76,6 +76,6 @@ Prettier config move to a package separately (shyden-labs/repo-template#391).
 2. workflow-lint installs and runs from `TEMPLATE_ROOT`.
 3. Attestation signer pinned to repo-template's build (unit test on both files).
 4. Entry files' script steps through template-root (unit test over every workflow but the template-only ones).
-5. `callers/` + equivalence test + `scripts/pin-callers.ts` (unit tests, process stood in).
-6. `docs/adopting.md` rewrite (unit tests on its text).
+5-6. `docs/adopting.md` rewrite with the command (unit tests on its text; the command dry-run on the template's
+   own entry files).
 7. Release (Shyden says when), pilot, patch release for AC4.
