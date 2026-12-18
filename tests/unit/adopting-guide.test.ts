@@ -31,6 +31,12 @@ describe('docs/adopting.md', () => {
     expect(guide).toContain('uses: shyden-labs/repo-template/.github/actions/template-root@');
   });
 
+  // An entry file uses more than one template action (shyden-labs/repo-template#415), and `$/` in a project's copy
+  // would name the project's own repository.
+  it('points every template action an entry file uses at the release', () => {
+    expect(guide).toContain(String.raw`s#uses: \$/.github/actions/\([a-z-]*\)#uses: shyden-labs/repo-template/.github/actions/\1@$tag#`);
+  });
+
   it('pins each workflow call by its full commit SHA, as GitHub documents', () => {
     expect(guide).toContain('To pin a reusable workflow, reference it by its full commit SHA.');
     expect(guide).toContain('gh api repos/shyden-labs/repo-template/commits/');
