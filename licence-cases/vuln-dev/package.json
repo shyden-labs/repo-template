@@ -1,0 +1,9 @@
+{
+  "name": "ci-fixture-vuln-dev",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A fixture for the self-test: dependency review must refuse its one devDependency, which has a known advisory (minimist 1.2.5, GHSA-xvch-5gv4-984h). It lives only on this branch, never on main.",
+  "devDependencies": {
+    "minimist": "1.2.5"
+  }
+}
