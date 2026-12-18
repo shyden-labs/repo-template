@@ -240,6 +240,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           DEPLOY_COMMAND: ${{ inputs.deploy-command }}
         run: |
           bash -c "$DEPLOY_COMMAND"
@@ -249,5 +250,6 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
         run: bash -c "$SMOKE_COMMAND"
