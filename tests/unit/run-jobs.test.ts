@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { USAGE, WAIT_CEILING_MS, POLL_MS, main, waitForJobs } from '../../scripts/run-jobs.ts';
+import { USAGE, WAIT_CEILING_MS, POLL_MS, PAGE_SIZE, main, waitForJobs } from '../../scripts/run-jobs.ts';
 
 /**
  * The self-test's asserts read each job's conclusion only once GitHub reports it
@@ -43,18 +43,51 @@ describe('main', () => {
     expect(gh).not.toHaveBeenCalled();
   });
 
-  it("reads the run attempt's jobs, every page, as a line each", async () => {
+  // `gh api --paginate` follows GitHub's `Link: rel="next"` URLs, which answered HTTP 502 on every re-run attempt
+  // of run 50255658580 while the same pages asked for one by one answered 200 (shyden-labs/repo-template#392).
+  const pageCall = (k: number) => [
+    '/fixed/gh',
+    ['api', `repos/shyden-labs/demo/actions/runs/50094255391/attempts/2/jobs?per_page=${PAGE_SIZE}&page=${k}`, '--jq', '.jobs[] | tojson'],
+    { encoding: 'utf8' },
+  ];
+
+  it("reads the run attempt's jobs page by page, never through --paginate, as a line each", async () => {
     gh.mockReturnValue(page(done('x / promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')));
     expect(await main(ARGS, say, sleep)).toBe(0);
-    expect(gh).toHaveBeenCalledWith(
-      '/fixed/gh',
-      ['api', '--paginate', 'repos/shyden-labs/demo/actions/runs/50094255391/attempts/2/jobs', '--jq', '.jobs[] | tojson'],
-      { encoding: 'utf8' },
-    );
+    expect(gh.mock.calls).toEqual([pageCall(1)]);
     expect(out.map((line) => (JSON.parse(line) as { name: string }).name)).toEqual([
       'x / promote-rollback / rollback',
       'promote-pass / rollback',
     ]);
+  });
+
+  it('reads the next page while a page is full, and stops at the first short one', async () => {
+    const full = Array.from({ length: PAGE_SIZE }, (_, i) => done(`fixture-${i}`, 'success'));
+    gh.mockReturnValueOnce(page(...full)).mockReturnValueOnce(
+      page(done('promote-rollback / rollback', 'success'), done('promote-pass / rollback', 'skipped')),
+    );
+    expect(await main(ARGS, say, sleep)).toBe(0);
+    expect(gh.mock.calls).toEqual([pageCall(1), pageCall(2)]);
+    expect(out).toHaveLength(PAGE_SIZE + 2);
+  });
+
+  it('stops at an empty page after a full one', async () => {
+    const full = [
+      ...Array.from({ length: PAGE_SIZE - 2 }, (_, i) => done(`fixture-${i}`, 'success')),
+      done('promote-rollback / rollback', 'success'),
+      done('promote-pass / rollback', 'skipped'),
+    ];
+    gh.mockReturnValueOnce(page(...full)).mockReturnValueOnce('');
+    expect(await main(ARGS, say, sleep)).toBe(0);
+    expect(gh.mock.calls).toEqual([pageCall(1), pageCall(2)]);
+  });
+
+  it('fails by name when a page cannot be read', async () => {
+    gh.mockImplementation(() => {
+      throw new Error('gh: Server Error (HTTP 502)');
+    });
+    await expect(main(ARGS, say, sleep)).rejects.toThrow('gh: Server Error (HTTP 502)');
+    expect(out).toEqual([]);
   });
 
   it('waits while a named job has no conclusion yet, then prints the jobs as they ended', async () => {
