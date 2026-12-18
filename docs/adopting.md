@@ -94,6 +94,22 @@ Two things the first switch tripped on (playwright-devices, 2026-12-18):
 - `dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot's, so a session's
   merge hook that refuses a skipped check needs Shyden's approval for that check by name.
 
+### A browser extension's store setup
+
+- Give TEST and PROD a different signing key for each store item, each kept as `CWS_SIGNING_KEY` in its own
+  environment. With verified uploads on, the store refuses a package not signed with the item's own key, so a TEST
+  job cannot upload to PROD.
+- The jobs sign in to Google with no stored key, through Workload Identity Federation. Set the provider's attribute
+  condition to the two environments alone. Every job with `id-token: write` can ask GitHub for a token, and the pull
+  request checks hold it for Codecov, so a condition naming only the repository would let a pull request sign in:
+
+  ```text
+  assertion.sub in ['repo:<owner>/<repo>:environment:test', 'repo:<owner>/<repo>:environment:prod']
+  ```
+
+- `RELEASE_TAG` holds the tag being deployed in every deploy and smoke command. It is not always the run's own tag:
+  a promotion can put a newer candidate back on TEST.
+
 ### A library's npm setup
 
 A library's tag entry file is its own `.github/workflows/release-library.yml`: it starts on a `v*` tag, grants
@@ -197,8 +213,8 @@ As the operator, in Shyden's own terminal (rulesets and environments need admin 
 node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id> ...
 ```
 
-- `--kind web` for a web app, which creates the `dev`, `test` and `prod` environments; `--kind starter` for
-  a repository that deploys nothing.
+- `--kind web` for a web app or a browser extension, which creates the `dev`, `test` and `prod` environments;
+  `--kind starter` for a repository that deploys nothing.
 - `--release-app` is the ID of the project's own App (its settings page on GitHub, "App ID"). Only that App
   can then create, move or delete a `v*` tag, so nobody else can start a release.
 - One `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368,
@@ -334,8 +350,8 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `db:bookmark` | `release-web.yml`, `promote-web.yml` | Saves a point to restore the given environment's data to, printing it on its last line (for D1, `cf d1 time-travel get-bookmark <database-id>`). | None: repo-template has no site. |
 | `db:migrate` | `release-web.yml`, `promote-web.yml` | Migrates the given environment's data before the build goes live (for D1, `cf d1 migrations apply <database-id>`). | None: repo-template has no site. |
 | `db:restore` | `release-web.yml`, `promote-web.yml` | Restores the given environment's data to `$BOOKMARK` after a failed migration (for D1, `cf d1 time-travel restore <database-id> --bookmark "$BOOKMARK" --force`). | None: repo-template has no site. |
-| `deploy:release` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`; for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item "$CWS_ITEM_ID" --version "${GITHUB_REF_NAME#v}"`). | None: repo-template has no site. |
+| `deploy:release` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`; for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item "$CWS_ITEM_ID" --version "${RELEASE_TAG#v}"`). | None: repo-template has no site. |
 | `db:seed` | `release-web.yml`, `promote-web.yml` | Seeds TEST's data after its deploy. | None: repo-template has no site. |
-| `test:smoke` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | A few fast checks that the environment just deployed is healthy (for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item "$CWS_ITEM_ID" --version "${RELEASE_TAG:-$GITHUB_REF_NAME}"` with the `v` taken off). | None: repo-template has no site. |
+| `test:smoke` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | A few fast checks that the environment just deployed is healthy (for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item "$CWS_ITEM_ID" --version "${RELEASE_TAG#v}"`). | None: repo-template has no site. |
 | `test:suites` | `release-web.yml`, `promote-web.yml` | Every failing end-to-end and integration test, run against TEST. | None: repo-template has no site. |
 | `rollback:release` | `promote-extension.yml` | Rolls the PROD store item back to `$ROLLBACK_TO` after a failed smoke; a browser extension only (`node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" rollback --item "$CWS_ITEM_ID" --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed"`). | None: repo-template has no extension. |
