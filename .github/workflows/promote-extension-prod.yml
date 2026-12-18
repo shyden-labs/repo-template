@@ -312,6 +312,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           DEPLOY_COMMAND: ${{ inputs.deploy-command }}
         run: |
           bash -c "$DEPLOY_COMMAND"
@@ -322,6 +323,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
@@ -406,6 +408,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           ROLLBACK_COMMAND: ${{ inputs.rollback-command }}
           ROLLBACK_TO: ${{ steps.target.outputs.tag }}
         run: bash -c "$ROLLBACK_COMMAND"
@@ -415,6 +418,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
           TAG: ${{ steps.target.outputs.tag }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}

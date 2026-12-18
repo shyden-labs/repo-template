@@ -593,8 +593,8 @@ jobs:
       # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads).
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
-      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
+        node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
+      smoke-command: node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
@@ -614,8 +614,8 @@ jobs:
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
-      deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
-      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
+      deploy-command: node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
+      smoke-command: node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
@@ -961,11 +961,11 @@ jobs:
       working-directory: tests/fixtures/ci/extension
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
+        node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
       rollback-command: >-
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
+        node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
         --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed" --dry-run
-      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-prod-item --version 0.1.0 --dry-run
+      smoke-command: node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item fixture-prod-item --version 0.1.0 --dry-run
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
@@ -1001,9 +1001,9 @@ jobs:
       working-directory: tests/fixtures/ci/extension
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
+        node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
       rollback-command: >-
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
+        node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
         --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed" --dry-run
       # Fails while v0.0.0 (the promoted zip) is live and passes once the rollback's tag is, as in promote-rollback.
       smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
