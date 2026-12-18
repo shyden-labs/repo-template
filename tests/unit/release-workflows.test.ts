@@ -443,3 +443,173 @@ describe('promote-web.yml, promotion and the candidate put back on TEST', () => 
     expect(redeploy?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
   });
 });
+
+// An extension's PROD promotion: promote-prod.yml's gate and its deploy steps up to the attestation, unchanged,
+// then Google's keyless sign-in, the CRX signed with the environment's key, the upload and the smoke. A failed
+// smoke rolls back through the store's own API, which keeps earlier versions, so no build is redeployed. Its own
+// file, so that only an extension's PROD jobs hold id-token: write (Shyden's ruling 2026-12-17; GitHub's
+// least-privilege hardening guide). shyden-labs/repo-template#318, Task B4 step 3.
+describe('promote-extension-prod.yml, the extension PROD promotion', () => {
+  const workflow = read('.github/workflows/promote-extension-prod.yml');
+  const web = read('.github/workflows/promote-prod.yml');
+  const testDeploy = read('.github/workflows/deploy-test-extension.yml');
+  const inputs = workflow.on.workflow_call?.inputs ?? {};
+  const { gate, deploy, rollback } = workflow.jobs;
+  const steps = deploy?.steps ?? [];
+  const rollbackSteps = rollback?.steps ?? [];
+  const named = (list: Step[], name: string): Step | undefined => list.find((s) => s.name === name);
+  const store = {
+    CWS_ACCESS_TOKEN: '${{ steps.google.outputs.access_token }}',
+    CWS_PUBLISHER_ID: '${{ vars.CWS_PUBLISHER_ID }}',
+    CWS_ITEM_ID: '${{ vars.CWS_ITEM_ID }}',
+  };
+  const googleOf = (list: Step[]): Step | undefined => list.find((s) => s.uses?.startsWith('google-github-actions/auth@'));
+  const testGoogle = googleOf(testDeploy.jobs.deploy?.steps ?? []);
+
+  it("takes promote-prod.yml's inputs less the data commands, with the store's rollback command required", () => {
+    const data = ['bookmark-command', 'migrate-command', 'restore-command'];
+    const expected = Object.fromEntries(Object.entries(web.on.workflow_call?.inputs ?? {}).filter(([name]) => !data.includes(name)));
+    expect(Object.keys(inputs)).toEqual([...Object.keys(expected), 'rollback-command']);
+    for (const name of Object.keys(expected)) expect(inputs[name], name).toEqual(expected[name]);
+    expect(inputs['rollback-command']).toEqual(expect.objectContaining({ required: true }) as unknown);
+  });
+
+  it('declares the signing key as an optional secret and no Cloudflare ones', () => {
+    expect(workflow.on.workflow_call?.secrets).toEqual({
+      CWS_SIGNING_KEY: expect.objectContaining({ required: false }) as unknown,
+    });
+    expect(JSON.stringify(workflow)).not.toMatch(/CLOUDFLARE_/);
+  });
+
+  it("grants nothing by default, and runs promote-prod.yml's gate unchanged", () => {
+    expect(workflow.permissions).toEqual({});
+    expect(Object.keys(workflow.jobs)).toEqual(['gate', 'deploy', 'rollback']);
+    expect(gate).toEqual(web.jobs.gate);
+  });
+
+  it("deploys after the gate in the PROD environment, with promote-prod.yml's permissions and Google's sign-in", () => {
+    expect(deploy?.needs).toBe('gate');
+    expect(deploy?.environment).toBe('${{ inputs.prod-environment }}');
+    expect(deploy?.permissions).toEqual({ ...web.jobs.deploy?.permissions, 'id-token': 'write' });
+  });
+
+  it("runs promote-prod.yml's deploy steps unchanged up to the attestation", () => {
+    const webSteps = web.jobs.deploy?.steps ?? [];
+    const through = webSteps.findIndex((s) => s.name === "Verify the build's attestation") + 1;
+    expect(through).toBeGreaterThan(0);
+    expect(steps.slice(0, through)).toEqual(webSteps.slice(0, through));
+  });
+
+  it('then signs in to Google, signs the CRX, uploads and smokes, as the TEST deploy does', () => {
+    const through = steps.findIndex((s) => s.name === "Verify the build's attestation") + 1;
+    const sign = named(steps, 'Sign the build into a CRX');
+    const upload = named(steps, 'Deploy');
+    const smoke = named(steps, 'Smoke');
+    expect(steps.slice(through)).toEqual([googleOf(steps), sign, upload, smoke]);
+    expect(googleOf(steps)).toEqual(testGoogle);
+    expect(sign).toEqual(named(testDeploy.jobs.deploy?.steps ?? [], 'Sign the build into a CRX'));
+    expect(upload?.id).toBe('deploy');
+    expect(upload?.env).toEqual({ ...store, DEPLOY_COMMAND: '${{ inputs.deploy-command }}' });
+    expect(upload?.run).toBe('bash -c "$DEPLOY_COMMAND"\necho "deployed=true" >> "$GITHUB_OUTPUT"\n');
+    expect(smoke?.id).toBe('smoke');
+    expect(smoke?.env).toEqual({ ...store, SMOKE_COMMAND: '${{ inputs.smoke-command }}', RELEASE_TAG: '${{ inputs.tag }}' });
+    expect(smoke?.run).toBe('bash -c "$SMOKE_COMMAND"\necho "promoted=true" >> "$GITHUB_OUTPUT"\n');
+  });
+
+  it('rolls back only after a live build failed its smoke, through the store, never redeploying a build', () => {
+    expect(rollback?.needs).toBe('deploy');
+    expect(rollback?.if).toBe(web.jobs.rollback?.if);
+    expect(rollback?.environment).toBe('${{ inputs.prod-environment }}');
+    expect(rollback?.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+    const webSteps = web.jobs.rollback?.steps ?? [];
+    const through = webSteps.findIndex((s) => s.name === 'The release to roll back to') + 1;
+    expect(through).toBeGreaterThan(0);
+    expect(rollbackSteps.slice(0, through)).toEqual(webSteps.slice(0, through));
+    const command = named(rollbackSteps, "Roll back with the project's command");
+    const smoke = named(rollbackSteps, 'Smoke');
+    expect(rollbackSteps.slice(through)).toEqual([googleOf(rollbackSteps), command, smoke]);
+    expect(googleOf(rollbackSteps)).toEqual(testGoogle);
+    expect(command?.env).toEqual({
+      ...store,
+      ROLLBACK_COMMAND: '${{ inputs.rollback-command }}',
+      ROLLBACK_TO: '${{ steps.target.outputs.tag }}',
+    });
+    expect(command?.run).toBe('bash -c "$ROLLBACK_COMMAND"');
+    expect(smoke?.env).toEqual({
+      ...store,
+      SMOKE_COMMAND: '${{ inputs.smoke-command }}',
+      TAG: '${{ steps.target.outputs.tag }}',
+      RELEASE_TAG: '${{ steps.target.outputs.tag }}',
+    });
+    expect(smoke?.run).toBe(named(webSteps, 'Smoke')?.run);
+  });
+
+  it('reports whether the release went live, and the tag a failed smoke rolled back to', () => {
+    expect(workflow.on.workflow_call).toHaveProperty('outputs.promoted.value', '${{ jobs.deploy.outputs.promoted }}');
+    expect(workflow.on.workflow_call).toHaveProperty('outputs.rolled-back-to.value', '${{ jobs.rollback.outputs.tag }}');
+  });
+});
+
+// promote-prod.yml redeploys a build to roll back; a store's own rollback lives in promote-extension-prod.yml.
+describe('promote-prod.yml, the web PROD promotion', () => {
+  const workflow = read('.github/workflows/promote-prod.yml');
+
+  it('has no rollback command: a failed smoke redeploys the release marked latest', () => {
+    expect(workflow.on.workflow_call?.inputs).not.toHaveProperty('rollback-command');
+    expect(JSON.stringify(workflow)).not.toContain('rollback-command');
+  });
+});
+
+// The extension kind's promotion, started by hand as promote-web.yml is: the same zip to the PROD item, then the
+// release marked latest, then any newer candidate it replaced put back on the TEST item.
+describe('promote-extension.yml, the extension promotion started by hand', () => {
+  const workflow = read('.github/workflows/promote-extension.yml');
+  const web = read('.github/workflows/promote-web.yml');
+  const { commit, promote, ...rest } = workflow.jobs;
+  const markLatest = rest['mark-latest'];
+  const { candidate, redeploy } = rest;
+  const signingKey = { CWS_SIGNING_KEY: '${{ secrets.CWS_SIGNING_KEY }}' };
+
+  it('is started by hand with the tag to promote, and grants nothing by default', () => {
+    expect(workflow.on).toEqual(web.on);
+    expect(workflow.permissions).toEqual({});
+  });
+
+  it("runs promote-web.yml's jobs, its commit, mark-latest and candidate unchanged", () => {
+    expect(Object.keys(workflow.jobs)).toEqual(Object.keys(web.jobs));
+    expect(commit).toEqual(web.jobs.commit);
+    expect(markLatest).toEqual(web.jobs['mark-latest']);
+    expect(candidate).toEqual(web.jobs.candidate);
+  });
+
+  it("promotes the zip through promote-extension-prod.yml with the project's npm scripts and the signing key", () => {
+    expect(promote?.needs).toBe('commit');
+    expect(promote?.uses).toBe('$/.github/workflows/promote-extension-prod.yml');
+    expect(promote?.with).toEqual({
+      tag: '${{ inputs.tag }}',
+      sha: '${{ needs.commit.outputs.sha }}',
+      'asset-name': 'extension.zip',
+      'deploy-command': 'npm run deploy:release -- prod',
+      'smoke-command': 'npm run test:smoke -- prod',
+      'rollback-command': 'npm run rollback:release -- prod',
+    });
+    expect(promote?.permissions).toEqual({ ...web.jobs.promote?.permissions, 'id-token': 'write' });
+    expect(promote?.secrets).toEqual(signingKey);
+  });
+
+  it('puts the candidate back on the TEST item from its release, only when there is one', () => {
+    expect(redeploy?.needs).toBe('candidate');
+    expect(redeploy?.if).toBe("${{ needs.candidate.outputs.tag != '' }}");
+    expect(redeploy?.uses).toBe('$/.github/workflows/deploy-test-extension.yml');
+    expect(redeploy?.with).toEqual({
+      tag: '${{ needs.candidate.outputs.tag }}',
+      sha: '${{ needs.candidate.outputs.sha }}',
+      'asset-name': 'extension.zip',
+      environment: 'test',
+      'deploy-command': 'npm run deploy:release -- test',
+      'smoke-command': 'npm run test:smoke -- test',
+    });
+    expect(redeploy?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read', 'id-token': 'write' });
+    expect(redeploy?.secrets).toEqual(signingKey);
+  });
+});

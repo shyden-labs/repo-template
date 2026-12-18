@@ -1,0 +1,21 @@
+# STUB (shyden-labs/repo-template#318, B4 step 3): the trigger only, so its tests fail by name first.
+name: promote-extension
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to promote, vX.Y.Z.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  commit:
+    name: commit
+    if: ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Not built yet
+        run: exit 1

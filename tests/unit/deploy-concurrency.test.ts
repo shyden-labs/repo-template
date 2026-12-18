@@ -22,6 +22,9 @@ describe.each([
   ['.github/workflows/deploy-test.yml', 'deploy', '${{ inputs.environment }}'],
   ['.github/workflows/promote-prod.yml', 'deploy', '${{ inputs.prod-environment }}'],
   ['.github/workflows/promote-prod.yml', 'rollback', '${{ inputs.prod-environment }}'],
+  ['.github/workflows/deploy-test-extension.yml', 'deploy', '${{ inputs.environment }}'],
+  ['.github/workflows/promote-extension-prod.yml', 'deploy', '${{ inputs.prod-environment }}'],
+  ['.github/workflows/promote-extension-prod.yml', 'rollback', '${{ inputs.prod-environment }}'],
 ])('%s, job %s', (file, name, environment) => {
   const job = jobsOf(file)[name];
 

@@ -1,0 +1,112 @@
+# STUB (shyden-labs/repo-template#318, B4 step 3): the interface only, so its tests fail by name first.
+name: promote-extension-prod
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag being promoted.
+        type: string
+        required: true
+      sha:
+        description: The tag's commit, which the gate checks.
+        type: string
+        required: true
+      signoff-context:
+        description: The device sign-off's status context; empty means `release / device-sign-off`.
+        type: string
+        default: ''
+      signoff-app:
+        description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
+        type: string
+        default: ''
+      required-checks:
+        description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
+        type: string
+        default: ''
+      test-environment:
+        description: The environment whose deployment record the 24-hour soak is read from.
+        type: string
+        default: test
+      prod-environment:
+        description: The PROD environment, whose required reviewer (Shyden) approves each deploy and rollback.
+        type: string
+        default: prod
+      asset-name:
+        description: The release asset holding the build.
+        type: string
+        required: true
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
+        type: string
+        required: true
+      smoke-command:
+        description: >-
+          The smoke run against PROD just deployed. RELEASE_TAG holds the tag it should find live: the tag
+          promoted, or after a failed smoke the tag rolled back to.
+        type: string
+        required: true
+      dry-run:
+        description: The self-test's mode, taking the build from artifact-id and sha256 instead of a release.
+        type: boolean
+        default: false
+      artifact-id:
+        description: With dry-run, the workflow artifact holding the build.
+        type: string
+        default: ''
+      sha256:
+        description: With dry-run, the build's SHA-256.
+        type: string
+        default: ''
+      rollback-command:
+        description: >-
+          Rolls PROD back through the store's own API, with ROLLBACK_TO set to the tag rolled back to and the
+          store credentials in CWS_ACCESS_TOKEN, CWS_PUBLISHER_ID and CWS_ITEM_ID.
+        type: string
+        required: true
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The environment's private key that signs the build into a CRX (verified uploads). The caller passes it
+          by name: GitHub gives a reusable workflow no environment secret its caller did not pass. Optional:
+          without it the zip is deployed as built.
+        required: false
+    outputs:
+      promoted:
+        description: "'true' when the build went live on PROD and its smoke passed."
+        value: ${{ jobs.deploy.outputs.promoted }}
+      rolled-back-to:
+        description: The tag a failed PROD smoke rolled back to, when it did.
+        value: ${{ jobs.rollback.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      promoted: ''
+    steps:
+      - name: Not built yet
+        run: exit 1
+
+  rollback:
+    name: rollback
+    needs: deploy
+    if: ${{ failure() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tag: ''
+    steps:
+      - name: Not built yet
+        run: exit 1
