@@ -57,9 +57,13 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
       - uses: $/.github/actions/template-root
+      # The checker's packages come from the template's own lockfile, so a calling project need not have them.
       - name: Install
         timeout-minutes: 10
-        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+        working-directory: ${{ env.TEMPLATE_ROOT }}
+        run: |
+          node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+          node "$TEMPLATE_ROOT/scripts/workflow-lint/build.ts"
       # The runner image ships shellcheck 0.9.0, and Dependabot cannot track a binary, so the latest release is
       # read from GitHub's API each run; its archive is refused unless its SHA-256 matches the digest the API
       # publishes for it, and is cached under its version.
@@ -127,7 +131,7 @@ jobs:
         run: |
           ~/.local/bin/shellcheck --version
           read -ra paths <<< "$EXISTING_PATHS"
-          npm run workflow-lint -- "${paths[@]}"
+          node "$TEMPLATE_ROOT/scripts/workflow-lint/dist/lint.mjs" "${paths[@]}"
       # Its default never fails, and uploads to code scanning instead; annotations need advanced security off.
       # It and the lockfile check run even when an earlier check failed, so one run names every finding.
       - name: zizmor
