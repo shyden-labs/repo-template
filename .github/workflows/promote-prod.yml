@@ -141,8 +141,10 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       - uses: $/.github/actions/template-root
+        id: template
       - name: The PROD gate
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ inputs.sha }}
           SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
@@ -202,8 +204,11 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Take the dry run's build
         if: ${{ inputs.dry-run }}
@@ -366,13 +371,17 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: The release to roll back to
         id: target
         working-directory: .
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$(node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --rollback-target)"

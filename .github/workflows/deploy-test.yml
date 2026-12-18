@@ -133,8 +133,11 @@ jobs:
           package-manager-cache: false
       # The commands run the project's own tools (cf), so its packages are installed.
       - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Take the build from this run's artifact, or a whole release
         id: source

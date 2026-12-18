@@ -115,9 +115,11 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       - uses: $/.github/actions/template-root
+        id: template
       - name: The candidate the promoted release replaced on TEST
         id: candidate
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |

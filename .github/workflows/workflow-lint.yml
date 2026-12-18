@@ -57,10 +57,13 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
       - uses: $/.github/actions/template-root
+        id: template
       # The checker's packages come from the template's own lockfile, so a calling project need not have them.
       - name: Install
         timeout-minutes: 10
-        working-directory: ${{ env.TEMPLATE_ROOT }}
+        working-directory: ${{ steps.template.outputs.path }}
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: |
           node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
           node "$TEMPLATE_ROOT/scripts/workflow-lint/build.ts"
@@ -127,6 +130,7 @@ jobs:
           install -m 0755 "$RUNNER_TEMP/shellcheck-$VERSION/shellcheck" ~/.local/bin/shellcheck
       - name: GitHub's checker and shellcheck
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           EXISTING_PATHS: ${{ steps.files.outputs.found }}
         run: |
           ~/.local/bin/shellcheck --version

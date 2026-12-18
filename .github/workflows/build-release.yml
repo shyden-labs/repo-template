@@ -78,8 +78,11 @@ jobs:
           package-manager-cache: false
       # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
       - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Build
         env:

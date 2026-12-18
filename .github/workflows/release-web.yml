@@ -47,8 +47,10 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
       - uses: $/.github/actions/template-root
+        id: template
       - name: The entry gate
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
         run: node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry
 
@@ -111,8 +113,10 @@ jobs:
           exit 1
       # Drafts, uploads the build, then publishes (GitHub's documented order for immutable releases).
       - uses: $/.github/actions/template-root
+        id: template
       - name: Publish the pre-release
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node "$TEMPLATE_ROOT/scripts/release-publish.ts" "$GITHUB_REF_NAME" build/build.tgz

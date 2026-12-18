@@ -180,7 +180,11 @@ describe('release-web.yml, the tag entry workflow', () => {
     expect(step).toHaveLength(1);
     expect(step[0]?.run).toContain('"$GITHUB_REF_NAME" build/build.tgz');
     expect(step[0]?.run).not.toContain('--dry-run');
-    expect(step[0]?.env).toEqual({ GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' });
+    expect(step[0]?.env).toEqual({
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      GH_TOKEN: '${{ github.token }}',
+      GH_REPO: '${{ github.repository }}',
+    });
   });
 
   it('restores no cache in the job that publishes', () => {

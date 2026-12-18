@@ -87,8 +87,11 @@ jobs:
           cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
       # npm ci that fails on any warning npm prints (Shyden's warnings rule; npm has no such option).
       - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Build
         run: npm run build
@@ -152,8 +155,11 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
       - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Integration tests
         run: npm run test:integration
@@ -208,8 +214,10 @@ jobs:
           package-manager-cache: false
       # The title and author reach the script only through the environment, never spliced into the script.
       - uses: $/.github/actions/template-root
+        id: template
       - name: The title ends with its ticket
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           TITLE: ${{ inputs.pr-title || github.event.pull_request.title }}
           AUTHOR: ${{ inputs.pr-author || github.event.pull_request.user.login }}
         run: node "$TEMPLATE_ROOT/scripts/pr-title.ts"
