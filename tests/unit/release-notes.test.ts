@@ -98,12 +98,14 @@ describe('main', () => {
   });
 
   it('reads the commits since the last live release, then each ticket, and prints the draft', () => {
+    run.mockReturnValueOnce('v0.3.0-rc.1\n');
     run.mockReturnValueOnce(JSON.stringify([{ tagName: 'v0.2.0' }]));
     run.mockReturnValueOnce('feat: a (Refs #7) (#40)\n\nRefs shyden-labs/demo#7\0fix: b (Refs #9) (#41)\0');
     run.mockReturnValueOnce(JSON.stringify({ title: 'Sync saves', body: '## Story\nAs a player, I want saves to sync.' }));
     run.mockReturnValueOnce(JSON.stringify({ title: 'Fix a crash', body: 'no story' }));
     expect(main(['shyden-labs/demo', 'v0.3.0-rc.1'], say)).toBe(0);
     expect(calls()).toEqual([
+      ['/fixed/git', ['tag', '--list', 'v0.3.0-rc.1']],
       [
         '/fixed/gh',
         ['release', 'list', '-R', 'shyden-labs/demo', '--exclude-drafts', '--exclude-pre-releases', '--limit', '1', '--json', 'tagName'],
@@ -118,6 +120,7 @@ describe('main', () => {
 
   it('writes to stdout when no writer is given', () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    run.mockReturnValueOnce('v0.1.0\n');
     run.mockReturnValueOnce('[]');
     run.mockReturnValueOnce('');
     expect(main(['shyden-labs/demo', 'v0.1.0'])).toBe(0);
@@ -126,10 +129,25 @@ describe('main', () => {
   });
 
   it('reads every commit up to the tag when nothing has gone live yet', () => {
+    run.mockReturnValueOnce('v0.1.0\n');
     run.mockReturnValueOnce('[]');
     run.mockReturnValueOnce('');
     expect(main(['shyden-labs/demo', 'v0.1.0'], say)).toBe(0);
-    expect(calls()[1]).toEqual(['/fixed/git', ['log', '--format=%B%x00', 'v0.1.0']]);
+    expect(calls()[2]).toEqual(['/fixed/git', ['log', '--format=%B%x00', 'v0.1.0']]);
     expect(out.join('')).toContain('No ticket landed since the last live release.');
+  });
+
+  it('names a tag that does not exist and how to proceed, and drafts nothing', () => {
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    run.mockReturnValueOnce('');
+    expect(main(['shyden-labs/demo', 'v0.4.0'], say)).toBe(1);
+    expect(write.mock.calls).toEqual([
+      [
+        'No tag v0.4.0 in this checkout. If it is on GitHub, run `git fetch --tags`; to draft before the release, tag HEAD locally first with `git tag v0.4.0`.\n',
+      ],
+    ]);
+    expect(calls()).toEqual([['/fixed/git', ['tag', '--list', 'v0.4.0']]]);
+    expect(out).toEqual([]);
+    write.mockRestore();
   });
 });

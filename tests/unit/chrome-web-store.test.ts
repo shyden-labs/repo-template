@@ -658,6 +658,22 @@ describe('what the store leaves out', () => {
 });
 
 describe('failures that are not refusals', () => {
+  // The entry workflows run `npm run test:smoke -- test`, and npm appends the name to the script's command
+  // (shyden-labs/repo-template#416).
+  it.each(['test', 'prod'])('the environment name npm appends, %s, changes nothing', async (name) => {
+    const out = io();
+    const { fetchFn } = store({});
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3', name, '--dry-run'], ENV, fetchFn, out)).toBe(0);
+    expect(errorLines(out.lines)).toEqual([]);
+  });
+
+  it.each([[['staging']], [['test', 'prod']]])('any other extra argument fails with the usage: %j', async (extra) => {
+    const out = io();
+    const { fetchFn } = store({});
+    expect(await run(['status', '--item', ITEM, '--version', '1.2.3', '--dry-run', ...extra], ENV, fetchFn, out)).toBe(1);
+    expect(errorLines(out.lines)).toEqual([`::error title=chrome-web-store::${USAGE}`]);
+  });
+
   it('an unknown flag fails with the usage', async () => {
     const out = io();
     const { fetchFn } = store({});

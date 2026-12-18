@@ -59,7 +59,7 @@ sha="$(gh api repos/shyden-labs/repo-template/commits/$tag --jq .sha)"
 for f in pull-request.yml release-web.yml promote-web.yml daily.yml visual-capture.yml; do
   gh api "repos/shyden-labs/repo-template/contents/.github/workflows/$f?ref=$tag" --jq .content | base64 --decode |
     sed -e "s#uses: \$/.github/workflows/\([a-z-]*\.yml\)#uses: shyden-labs/repo-template/.github/workflows/\1@$sha \# $tag#" \
-        -e "s#uses: \$/.github/actions/template-root#uses: shyden-labs/repo-template/.github/actions/template-root@$tag#" \
+        -e "s#uses: \$/.github/actions/\([a-z-]*\)#uses: shyden-labs/repo-template/.github/actions/\1@$tag#" \
     > ".github/workflows/$f"
 done
 ```
@@ -72,10 +72,19 @@ Then, by hand:
 3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
    entry is what keeps the template current: Dependabot reads each call's SHA and version comment,
    and Dependabot opens a pull request when the template releases. `dependabot-automerge.yml` merges a patch or minor bump once every
-   required check is green (Shyden, 2026-12-18: every green template bump, 0.x included).
-4. Copy `docker/node/Dockerfile` (the one exact Node version CI reads, the project's own) and, for a web app,
+   required check is green (Shyden, 2026-12-18: every green template bump, 0.x included). Keep the entry's
+   `cooldown.exclude` and its `repo-template` group: without the first, a template release waits 7 days like
+   anyone else's, and without the second a minor release opens a pull request for each workflow called
+   (shyden-labs/repo-template#413).
+4. Settle every package that has an install script, under `allowScripts` in the root `package.json`. npm skips the
+   script of any package not listed there and warns about it, and `npm-ci.ts` fails an install on any warning
+   (shyden-labs/repo-template#410). `npm install-scripts ls` lists the undecided ones. Refuse each with
+   `npm install-scripts deny <package>` (a `false` entry) unless the project breaks without its script; then read
+   the script and use `npm install-scripts approve <package>`, which allows only the version installed. npm's own
+   description: docs.npmjs.com/cli/commands/npm-install-scripts. repo-template denies all of its own.
+5. Copy `docker/node/Dockerfile` (the one exact Node version CI reads, the project's own) and, for a web app,
    `workers/front-door/` (an npm workspace: add `workers/front-door` to `package.json`'s `workspaces`).
-5. Run `gh actions-lock`: the "Require lockfile" policy refuses to start any workflow missing from
+6. Run `gh actions-lock`: the "Require lockfile" policy refuses to start any workflow missing from
    `.github/workflows/actions.lock`. A call to a reusable workflow is not in it (repo-template's own lockfile
    covers what runs inside), so a Dependabot bump of the template leaves the lockfile as it is.
 
@@ -93,6 +102,22 @@ Two things the first switch tripped on (playwright-devices, 2026-12-18):
 - `pr-title` fails a pull request whose title has no Conventional Commits prefix (`feat:`, `fix:`, `docs:`, …).
 - `dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot's, so a session's
   merge hook that refuses a skipped check needs Shyden's approval for that check by name.
+
+### A browser extension's store setup
+
+- Give TEST and PROD a different signing key for each store item, each kept as `CWS_SIGNING_KEY` in its own
+  environment. With verified uploads on, the store refuses a package not signed with the item's own key, so a TEST
+  job cannot upload to PROD.
+- The jobs sign in to Google with no stored key, through Workload Identity Federation. Set the provider's attribute
+  condition to the two environments alone. Every job with `id-token: write` can ask GitHub for a token, and the pull
+  request checks hold it for Codecov, so a condition naming only the repository would let a pull request sign in:
+
+  ```text
+  assertion.sub in ['repo:<owner>/<repo>:environment:test', 'repo:<owner>/<repo>:environment:prod']
+  ```
+
+- `RELEASE_TAG` holds the tag being deployed in every deploy and smoke command. It is not always the run's own tag:
+  a promotion can put a newer candidate back on TEST.
 
 ### A library's npm setup
 
@@ -197,8 +222,8 @@ As the operator, in Shyden's own terminal (rulesets and environments need admin 
 node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id> ...
 ```
 
-- `--kind web` for a web app, which creates the `dev`, `test` and `prod` environments; `--kind starter` for
-  a repository that deploys nothing.
+- `--kind web` for a web app or a browser extension, which creates the `dev`, `test` and `prod` environments;
+  `--kind starter` for a repository that deploys nothing.
 - `--release-app` is the ID of the project's own App (its settings page on GitHub, "App ID"). Only that App
   can then create, move or delete a `v*` tag, so nobody else can start a release.
 - One `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368,
@@ -292,7 +317,9 @@ roll back. Do the switch between releases, with nothing waiting to go to product
 7. **Each old deploy or rollback workflow goes only in the pull request that adds its replacement**,
    together with everything step 3 kept for it: the preview and DEV workflows replace the old DEV deploy
    (template v0.2.0); the release, TEST, PROD and rollback workflows replace the old release, PROD deploy
-   and rollback (v0.3.0). Until then the old ones stay.
+   and rollback (v0.3.0). Until then the old ones stay. The template's deploy workflows expect Workers: a
+   project still on Cloudflare Pages first moves each environment to Workers, as
+   [Moving a project from Cloudflare Pages to Workers](pages-to-workers.md) says.
 
 A project whose `main` still moves by merge commit from `develop` keeps that ruleset until step 4: switching
 `main` to squash only earlier would refuse its own step 2.
@@ -334,8 +361,8 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `db:bookmark` | `release-web.yml`, `promote-web.yml` | Saves a point to restore the given environment's data to, printing it on its last line (for D1, `cf d1 time-travel get-bookmark <database-id>`). | None: repo-template has no site. |
 | `db:migrate` | `release-web.yml`, `promote-web.yml` | Migrates the given environment's data before the build goes live (for D1, `cf d1 migrations apply <database-id>`). | None: repo-template has no site. |
 | `db:restore` | `release-web.yml`, `promote-web.yml` | Restores the given environment's data to `$BOOKMARK` after a failed migration (for D1, `cf d1 time-travel restore <database-id> --bookmark "$BOOKMARK" --force`). | None: repo-template has no site. |
-| `deploy:release` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`; for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item "$CWS_ITEM_ID" --version "${GITHUB_REF_NAME#v}"`). | None: repo-template has no site. |
+| `deploy:release` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`; for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item "$CWS_ITEM_ID" --version "${RELEASE_TAG#v}"`). | None: repo-template has no site. |
 | `db:seed` | `release-web.yml`, `promote-web.yml` | Seeds TEST's data after its deploy. | None: repo-template has no site. |
-| `test:smoke` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | A few fast checks that the environment just deployed is healthy (for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item "$CWS_ITEM_ID" --version "${RELEASE_TAG:-$GITHUB_REF_NAME}"` with the `v` taken off). | None: repo-template has no site. |
+| `test:smoke` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | A few fast checks that the environment just deployed is healthy (for a browser extension, `node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item "$CWS_ITEM_ID" --version "${RELEASE_TAG#v}"`). | None: repo-template has no site. |
 | `test:suites` | `release-web.yml`, `promote-web.yml` | Every failing end-to-end and integration test, run against TEST. | None: repo-template has no site. |
 | `rollback:release` | `promote-extension.yml` | Rolls the PROD store item back to `$ROLLBACK_TO` after a failed smoke; a browser extension only (`node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" rollback --item "$CWS_ITEM_ID" --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed"`). | None: repo-template has no extension. |

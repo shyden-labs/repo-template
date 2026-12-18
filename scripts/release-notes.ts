@@ -74,6 +74,14 @@ export function main(args: string[], say: (text: string) => void = (text) => voi
   }
   const tool = (name: 'gh' | 'git', toolArgs: string[]): string => execFileSync(toolPath(name), toolArgs, { encoding: 'utf8' });
 
+  // Git's own failure on an unknown tag is a stack trace that names no way on (shyden-labs/repo-template#360).
+  if (tool('git', ['tag', '--list', tag]).trim() === '') {
+    process.stderr.write(
+      `No tag ${tag} in this checkout. If it is on GitHub, run \`git fetch --tags\`; to draft before the release, tag HEAD locally first with \`git tag ${tag}\`.\n`,
+    );
+    return 1;
+  }
+
   const live = JSON.parse(
     tool('gh', ['release', 'list', '-R', repo, '--exclude-drafts', '--exclude-pre-releases', '--limit', '1', '--json', 'tagName']),
   ) as { tagName: string }[];
