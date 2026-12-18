@@ -1,0 +1,93 @@
+# A pull request's own DEV preview (shyden-labs/repo-template#312; design, checks item 6): a Cloudflare Workers Preview
+# `t<n>` under the DEV Worker `<product>-dev`, with its own D1 database `<product>-dev-t<n>`, reached at
+# https://<n>-dev.<domain> through the front door. `n` is the ticket in the title (scripts/preview.ts). In order: one
+# preview per ticket, and a free slot; the database, made on the first push; the project's migration, seed and deploy;
+# the smoke; then the end-to-end and integration suites against the preview. sweep-previews.yml removes it.
+name: deploy-preview
+on:
+  workflow_call:
+    inputs:
+      product:
+        description: The product's name; its DEV Worker is <product>-dev.
+        type: string
+        required: true
+      domain:
+        description: The product's own domain; the preview answers at <n>-dev.<domain>.
+        type: string
+        required: true
+      environment:
+        description: The GitHub environment holding the DEV credentials.
+        type: string
+        default: dev
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      slot-cap:
+        description: How many previews may exist at once. Cloudflare's free plan allows 10 D1 databases; DEV and TEST hold two.
+        type: number
+        default: 8
+      migrate-command:
+        description: Migrates the preview's database, DATABASE_ID (for D1, cf d1 migrations apply "$DATABASE_ID"); empty for none.
+        type: string
+        default: ''
+      seed-command:
+        description: Seeds the preview's database, DATABASE_ID; empty for none.
+        type: string
+        default: ''
+      deploy-command:
+        description: Builds and deploys the preview PREVIEW_NAME, bound to DATABASE_NAME (for a Worker, cf previews deploy --preview-name "$PREVIEW_NAME").
+        type: string
+        required: true
+      smoke-command:
+        description: The smoke run against the preview, at BASE_URL.
+        type: string
+        required: true
+      suites-command:
+        description: The end-to-end and integration suites against the preview, at BASE_URL; empty for none.
+        type: string
+        default: ''
+      cf-command:
+        description: Runs Cloudflare's CLI; the self-test passes a stand-in.
+        type: string
+        default: node_modules/.bin/cf
+      pr-title:
+        description: The pull request's title; empty means the event's.
+        type: string
+        default: ''
+      pr-author:
+        description: The pull request's author; empty means the event's.
+        type: string
+        default: ''
+      pr-number:
+        description: The pull request's number; empty means the event's.
+        type: string
+        default: ''
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The DEV account's Cloudflare API token, given only to the steps that act on Cloudflare.
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The DEV account's Cloudflare account ID, given only to the steps that act on Cloudflare.
+        required: false
+      ACCESS_CLIENT_ID:
+        description: The Cloudflare Access service token's client ID, given only to the smoke and the suites.
+        required: false
+      ACCESS_CLIENT_SECRET:
+        description: The Cloudflare Access service token's secret, given only to the smoke and the suites.
+        required: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Not built yet
+        run: exit 1

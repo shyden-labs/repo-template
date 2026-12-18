@@ -20,10 +20,12 @@ interface Workflow {
 }
 
 const SECRETS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'] as const;
-const FILES = ['.github/workflows/deploy-test.yml', '.github/workflows/promote-prod.yml'];
+const FILES = ['deploy-test.yml', 'promote-prod.yml', 'deploy-preview.yml', 'sweep-previews.yml', 'deploy-worker.yml'].map(
+  (file) => `.github/workflows/${file}`,
+);
 
 const read = (file: string): Workflow => parse(readFileSync(file, 'utf8')) as Workflow;
-const CLOUDFLARE_COMMANDS = ['BOOKMARK_COMMAND', 'MIGRATE_COMMAND', 'DEPLOY_COMMAND', 'SEED_COMMAND'];
+const CLOUDFLARE_COMMANDS = ['BOOKMARK_COMMAND', 'MIGRATE_COMMAND', 'DEPLOY_COMMAND', 'SEED_COMMAND', 'CF_COMMAND'];
 const runsCommand = (step: Step): boolean => Object.keys(step.env ?? {}).some((key) => CLOUDFLARE_COMMANDS.includes(key));
 const stepsOf = (workflow: Workflow): Array<[string, Step]> =>
   Object.entries(workflow.jobs).flatMap(([job, { steps = [] }]) =>
@@ -53,6 +55,28 @@ describe.each(FILES)('%s', (file) => {
   it('gives neither secret to any other step, the smoke and the suites included', () => {
     for (const [where, step] of stepsOf(workflow).filter(([, s]) => !runsCommand(s))) {
       expect(JSON.stringify(step), `${where} sees a Cloudflare secret`).not.toMatch(/CLOUDFLARE_/);
+    }
+  });
+});
+
+// DEV sits behind Cloudflare Access, so its smoke and suites sign in with a service token (the v0.2.0 design); no
+// other step sees it (shyden-labs/repo-template#312).
+describe.each(['deploy-preview.yml', 'deploy-worker.yml'])("%s, DEV's Access service token", (name) => {
+  const workflow = read(`.github/workflows/${name}`);
+  const ACCESS = ['ACCESS_CLIENT_ID', 'ACCESS_CLIENT_SECRET'] as const;
+  const visits = (step: Step): boolean => ['SMOKE_COMMAND', 'SUITES_COMMAND'].some((key) => key in (step.env ?? {}));
+
+  it('reaches every step that visits the deployed site', () => {
+    const visiting = stepsOf(workflow).filter(([, step]) => visits(step));
+    expect(visiting.length).toBeGreaterThan(0);
+    for (const [where, step] of visiting) {
+      for (const secret of ACCESS) expect(step.env?.[secret], `${where} lacks ${secret}`).toBe(`\${{ secrets.${secret} }}`);
+    }
+  });
+
+  it('reaches no other step', () => {
+    for (const [where, step] of stepsOf(workflow).filter(([, s]) => !visits(s))) {
+      expect(JSON.stringify(step), `${where} sees the Access token`).not.toMatch(/ACCESS_CLIENT_/);
     }
   });
 });

@@ -1534,3 +1534,276 @@ jobs:
               { echo "::error title=self-test library-no-build::the stage never said: The tarball has no $missing"; failed=1; }
           done
           exit "$failed"
+
+  # The previews (shyden-labs/repo-template#312). Nothing reaches Cloudflare: a stand-in passes each cf call through the
+  # real cf with --dry-run, which refuses a wrong argument, and answers from a list it keeps. The open pull requests
+  # are this repository's own, so the cases that need one use the pull request under test.
+  preview-number:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      n: ${{ steps.number.outputs.n }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: The preview number of the pull request under test
+        id: number
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          n="$(node scripts/preview.ts number)"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+
+  # A first push: the database is made, migrated and seeded, and each command sees its own preview's names.
+  preview-pass:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/deploy-preview.yml
+    with:
+      product: preview-pass
+      domain: example.com
+      environment: ''
+      pr-title: 'feat: a stand-in (Refs #999901)'
+      pr-author: self-test
+      pr-number: '999999'
+      cf-command: FIXTURE_DATABASES='preview-pass-dev' bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+      migrate-command: '[ "$DATABASE_ID" = uuid-preview-pass-dev-t999901 ] && node_modules/.bin/cf d1 migrations apply "$DATABASE_ID" --dry-run'
+      seed-command: '[ "$DATABASE_NAME" = preview-pass-dev-t999901 ] && echo seeded'
+      deploy-command: '[ "$PREVIEW_NAME" = t999901 ] && cd workers/front-door && ../../node_modules/.bin/cf previews deploy --preview-name "$PREVIEW_NAME" --dry-run'
+      smoke-command: '[ "$BASE_URL" = https://999901-dev.example.com ]'
+      suites-command: '[ "$BASE_URL" = https://999901-dev.example.com ]'
+
+  # A later push: the preview's database is there, so it is used again, and a failing smoke fails the job.
+  preview-fail-smoke:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/deploy-preview.yml
+    with:
+      product: preview-fail-smoke
+      domain: example.com
+      environment: ''
+      pr-title: 'feat: a stand-in (Refs #999902)'
+      pr-author: self-test
+      pr-number: '999999'
+      cf-command: FIXTURE_DATABASES='preview-fail-smoke-dev-t999902' bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+      deploy-command: '[ "$DATABASE_ID" = uuid-preview-fail-smoke-dev-t999902 ]'
+      smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
+      suites-command: echo suites
+
+  # Every slot is taken by another preview, so nothing is made or deployed.
+  preview-over-cap:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/deploy-preview.yml
+    with:
+      product: preview-over-cap
+      domain: example.com
+      environment: ''
+      slot-cap: 1
+      pr-title: 'feat: a stand-in (Refs #999903)'
+      pr-author: self-test
+      pr-number: '999999'
+      cf-command: FIXTURE_DATABASES='preview-over-cap-dev-t999904' bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+      deploy-command: echo deployed
+      smoke-command: echo smoked
+
+  # The pull request under test already holds this ticket's preview, so a second one naming the ticket is refused.
+  preview-duplicate:
+    needs: preview-number
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/deploy-preview.yml
+    with:
+      product: preview-duplicate
+      domain: example.com
+      environment: ''
+      pr-title: 'feat: a stand-in (Refs #${{ needs.preview-number.outputs.n }})'
+      pr-author: self-test
+      pr-number: '999999'
+      cf-command: FIXTURE_DATABASES='preview-duplicate-dev' bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+      deploy-command: echo deployed
+      smoke-command: echo smoked
+
+  # Removes the preview no open pull request names, and keeps the one the pull request under test names, and DEV main.
+  sweep-pass:
+    needs: preview-number
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/sweep-previews.yml
+    with:
+      product: sweep-pass
+      environment: ''
+      cf-command: >-
+        FIXTURE_DATABASES='sweep-pass-dev sweep-pass-dev-t999905 sweep-pass-dev-t${{ needs.preview-number.outputs.n }}'
+        bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+
+  # A preview whose deploy never succeeded has a database but nothing to delete at Cloudflare: the database still goes,
+  # so its slot is freed, and the job fails so that the miss is seen.
+  sweep-no-preview:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/sweep-previews.yml
+    with:
+      product: sweep-no-preview
+      environment: ''
+      cf-command: >-
+        FIXTURE_NO_PREVIEW=1 FIXTURE_DATABASES='sweep-no-preview-dev-t999906'
+        bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+
+  sweep-nothing:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/sweep-previews.yml
+    with:
+      product: sweep-nothing
+      environment: ''
+      cf-command: FIXTURE_DATABASES='sweep-nothing-dev' bash "$GITHUB_WORKSPACE/tests/fixtures/ci/preview/cf.sh"
+
+  # deploy-worker.yml: the front door itself, built and checked by the real cf, and a smoke that fails.
+  worker-pass:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/deploy-worker.yml
+    with:
+      environment: ''
+      migrate-command: node_modules/.bin/cf d1 migrations apply uuid --dry-run
+      deploy-command: cd workers/front-door && ../../node_modules/.bin/cf deploy --dry-run
+      smoke-command: echo smoked
+
+  worker-fail-smoke:
+    needs: worker-pass
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/deploy-worker.yml
+    with:
+      environment: ''
+      deploy-command: echo deployed
+      smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
+
+  assert-previews:
+    needs:
+      - preview-pass
+      - preview-fail-smoke
+      - preview-over-cap
+      - preview-duplicate
+      - sweep-pass
+      - sweep-no-preview
+      - sweep-nothing
+      - worker-pass
+      - worker-fail-smoke
+    if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Each case ended as expected, at its own step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "preview-pass / deploy" "preview-fail-smoke / deploy" "preview-over-cap / deploy" "preview-duplicate / deploy" \
+            "sweep-pass / remove t999905" "sweep-no-preview / remove t999906" \
+            "worker-pass / deploy" "worker-fail-smoke / deploy")"
+          failed=0
+          check() {
+            local got
+            got="$(jq -r --arg name "$1" '.[$name] | "\(.result) \(.outputs.targets // "")"' <<<"$RESULTS")"
+            if [ "${got% }" != "$2" ]; then
+              echo "::error title=self-test $1::ended '${got% }', expected '$2'"
+              failed=1
+            fi
+          }
+          expect_step() {
+            local job="$1" step="$2" expected="$3" got
+            got="$(jq -r --arg job "$job" --arg step "$step" \
+              'select(.name | endswith($job)) | .steps[] | select(.name == $step) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test previews::step '$step' of '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          check preview-pass success
+          check preview-fail-smoke failure
+          check preview-over-cap failure
+          check preview-duplicate failure
+          check sweep-pass 'success [999905]'
+          check sweep-no-preview 'failure [999906]'
+          check sweep-nothing 'success []'
+          check worker-pass success
+          check worker-fail-smoke failure
+          for step in 'One preview per ticket, and a free slot' "The preview's database" Migrate Seed Deploy Smoke 'End-to-end and integration suites'; do
+            expect_step "preview-pass / deploy" "$step" success
+          done
+          expect_step "preview-fail-smoke / deploy" Deploy success
+          expect_step "preview-fail-smoke / deploy" Migrate skipped
+          expect_step "preview-fail-smoke / deploy" Smoke failure
+          expect_step "preview-fail-smoke / deploy" 'End-to-end and integration suites' skipped
+          for job in preview-over-cap preview-duplicate; do
+            expect_step "$job / deploy" 'One preview per ticket, and a free slot' failure
+            expect_step "$job / deploy" "The preview's database" skipped
+            expect_step "$job / deploy" Deploy skipped
+          done
+          expect_step "worker-pass / deploy" Migrate success
+          expect_step "worker-pass / deploy" Deploy success
+          expect_step "worker-fail-smoke / deploy" Deploy success
+          expect_step "worker-fail-smoke / deploy" Smoke failure
+          expect_step "sweep-pass / remove t999905" 'Delete the preview' success
+          expect_step "sweep-pass / remove t999905" 'Delete the database' success
+          expect_step "sweep-no-preview / remove t999906" 'Delete the preview' failure
+          expect_step "sweep-no-preview / remove t999906" 'Delete the database' success
+          exit "$failed"

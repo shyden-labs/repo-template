@@ -18,6 +18,7 @@ workflows:
     '.github/workflows/daily.yml': []
     '.github/workflows/dependabot-automerge.yml':
         - 'dependabot/fetch-metadata@v3.1.0'
+    '.github/workflows/deploy-preview.yml': []
     '.github/workflows/deploy-test-extension.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
@@ -25,6 +26,7 @@ workflows:
     '.github/workflows/deploy-test.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
+    '.github/workflows/deploy-worker.yml': []
     '.github/workflows/extension-dev.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
@@ -58,6 +60,7 @@ workflows:
     '.github/workflows/sonarcloud.yml':
         - 'actions/checkout@v7.0.1'
         - 'sonarsource/sonarqube-scan-action@v8.5.1'
+    '.github/workflows/sweep-previews.yml': []
     '.github/workflows/token-expiry.yml': []
     '.github/workflows/visual-capture.yml': []
     '.github/workflows/visual.yml':

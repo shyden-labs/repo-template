@@ -1,0 +1,55 @@
+# Deploys a Worker and smokes it (shyden-labs/repo-template#312): DEV main on every merge, in the `dev` environment, and
+# the front door from a release tag, in the `prod` environment, which waits for Shyden's approval. In order: the
+# database migrates; the Worker deploys; the smoke runs. Deploys to one environment queue, and none is cancelled.
+name: deploy-worker
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: The GitHub environment deployed to.
+        type: string
+        required: true
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      migrate-command:
+        description: Migrates the environment's database before the deploy; empty for none.
+        type: string
+        default: ''
+      deploy-command:
+        description: Builds and deploys the Worker (cf deploy --mode <environment>).
+        type: string
+        required: true
+      smoke-command:
+        description: The smoke run against the Worker just deployed.
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The environment's Cloudflare API token, given only to the migration and the deploy.
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The environment's Cloudflare account ID, given only to the migration and the deploy.
+        required: false
+      ACCESS_CLIENT_ID:
+        description: The Cloudflare Access service token's client ID, given only to the smoke.
+        required: false
+      ACCESS_CLIENT_SECRET:
+        description: The Cloudflare Access service token's secret, given only to the smoke.
+        required: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Not built yet
+        run: exit 1

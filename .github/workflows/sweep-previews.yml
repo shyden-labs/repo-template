@@ -1,0 +1,51 @@
+# Removes every preview no open pull request names (shyden-labs/repo-template#312): the Workers Preview, then its
+# database. A project calls it when a pull request closes, and daily for what a retitle or a failed run left behind.
+name: sweep-previews
+on:
+  workflow_call:
+    inputs:
+      product:
+        description: The product's name; its DEV Worker is <product>-dev.
+        type: string
+        required: true
+      environment:
+        description: The GitHub environment holding the DEV credentials.
+        type: string
+        default: dev
+      working-directory:
+        description: The project's folder, whose own cf runs.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      cf-command:
+        description: Runs Cloudflare's CLI; the self-test passes a stand-in.
+        type: string
+        default: node_modules/.bin/cf
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The DEV account's Cloudflare API token, given only to the steps that act on Cloudflare.
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The DEV account's Cloudflare account ID, given only to the steps that act on Cloudflare.
+        required: false
+    outputs:
+      targets:
+        description: The preview numbers found to remove, as a JSON list.
+        value: ${{ jobs.find.outputs.targets }}
+
+permissions: {}
+
+jobs:
+  find:
+    name: find
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.find.outputs.targets }}
+    steps:
+      - name: Not built yet
+        id: find
+        run: exit 1
