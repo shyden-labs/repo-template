@@ -72,10 +72,19 @@ Then, by hand:
 3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
    entry is what keeps the template current: Dependabot reads each call's SHA and version comment,
    and Dependabot opens a pull request when the template releases. `dependabot-automerge.yml` merges a patch or minor bump once every
-   required check is green (Shyden, 2026-12-18: every green template bump, 0.x included).
-4. Copy `docker/node/Dockerfile` (the one exact Node version CI reads, the project's own) and, for a web app,
+   required check is green (Shyden, 2026-12-18: every green template bump, 0.x included). Keep the entry's
+   `cooldown.exclude` and its `repo-template` group: without the first, a template release waits 7 days like
+   anyone else's, and without the second a minor release opens a pull request for each workflow called
+   (shyden-labs/repo-template#413).
+4. Settle every package that has an install script, under `allowScripts` in the root `package.json`. npm skips the
+   script of any package not listed there and warns about it, and `npm-ci.ts` fails an install on any warning
+   (shyden-labs/repo-template#410). `npm install-scripts ls` lists the undecided ones. Refuse each with
+   `npm install-scripts deny <package>` (a `false` entry) unless the project breaks without its script; then read
+   the script and use `npm install-scripts approve <package>`, which allows only the version installed. npm's own
+   description: docs.npmjs.com/cli/commands/npm-install-scripts. repo-template denies all of its own.
+5. Copy `docker/node/Dockerfile` (the one exact Node version CI reads, the project's own) and, for a web app,
    `workers/front-door/` (an npm workspace: add `workers/front-door` to `package.json`'s `workspaces`).
-5. Run `gh actions-lock`: the "Require lockfile" policy refuses to start any workflow missing from
+6. Run `gh actions-lock`: the "Require lockfile" policy refuses to start any workflow missing from
    `.github/workflows/actions.lock`. A call to a reusable workflow is not in it (repo-template's own lockfile
    covers what runs inside), so a Dependabot bump of the template leaves the lockfile as it is.
 
