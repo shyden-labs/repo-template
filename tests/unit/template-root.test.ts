@@ -10,8 +10,10 @@ import { parse } from 'yaml';
  * Reading a file is not a process or a connection, so this stays a unit test.
  */
 interface Step {
+  id?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, string>;
 }
 interface Job {
   steps?: Step[];
@@ -20,6 +22,12 @@ interface Job {
 const WORKFLOWS = '.github/workflows';
 const ACTION = '.github/actions/template-root/action.yml';
 const USES_ROOT = '$/.github/actions/template-root';
+/** Each step that runs a template script reads the action's output into TEMPLATE_ROOT. */
+const FROM_OUTPUT = '${{ steps.template.outputs.path }}';
+const usesTemplateRoot = (s: Step): boolean => s.uses === USES_ROOT && s.id === 'template';
+/** A step naming $TEMPLATE_ROOT whose env does not set it from the action's output. */
+const unset = (job: Job): Step[] =>
+  (job.steps ?? []).filter((s) => /\$\{?TEMPLATE_ROOT/.test(s.run ?? '') && s.env?.['TEMPLATE_ROOT'] !== FROM_OUTPUT);
 /** The template's own proof, never called by a project. */
 const TEMPLATE_ONLY = new Set(['self-test.yml']);
 
@@ -41,8 +49,11 @@ describe('the template-root action', () => {
   it('sets TEMPLATE_ROOT from the action path and checks the scripts are there', () => {
     const action = existsSync(ACTION) ? readFileSync(ACTION, 'utf8') : '';
     expect(action).toContain('GITHUB_ACTION_PATH');
-    expect(action).toContain('TEMPLATE_ROOT=');
-    expect(action).toContain('GITHUB_ENV');
+    // An output, not $GITHUB_ENV: zizmor refuses environment-file writes (run 50276374078), and GitHub's
+    // checker cannot see an env value set at run time in an expression.
+    expect(action).toContain('GITHUB_OUTPUT');
+    expect(action).not.toContain('GITHUB_ENV');
+    expect(action).toMatch(/outputs:\s+path:/);
     expect(action).toContain('scripts/cli.ts');
   });
 });
@@ -54,7 +65,7 @@ describe('workflow-lint brings its own checker', () => {
 
   it('installs in TEMPLATE_ROOT', () => {
     const install = steps().find((s) => s.name === 'Install');
-    expect(install?.['working-directory']).toBe('${{ env.TEMPLATE_ROOT }}');
+    expect(install?.['working-directory']).toBe(FROM_OUTPUT);
   });
 
   it('runs the checker built in TEMPLATE_ROOT, not the project npm script', () => {
@@ -76,11 +87,16 @@ describe('called workflows run the template scripts from TEMPLATE_ROOT', () => {
     expect(found).toEqual([]);
   });
 
+  it.each([...called, 'release-web.yml', 'promote-web.yml'])('%s gives each script step TEMPLATE_ROOT from the action', (file) => {
+    const missing = Object.entries(jobsOf(file)).flatMap(([name, job]) => unset(job).map((s) => `${name}: ${s.run?.split('\n')[0] ?? ''}`));
+    expect(missing).toEqual([]);
+  });
+
   it.each(called)('%s sets TEMPLATE_ROOT before each job runs a script', (file) => {
     const missing = Object.entries(jobsOf(file)).filter(([, job]) => {
       const steps = job.steps ?? [];
       const first = steps.findIndex(runsScript);
-      return first !== -1 && !steps.slice(0, first).some((s) => s.uses === USES_ROOT);
+      return first !== -1 && !steps.slice(0, first).some(usesTemplateRoot);
     });
     expect(missing.map(([name]) => name)).toEqual([]);
   });
@@ -117,7 +133,7 @@ describe('entry workflows run the template scripts from TEMPLATE_ROOT too', () =
     const missing = Object.entries(jobsOf(file)).filter(([, job]) => {
       const steps = job.steps ?? [];
       const first = steps.findIndex(runsScript);
-      return first !== -1 && !steps.slice(0, first).some((s) => s.uses === USES_ROOT);
+      return first !== -1 && !steps.slice(0, first).some(usesTemplateRoot);
     });
     expect(missing.map(([name]) => name)).toEqual([]);
   });
