@@ -128,6 +128,10 @@ Once, before the first release through `release-library.yml`:
 3. Shyden adds the trusted publisher in the package's settings on npmjs.com: GitHub Actions, the repository,
    workflow filename `release-library.yml`, no environment, and `npm stage publish` as the only allowed action.
 4. Shyden sets the package's publishing access there to require two-factor authentication and disallow tokens.
+5. The package builds in `prepack`, such as `"prepack": "npm run build"`. The release packs with `npm pack`, which
+   runs only the package's own lifecycle scripts, and `prepack` runs before a tarball is packed
+   (docs.npmjs.com/cli/using-npm/scripts). Without it the tarball holds no build, and the stage job refuses any
+   tarball missing a file that `main`, `exports` or `bin` names (shyden-labs/repo-template#405).
 
 ## 3. ESLint, Prettier, husky and lint-staged
 

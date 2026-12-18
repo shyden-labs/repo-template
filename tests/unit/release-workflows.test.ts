@@ -652,3 +652,21 @@ describe("release-library.yml verifies the tarball against the template's own bu
     expect(verify?.run).not.toContain('--signer-workflow "$GITHUB_REPOSITORY');
   });
 });
+
+// A library with no prepack packs no build (shyden-labs/repo-template#405), so the stage job checks the tarball
+// holds every file its package.json names, after the attestation and before anything is staged.
+describe('release-library.yml refuses a tarball without the files its package.json names', () => {
+  const steps = read('.github/workflows/release-library.yml').jobs.stage?.steps ?? [];
+  const at = (needle: string): number => steps.findIndex((s) => s.run?.includes(needle));
+  const check = at('scripts/package-files.ts');
+
+  it('runs the template script on the tarball', () => {
+    expect(steps[check]?.run).toContain('node "$TEMPLATE_ROOT/scripts/package-files.ts"');
+    expect(steps[check]?.env?.TEMPLATE_ROOT).toBe('${{ steps.template.outputs.path }}');
+  });
+
+  it('checks after the attestation and before the stage', () => {
+    expect(check).toBeGreaterThan(at('gh attestation verify'));
+    expect(check).toBeLessThan(at('npm stage publish'));
+  });
+});

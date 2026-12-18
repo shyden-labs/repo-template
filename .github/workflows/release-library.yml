@@ -176,6 +176,18 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+      # npm pack runs only the package's own lifecycle scripts, so a library with no prepack packs no build
+      # (docs.npmjs.com/cli/using-npm/scripts): refuse a tarball without a file its package.json names
+      # (shyden-labs/repo-template#405).
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: The tarball holds every file its package.json names
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: |
+          tar -tzf release/package.tgz > "$RUNNER_TEMP/package-files.txt"
+          tar -xzOf release/package.tgz package/package.json > "$RUNNER_TEMP/package.json"
+          node "$TEMPLATE_ROOT/scripts/package-files.ts" "$RUNNER_TEMP/package.json" "$RUNNER_TEMP/package-files.txt"
       - name: The package version is the tag's
         env:
           TAG: ${{ inputs.tag || github.ref_name }}

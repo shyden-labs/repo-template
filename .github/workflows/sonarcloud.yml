@@ -73,6 +73,10 @@ jobs:
             fi
             sleep 15
           done
+      # SonarScanner CLI's automatic configuration (open beta, opted into per project) ignores sonar.sources and
+      # sonar.tests. SonarSource advises keeping it off where the scope is set, and a command-line value overrides the
+      # project's setting (SonarQube Cloud docs, SonarScanner CLI), so every project keeps this scope
+      # (shyden-labs/repo-template#402).
       - name: Scan
         uses: SonarSource/sonarqube-scan-action@v8.5.1
         timeout-minutes: 15
@@ -84,6 +88,7 @@ jobs:
             -Dsonar.host.url=https://sonarcloud.io
             -Dsonar.organization=${{ inputs.sonar-organization }}
             -Dsonar.projectKey=${{ inputs.sonar-project-key }}
+            -Dsonar.scanner.autoconfig.enabled=false
             -Dsonar.sources=${{ inputs.sonar-sources }}
             -Dsonar.tests=${{ inputs.sonar-tests }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info

@@ -1,0 +1,21 @@
+{
+  "name": "@shyden-labs/ci-fixture-library-no-build",
+  "version": "0.0.0",
+  "description": "A stand-in library whose build is never run, so its tarball lacks dist/ (shyden-labs/repo-template#405).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "ci-fixture-no-build": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "mkdir -p dist && cp src/index.js dist/index.js && cp src/cli.js dist/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shyden-labs/repo-template.git"
+  }
+}
