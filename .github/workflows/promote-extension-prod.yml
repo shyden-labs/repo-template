@@ -1,0 +1,423 @@
+# A browser extension's PROD promotion (shyden-labs/repo-template#318, Task B4 step 3). promote-extension.yml calls
+# it with the release tag, as promote-web.yml calls promote-prod.yml:
+#   gate      promote-prod.yml's gate, unchanged: on main, every required check, Shyden's device sign-off, 24 hours
+#             since the TEST deployment succeeded, and no open `blocking` issue.
+#   deploy    in the PROD environment, so it waits for Shyden's approval; promote-prod.yml's steps up to the
+#             attestation, unchanged, then Google's keyless sign-in, the zip signed into a CRX with the
+#             environment's key (verified uploads), the upload to the PROD item and the smoke. An extension has no
+#             data, so nothing is bookmarked or migrated.
+#   rollback  only when the smoke failed after the zip went live: the store keeps its earlier versions, so the
+#             project's rollback command asks it to republish the release marked latest; no build is redeployed.
+# Its own file, so that only an extension's PROD jobs hold id-token: write (Shyden's ruling 2026-12-17; GitHub's
+# least-privilege hardening guide). Pinned by tests/unit/release-workflows.test.ts; the self-test runs it with
+# dry-run, taking the zip from its own run instead of a release.
+name: promote-extension-prod
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag being promoted.
+        type: string
+        required: true
+      sha:
+        description: The tag's commit, which the gate checks.
+        type: string
+        required: true
+      signoff-context:
+        description: The device sign-off's status context; empty means `release / device-sign-off`.
+        type: string
+        default: ''
+      signoff-app:
+        description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
+        type: string
+        default: ''
+      required-checks:
+        description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
+        type: string
+        default: ''
+      test-environment:
+        description: The environment whose deployment record the 24-hour soak is read from.
+        type: string
+        default: test
+      prod-environment:
+        description: The PROD environment, whose required reviewer (Shyden) approves each deploy and rollback.
+        type: string
+        default: prod
+      asset-name:
+        description: The release asset holding the build.
+        type: string
+        required: true
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
+        type: string
+        required: true
+      smoke-command:
+        description: >-
+          The smoke run against PROD just deployed. RELEASE_TAG holds the tag it should find live: the tag
+          promoted, or after a failed smoke the tag rolled back to.
+        type: string
+        required: true
+      dry-run:
+        description: The self-test's mode, taking the build from artifact-id and sha256 instead of a release.
+        type: boolean
+        default: false
+      artifact-id:
+        description: With dry-run, the workflow artifact holding the build.
+        type: string
+        default: ''
+      sha256:
+        description: With dry-run, the build's SHA-256.
+        type: string
+        default: ''
+      rollback-command:
+        description: >-
+          Rolls PROD back through the store's own API, with ROLLBACK_TO set to the tag rolled back to and the
+          store credentials in CWS_ACCESS_TOKEN, CWS_PUBLISHER_ID and CWS_ITEM_ID.
+        type: string
+        required: true
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The environment's private key that signs the build into a CRX (verified uploads). The caller passes it
+          by name: GitHub gives a reusable workflow no environment secret its caller did not pass. Optional:
+          without it the zip is deployed as built.
+        required: false
+    outputs:
+      promoted:
+        description: "'true' when the build went live on PROD and its smoke passed."
+        value: ${{ jobs.deploy.outputs.promoted }}
+      rolled-back-to:
+        description: The tag a failed PROD smoke rolled back to, when it did.
+        value: ${{ jobs.rollback.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: gate
+    permissions:
+      contents: read # checkout, and the compare and rules reads
+      checks: read # the required check runs
+      statuses: read # the required statuses and the device sign-off
+      pull-requests: read # the pull request the commit came from
+      deployments: read # the TEST deployment record the soak is read from
+      issues: read # the open blocking issues
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # The running ref, not the gated commit: the self-test gates a commit older than the gate script.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The gate installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: The PROD gate
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
+          SIGNOFF_APP: ${{ inputs.signoff-app || vars.RELEASE_APP_LOGIN }}
+          REQUIRED_CHECKS: ${{ inputs.required-checks }}
+          TEST_ENVIRONMENT: ${{ inputs.test-environment }}
+          # The deploy takes this tag's build, so the gate refuses a tag on another commit. A dry run has no release.
+          TAG: ${{ !inputs.dry-run && inputs.tag || '' }}
+        run: |
+          extra=()
+          if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
+          if [ -n "$TAG" ]; then extra+=(--tag "$TAG"); fi
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
+            --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" \
+            --prod --test-environment "$TEST_ENVIRONMENT" "${extra[@]}"
+
+  deploy:
+    name: deploy
+    needs: gate
+    environment: ${{ inputs.prod-environment }}
+    concurrency:
+      group: deploy-${{ inputs.prod-environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout, and the release's build
+      actions: read # the dry run's build artifact
+      attestations: read # verify the build's attestation
+      id-token: write # Google's keyless sign-in
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+      promoted: ${{ steps.smoke.outputs.promoted }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: Take the dry run's build
+        if: ${{ inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          ARTIFACT_DIR: ${{ runner.temp }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: Take the release's build
+        id: release
+        if: ${{ !inputs.dry-run }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset-name }}
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+                --jq ".assets[] | select(.name == env.ASSET) | .digest")" \
+              && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir build --clobber; then
+              echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Downloading $ASSET from $TAG, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=promote-prod::$ASSET could not be downloaded from $TAG in 3 tries"
+          exit 1
+      - name: Check the build's SHA-256
+        working-directory: ${{ runner.temp }}/build
+        env:
+          EXPECTED: ${{ inputs.dry-run && inputs.sha256 || steps.release.outputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          found=(*)
+          if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
+            echo "::error title=promote-prod::the build holds ${#found[@]} entries, not one file"
+            exit 1
+          fi
+          got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$got" != "$EXPECTED" ]; then
+            echo "::error title=promote-prod::the build's SHA-256 is $got, but its release says '$EXPECTED'"
+            exit 1
+          fi
+          echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
+      - name: Verify the build's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.dry-run && github.sha || inputs.sha }}
+        run: |
+          gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
+            --source-digest "$SOURCE" --deny-self-hosted-runners
+      # A short-lived token for the service account linked in the store's dashboard, with the store's scope
+      # (developer.chrome.com/docs/webstore/service-accounts); no key file is written.
+      - uses: google-github-actions/auth@v3.0.0
+        id: google
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: 'false'
+      # The attested zip is packed into a CRX signed with the project's own key, so the item's ID stays the key's
+      # (developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux#create); the key is written only
+      # for the packer, readable by this user alone, and deleted at once. Without the secret the zip goes as built.
+      - name: Sign the build into a CRX
+        env:
+          CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+        run: |
+          if [ -z "$CWS_SIGNING_KEY" ]; then
+            echo "No CWS_SIGNING_KEY in this environment: the build is deployed unsigned, as built."
+            exit 0
+          fi
+          work="$RUNNER_TEMP/crx"
+          mkdir -p "$work/extension"
+          unzip -q "$BUILD" -d "$work/extension"
+          trap 'rm -f "$work/key.pem"' EXIT
+          (umask 077 && printf '%s\n' "$CWS_SIGNING_KEY" > "$work/key.pem")
+          google-chrome --no-message-box --pack-extension="$work/extension" --pack-extension-key="$work/key.pem"
+          rm -f "$work/key.pem"
+          if [ ! -s "$work/extension.crx" ]; then
+            echo "::error title=sign::Chrome wrote no CRX from $BUILD"
+            exit 1
+          fi
+          echo "BUILD=$work/extension.crx" >> "$GITHUB_ENV"
+      - name: Deploy
+        id: deploy
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: |
+          bash -c "$DEPLOY_COMMAND"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Smoke
+        id: smoke
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          bash -c "$SMOKE_COMMAND"
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+
+  rollback:
+    name: rollback
+    needs: deploy
+    if: ${{ failure() && needs.deploy.outputs.deployed == 'true' }}
+    environment: ${{ inputs.prod-environment }}
+    concurrency:
+      group: deploy-${{ inputs.prod-environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout
+      id-token: write # Google's keyless sign-in
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      tag: ${{ steps.smoke.outputs.tag }}
+    steps:
+      # The running ref: the rollback target comes from scripts/release-gate.ts.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: The release to roll back to
+        id: target
+        working-directory: .
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --rollback-target)"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
+          echo "Rolling back to $tag ($commit)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      # A short-lived token for the service account linked in the store's dashboard, with the store's scope
+      # (developer.chrome.com/docs/webstore/service-accounts); no key file is written.
+      - uses: google-github-actions/auth@v3.0.0
+        id: google
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: 'false'
+      # The store republishes the release rolled back to (developer.chrome.com/docs/webstore/api, rollback).
+      - name: Roll back with the project's command
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          ROLLBACK_COMMAND: ${{ inputs.rollback-command }}
+          ROLLBACK_TO: ${{ steps.target.outputs.tag }}
+        run: bash -c "$ROLLBACK_COMMAND"
+      - name: Smoke
+        id: smoke
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+          TAG: ${{ steps.target.outputs.tag }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          bash -c "$SMOKE_COMMAND"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"

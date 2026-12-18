@@ -105,6 +105,9 @@ jobs:
           name: release-build-${{ steps.digest.outputs.sha256 }}
           path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
           if-no-files-found: error
+          # One name means one SHA-256, so a second upload under it holds the same bytes. The reproducible-zip
+          # self-test builds one commit twice in one run, and without this its second upload is refused.
+          overwrite: true
           # The entry workflow takes the file in the same run; the pre-release asset is the kept copy.
           retention-days: 1
 
