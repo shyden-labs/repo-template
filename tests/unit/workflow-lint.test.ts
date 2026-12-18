@@ -306,6 +306,42 @@ describe('the workflow checker', () => {
     expect(out.join('')).toBe('nowhere: no such file or folder\nworkflow-lint: 1 finding\n');
   });
 
+  // GitHub's "Require lockfile" policy refuses to start any workflow the lockfile does not list, even one with no
+  // uses:, and then no job runs to say why (shyden-labs/repo-template#364).
+  const LOCK =
+    "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/listed.yml':\n        - 'actions/checkout@v7.0.1'\n    '.github/workflows/bare.yml': []\n";
+
+  it("fails naming a workflow that the folder's actions.lock does not list", async () => {
+    files = {
+      '.github/workflows/actions.lock': LOCK,
+      '.github/workflows/listed.yml': CLEAN,
+      '.github/workflows/bare.yml': CLEAN,
+      '.github/workflows/new.yml': CLEAN,
+    };
+    expect(await main(['.github/workflows'])).toBe(1);
+    expect(out.join('')).toBe(
+      '.github/workflows/new.yml: not in .github/workflows/actions.lock, so GitHub will not start it; run gh actions-lock\n' +
+        'workflow-lint: 1 finding\n',
+    );
+  });
+
+  it('fails naming every workflow when the lockfile lists none', async () => {
+    files = { '.github/workflows/actions.lock': "version: 'v0.0.3'\n", '.github/workflows/new.yml': CLEAN };
+    expect(await main(['.github/workflows/new.yml'])).toBe(1);
+    expect(out.join('')).toBe(
+      '.github/workflows/new.yml: not in .github/workflows/actions.lock, so GitHub will not start it; run gh actions-lock\n' +
+        'workflow-lint: 1 finding\n',
+    );
+  });
+
+  it('passes a workflow the lockfile lists, and checks nothing where there is no lockfile or outside a workflows folder', async () => {
+    files = { '.github/workflows/actions.lock': LOCK, '.github/workflows/listed.yml': CLEAN, 'w/a.yml': CLEAN };
+    expect(await main(['.github/workflows/listed.yml', 'w'])).toBe(0);
+    files = { 'other/.github/workflows/new.yml': CLEAN };
+    expect(await main(['other/.github/workflows/new.yml'])).toBe(0);
+    expect(out.join('')).toBe('workflow-lint: 2 files clean\nworkflow-lint: 1 file clean\n');
+  });
+
   it('fails when given no path, or a folder with no workflow in it', async () => {
     expect(await main([])).toBe(1);
     files = { 'w/readme.md': 'x' };
