@@ -35,10 +35,12 @@ Prettier config move to a package separately (shyden-labs/repo-template#391).
 
 ## Design
 
-1. **`.github/actions/template-root`**: a composite action that sets `TEMPLATE_ROOT` (in `$GITHUB_ENV`) to the
-   repository root beside it (`$GITHUB_ACTION_PATH/../../..`, resolved), failing by name if
-   `scripts/cli.ts` is not there. Every reusable workflow job that runs a template script uses it
-   (`uses: $/.github/actions/template-root`) after checkout, and runs `node "$TEMPLATE_ROOT/scripts/<x>.ts"`.
+1. **`.github/actions/template-root`**: a composite action whose output `path` is the repository root beside
+   it (`$GITHUB_ACTION_PATH/../../..`, resolved), failing by name if `scripts/cli.ts` is not there. Every job
+   that runs a template script uses it (`uses: $/.github/actions/template-root`, `id: template`), and each such
+   step sets `TEMPLATE_ROOT: ${{ steps.template.outputs.path }}` in its `env` and runs
+   `node "$TEMPLATE_ROOT/scripts/<x>.ts"`. An output, not an environment-file write: zizmor refuses those
+   (run 50276374078), and GitHub's checker cannot see a value set at run time in an expression.
    The project's own files (`docker/node/Dockerfile`, `package.json`, its workflows) are still read from the
    checkout. In the template's own runs `TEMPLATE_ROOT` is the same commit, so the self-test proves the path.
 2. **workflow-lint** installs the template's own dependencies in `TEMPLATE_ROOT` (`npm ci` there, cached on the
