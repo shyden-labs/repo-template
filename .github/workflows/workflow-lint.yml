@@ -56,9 +56,17 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
+      - uses: $/.github/actions/template-root
+        id: template
+      # The checker's packages come from the template's own lockfile, so a calling project need not have them.
       - name: Install
         timeout-minutes: 10
-        run: node scripts/npm-ci.ts
+        working-directory: ${{ steps.template.outputs.path }}
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: |
+          node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+          node "$TEMPLATE_ROOT/scripts/workflow-lint/build.ts"
       # The runner image ships shellcheck 0.9.0, and Dependabot cannot track a binary, so the latest release is
       # read from GitHub's API each run; its archive is refused unless its SHA-256 matches the digest the API
       # publishes for it, and is cached under its version.
@@ -66,8 +74,18 @@ jobs:
         id: shellcheck
         env:
           GH_TOKEN: ${{ github.token }}
+        # A download that fails is tried again in this step, up to 3 times, 15 s apart, each failure named
+        # (Shyden, 2026-12-13, shyden-labs/repo-template#351).
         run: |
-          release="$(gh api repos/koalaman/shellcheck/releases/latest)"
+          for attempt in 1 2 3; do
+            release="$(gh api repos/koalaman/shellcheck/releases/latest)" && break
+            echo "::warning::Download $attempt of 3 of shellcheck's latest release failed"
+            if [ "$attempt" = 3 ]; then
+              echo "::error title=workflow-lint::shellcheck's latest release could not be read in 3 tries"
+              exit 1
+            fi
+            sleep 15
+          done
           version="$(jq -r .tag_name <<< "$release")"
           asset="shellcheck-$version.linux.x86_64.tar.xz"
           digest="$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest' <<< "$release")"
@@ -93,20 +111,31 @@ jobs:
           VERSION: ${{ steps.shellcheck.outputs.version }}
           ASSET: ${{ steps.shellcheck.outputs.asset }}
           DIGEST: ${{ steps.shellcheck.outputs.digest }}
+        # A download that fails is tried again in this step, up to 3 times, 15 s apart, each failure named
+        # (Shyden, 2026-12-13, shyden-labs/repo-template#351).
         run: |
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/$ASSET" \
-            "https://github.com/koalaman/shellcheck/releases/download/$VERSION/$ASSET"
+          for attempt in 1 2 3; do
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --output "$RUNNER_TEMP/$ASSET" \
+              "https://github.com/koalaman/shellcheck/releases/download/$VERSION/$ASSET" && break
+            echo "::warning::Download $attempt of 3 of $ASSET failed"
+            if [ "$attempt" = 3 ]; then
+              echo "::error title=workflow-lint::$ASSET could not be downloaded in 3 tries"
+              exit 1
+            fi
+            sleep 15
+          done
           echo "$DIGEST  $RUNNER_TEMP/$ASSET" | sha256sum --check --strict
           tar -xJf "$RUNNER_TEMP/$ASSET" -C "$RUNNER_TEMP"
           mkdir -p ~/.local/bin
           install -m 0755 "$RUNNER_TEMP/shellcheck-$VERSION/shellcheck" ~/.local/bin/shellcheck
       - name: GitHub's checker and shellcheck
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           EXISTING_PATHS: ${{ steps.files.outputs.found }}
         run: |
           ~/.local/bin/shellcheck --version
           read -ra paths <<< "$EXISTING_PATHS"
-          npm run workflow-lint -- "${paths[@]}"
+          node "$TEMPLATE_ROOT/scripts/workflow-lint/dist/lint.mjs" "${paths[@]}"
       # Its default never fails, and uploads to code scanning instead; annotations need advanced security off.
       # It and the lockfile check run even when an earlier check failed, so one run names every finding.
       - name: zizmor

@@ -145,8 +145,12 @@ Chosen: pilot then one by one.
    used `amannn/action-semantic-pull-request`. The ticket goes at the end as `(Refs #N)`, never right
    after the type: GitHub closes an issue on "fix: #N" (Shyden's rule; his `no-closing-keywords` hook
    refuses that form).
-6. End-to-end and integration tests: web apps against the ticket's own DEV; the library and the extension
-   in the pull request itself (Playwright loads the built extension in Chromium).
+6. Integration tests (real processes and local servers, nothing outside the runner): the `integration`
+   job, `npm run test:integration`. Visual baselines: a required check in the pinned Playwright image
+   (shyden-labs/repo-template#333). End-to-end tests: web apps against the ticket's own DEV, sharded the way
+   Playwright documents; the library and the extension in the pull request itself (Playwright loads the
+   built extension in Chromium). Where each kind of test runs is Shyden's ruling on
+   shyden-labs/repo-template#327 (2026-12-08), recorded in `docs/adopting.md`.
 7. The workflow checks: GitHub's workflow checker, shellcheck, zizmor and the lockfile check (see Checking
    the CI itself).
 
@@ -224,7 +228,7 @@ Around all environments:
   point-in-time recovery; 7 days on the free plan, per Cloudflare's docs);
   migrations run before the new build goes live (expand-and-contract), and a failed one is restored from
   that bookmark.
-- One deploy at a time per environment (GitHub concurrency groups, never cancelling a running deploy).
+- One deploy at a time per environment (GitHub concurrency groups with `queue: max`, never cancelling a running or waiting deploy; shyden-labs/repo-template#389).
 
 ### Releases
 
@@ -278,8 +282,10 @@ A release is a version tag on `main`, the standard tag-triggered release, with n
 ### The other kinds
 
 - **Library (playwright-devices):** no DEV, TEST or soak. Pull request checks as above; the release tag is published to npm with trusted publishing (OIDC, no
-  token; provenance automatic, generally available since 2025-07-31) when Shyden approves in the
-  `prod` environment, from a job in the entry workflow itself, never a reusable one (npm matches the
+  token; provenance automatic, generally available since 2025-07-31) as a staged version (`npm stage
+  publish`, the only action the trusted publisher allows), which goes public when Shyden approves it on npm
+  with 2FA (his ruling 2026-12-10, following docs.npmjs.com/staged-publishing; no GitHub `prod` wait), from a
+  job in the entry workflow itself, never a reusable one (npm matches the
   workflow filename registered on npmjs.com, and a report on npm/documentation#1755 found only the
   caller's filename works; PyPI documents reusable workflows as unsupported, so every registry publish
   follows this rule), and only after the gate finds every check green and the full real-device run
@@ -335,9 +341,10 @@ registry's support is checked at its project's turn), from the entry workflow.
 - Codecov uploads with OIDC (`use_oidc`, no token), except on Dependabot's pull requests, where Codecov's
   docs require its upload token as a Dependabot secret. SonarCloud's token is the one long-lived analysis
   token, also copied to Dependabot secrets.
-- Every download is cached and still takes newer versions, and a job holding a secret or write
-  permission restores nothing from a cache (Shyden's rule; a poisoned cache written by a pull request's
-  job would otherwise run beside the secret).
+- Every download is cached and still takes newer versions, and every job uses the cache when one is
+  there (Shyden, 2026-12-13, replacing "a job holding a secret or write permission restores nothing"), so each
+  job holds only the access it needs. The one exception: a job that publishes a release, a package or a
+  deploy restores nothing (zizmor's cache-poisoning audit), so a poisoned entry never ships.
 - Secrets reach reusable workflows explicitly, never with `secrets: inherit` (it exposes every
   secret). Every workflow is locked in GitHub's workflow lockfile, `.github/workflows/actions.lock` (generally available on Free plans since 2026-10-28; made with
   GitHub's `gh actions-lock`, MIT), which also locks the actions each action uses, which a pin cannot reach;
@@ -489,8 +496,10 @@ shyden.co.uk 4).
    old CI (it hosts nothing, so it cannot prove a real deploy).
 2. Pilot: shyden.co.uk (live, D1), switched between its releases; the first real DEV, TEST and PROD
    deploys, the front door and Access are proven here, along with its move from Cloudflare Pages to Workers.
-3. Then one project at a time, each by its own session: Yawelo Idle, ShyDesk, ShyTalk (web), then
-   playwright-devices (library kind), then steadyhand (extension kind). The mobile kind is built when
+3. Then one project at a time, each by its own session: playwright-devices (library kind), then Yawelo
+   Idle, ShyDesk, ShyTalk (web), then steadyhand (extension kind). Shyden moved playwright-devices first on
+   2026-12-10, because its security release waits on the switch (shyden-labs/repo-template#318,
+   shyden-labs/playwright-devices#137). The mobile kind is built when
    ShyTalk's native app work starts.
 4. Other projects stay frozen until their turn. Each switch is reversible (a revert restores the old
    workflows) until its first successful release on the new process; only then is `develop` deleted.

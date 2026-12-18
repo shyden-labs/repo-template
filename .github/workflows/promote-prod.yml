@@ -1,0 +1,477 @@
+# The PROD promotion (shyden-labs/repo-template#319; design, Releases steps 5 to 7). A session starts the
+# project's promotion workflow, which calls this with the release tag:
+#   gate      scripts/release-gate.ts --prod: on main, every required check, Shyden's device sign-off, 24 hours
+#             since the TEST deployment succeeded, and no open `blocking` issue. Each failure is named.
+#   deploy    in the PROD environment, so it waits for Shyden's approval; takes the release's build, checks its
+#             SHA-256 against the asset's digest and its attestation, bookmarks, migrates (a failed migration
+#             restores the bookmark and deploys nothing), deploys, smokes.
+#   rollback  only when the smoke failed after the build went live: the release marked latest, deployed the
+#             same way without migrating (every schema change is backward-compatible). A PROD deploy too, so
+#             GitHub asks Shyden to approve it, which is his notice.
+# Marking the release latest needs `contents: write`, so the project's workflow does it when `promoted` is
+# true (GitHub checks a called workflow's permissions against its caller's, skipped jobs included).
+# The self-test runs it with dry-run, taking the build from its own run instead of a release.
+name: promote-prod
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag being promoted.
+        type: string
+        required: true
+      sha:
+        description: The tag's commit, which the gate checks.
+        type: string
+        required: true
+      signoff-context:
+        description: The device sign-off's status context; empty means `release / device-sign-off`.
+        type: string
+        default: ''
+      signoff-app:
+        description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
+        type: string
+        default: ''
+      required-checks:
+        description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
+        type: string
+        default: ''
+      test-environment:
+        description: The environment whose deployment record the 24-hour soak is read from.
+        type: string
+        default: test
+      prod-environment:
+        description: The PROD environment, whose required reviewer (Shyden) approves each deploy and rollback.
+        type: string
+        default: prod
+      asset-name:
+        description: The release asset holding the build.
+        type: string
+        required: true
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      bookmark-command:
+        description: >-
+          Saves a point to restore the data to, printing it on its last line (D1 Time Travel). Empty means the
+          project has no data, and no bookmark is saved.
+        type: string
+        default: ''
+      migrate-command:
+        description: Migrates the data, before the build goes live. Empty means nothing is migrated.
+        type: string
+        default: ''
+      restore-command:
+        description: Restores the data to BOOKMARK after a failed migration.
+        type: string
+        default: ''
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
+        type: string
+        required: true
+      smoke-command:
+        description: >-
+          The smoke run against PROD just deployed. RELEASE_TAG holds the tag it should find live: the tag
+          promoted, or after a failed smoke the tag rolled back to.
+        type: string
+        required: true
+      dry-run:
+        description: The self-test's mode, taking the build from artifact-id and sha256 instead of a release.
+        type: boolean
+        default: false
+      artifact-id:
+        description: With dry-run, the workflow artifact holding the build.
+        type: string
+        default: ''
+      sha256:
+        description: With dry-run, the build's SHA-256.
+        type: string
+        default: ''
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The environment's Cloudflare API token, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The environment's Cloudflare account ID, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
+        required: false
+    outputs:
+      promoted:
+        description: "'true' when the build went live on PROD and its smoke passed."
+        value: ${{ jobs.deploy.outputs.promoted }}
+      rolled-back-to:
+        description: The tag a failed PROD smoke rolled back to, when it did.
+        value: ${{ jobs.rollback.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: gate
+    permissions:
+      contents: read # checkout, and the compare and rules reads
+      checks: read # the required check runs
+      statuses: read # the required statuses and the device sign-off
+      pull-requests: read # the pull request the commit came from
+      deployments: read # the TEST deployment record the soak is read from
+      issues: read # the open blocking issues
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # The running ref, not the gated commit: the self-test gates a commit older than the gate script.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The gate installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: The PROD gate
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
+          SIGNOFF_APP: ${{ inputs.signoff-app || vars.RELEASE_APP_LOGIN }}
+          REQUIRED_CHECKS: ${{ inputs.required-checks }}
+          TEST_ENVIRONMENT: ${{ inputs.test-environment }}
+          # The deploy takes this tag's build, so the gate refuses a tag on another commit. A dry run has no release.
+          TAG: ${{ !inputs.dry-run && inputs.tag || '' }}
+        run: |
+          extra=()
+          if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
+          if [ -n "$TAG" ]; then extra+=(--tag "$TAG"); fi
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
+            --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" \
+            --prod --test-environment "$TEST_ENVIRONMENT" "${extra[@]}"
+
+  deploy:
+    name: deploy
+    needs: gate
+    environment: ${{ inputs.prod-environment }}
+    concurrency:
+      group: deploy-${{ inputs.prod-environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout, and the release's build
+      actions: read # the dry run's build artifact
+      attestations: read # verify the build's attestation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+      promoted: ${{ steps.smoke.outputs.promoted }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: Take the dry run's build
+        if: ${{ inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          ARTIFACT_DIR: ${{ runner.temp }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: Take the release's build
+        id: release
+        if: ${{ !inputs.dry-run }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset-name }}
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+                --jq ".assets[] | select(.name == env.ASSET) | .digest")" \
+              && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir build --clobber; then
+              echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Downloading $ASSET from $TAG, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=promote-prod::$ASSET could not be downloaded from $TAG in 3 tries"
+          exit 1
+      - name: Check the build's SHA-256
+        working-directory: ${{ runner.temp }}/build
+        env:
+          EXPECTED: ${{ inputs.dry-run && inputs.sha256 || steps.release.outputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          found=(*)
+          if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
+            echo "::error title=promote-prod::the build holds ${#found[@]} entries, not one file"
+            exit 1
+          fi
+          got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$got" != "$EXPECTED" ]; then
+            echo "::error title=promote-prod::the build's SHA-256 is $got, but its release says '$EXPECTED'"
+            exit 1
+          fi
+          echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
+      - name: Verify the build's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.dry-run && github.sha || inputs.sha }}
+        run: |
+          gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
+            --source-digest "$SOURCE" --deny-self-hosted-runners
+      - name: Save a bookmark
+        id: bookmark
+        if: ${{ inputs.bookmark-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BOOKMARK_COMMAND: ${{ inputs.bookmark-command }}
+        run: |
+          set -o pipefail
+          bash -c "$BOOKMARK_COMMAND" | tee "$RUNNER_TEMP/bookmark.txt"
+          bookmark="$(tail -n 1 "$RUNNER_TEMP/bookmark.txt")"
+          if [ -z "$bookmark" ]; then
+            echo "::error title=promote-prod::the bookmark command's last line is empty, so there is nothing to restore to"
+            exit 1
+          fi
+          echo "bookmark=$bookmark" >> "$GITHUB_OUTPUT"
+      - name: Migrate, or restore the bookmark
+        if: ${{ inputs.migrate-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MIGRATE_COMMAND: ${{ inputs.migrate-command }}
+          RESTORE_COMMAND: ${{ inputs.restore-command }}
+          BOOKMARK: ${{ steps.bookmark.outputs.bookmark }}
+        run: |
+          if bash -c "$MIGRATE_COMMAND"; then
+            exit 0
+          fi
+          if bash -c "$RESTORE_COMMAND"; then
+            echo "::error title=promote-prod::the migration failed: the data is back at bookmark $BOOKMARK, and nothing was deployed"
+          else
+            echo "::error title=promote-prod::the migration failed, and restoring bookmark $BOOKMARK failed too"
+          fi
+          exit 1
+      - name: Deploy
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: |
+          bash -c "$DEPLOY_COMMAND"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Smoke
+        id: smoke
+        env:
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          bash -c "$SMOKE_COMMAND"
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+
+  rollback:
+    name: rollback
+    needs: deploy
+    if: ${{ failure() && needs.deploy.outputs.deployed == 'true' }}
+    environment: ${{ inputs.prod-environment }}
+    concurrency:
+      group: deploy-${{ inputs.prod-environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout, and the release's build
+      actions: read # the dry run's build artifact
+      attestations: read # verify the build's attestation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      tag: ${{ steps.smoke.outputs.tag }}
+    steps:
+      # The running ref: the rollback target comes from scripts/release-gate.ts.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: The release to roll back to
+        id: target
+        working-directory: .
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --rollback-target)"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
+          echo "Rolling back to $tag ($commit)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Take the dry run's build
+        if: ${{ inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          ARTIFACT_DIR: ${{ runner.temp }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: Take the release's build
+        id: release
+        if: ${{ !inputs.dry-run }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          ASSET: ${{ inputs.asset-name }}
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+                --jq ".assets[] | select(.name == env.ASSET) | .digest")" \
+              && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir build --clobber; then
+              echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Downloading $ASSET from $TAG, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=promote-prod::$ASSET could not be downloaded from $TAG in 3 tries"
+          exit 1
+      - name: Check the build's SHA-256
+        working-directory: ${{ runner.temp }}/build
+        env:
+          EXPECTED: ${{ inputs.dry-run && inputs.sha256 || steps.release.outputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          found=(*)
+          if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
+            echo "::error title=promote-prod::the build holds ${#found[@]} entries, not one file"
+            exit 1
+          fi
+          got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$got" != "$EXPECTED" ]; then
+            echo "::error title=promote-prod::the build's SHA-256 is $got, but its release says '$EXPECTED'"
+            exit 1
+          fi
+          echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
+      - name: Verify the build's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.dry-run && github.sha || steps.target.outputs.commit }}
+        run: |
+          gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
+            --source-digest "$SOURCE" --deny-self-hosted-runners
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: bash -c "$DEPLOY_COMMAND"
+      - name: Smoke
+        id: smoke
+        env:
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+          TAG: ${{ steps.target.outputs.tag }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          bash -c "$SMOKE_COMMAND"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"

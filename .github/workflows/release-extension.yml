@@ -1,0 +1,141 @@
+# A browser extension's release entry (shyden-labs/repo-template#318, Task B4; the web kind's is
+# release-web.yml). A session pushes the tag `vX.Y.Z` as the project's App; the tag starts this run, which gates
+# the commit, builds and attests the zip once, publishes the pre-release with the zip kept on it, and uploads that
+# same zip to the TEST item. Promotion to the PROD item is promote-extension.yml's.
+#
+# Copied unchanged: the project's deploy:release and test:smoke scripts run scripts/chrome-web-store.ts upload
+# and status against the item its environment names, and the upload checks the zip's manifest version against the
+# tag before any store call. An extension has no database, so no data command is given. repo-template has no
+# extension of its own, so in a template repository the gate is skipped and nothing runs. Publishing needs
+# `contents: write`, which no pull-request run is given (Shyden's ruling 2026-12-14), so the self-test never calls
+# this workflow: it runs deploy-test-extension.yml on the stand-in extension's zip, and this file's shape is pinned by
+# tests/unit/release-workflows.test.ts.
+name: release-extension
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  gate:
+    name: gate
+    if: ${{ !github.event.repository.is_template }}
+    permissions:
+      contents: read # checkout, and the compare and rules reads
+      checks: read # the required check runs
+      statuses: read # the required statuses
+      pull-requests: read # the pull request the commit came from
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The gate installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: The entry gate
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+        run: node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry
+
+  build:
+    needs: gate
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      build-command: npm run release:build
+      artifact-path: release/extension.zip
+
+  publish:
+    name: publish
+    needs: build
+    permissions:
+      contents: write # create the pre-release and upload its zip
+      actions: read # download the zip artifact
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A publishing job restores no cache (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Take this run's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+          ARTIFACT_DIR: ${{ github.workspace }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      # Drafts, uploads the zip, then publishes (GitHub's documented order for immutable releases).
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Publish the pre-release
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node "$TEMPLATE_ROOT/scripts/release-publish.ts" "$GITHUB_REF_NAME" build/extension.zip
+
+  # A release made with the job's own token starts no other workflow, so this run goes on to TEST itself.
+  test:
+    needs: [build, publish]
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write # Google's keyless sign-in, for the store upload
+    uses: $/.github/workflows/deploy-test-extension.yml
+    with:
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+      sha256: ${{ needs.build.outputs.sha256 }}
+      environment: test
+      deploy-command: npm run deploy:release -- test
+      smoke-command: npm run test:smoke -- test
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}

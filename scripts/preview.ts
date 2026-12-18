@@ -7,13 +7,13 @@
  *
  *   node scripts/preview.ts number                          env TITLE, AUTHOR, PR_NUMBER; prints n
  *   node scripts/preview.ts check                           env PRODUCT, N, PR_NUMBER, CAP, OPEN_PRS, DATABASES
- *   node scripts/preview.ts config <base> <database id> [binding]   env PRODUCT, N; writes wrangler.preview.json
  *   node scripts/preview.ts sweep                           env PRODUCT, OPEN_PRS, DATABASES; prints each n to remove
  *
- * OPEN_PRS is `gh pr list --json number,title,author`; DATABASES is `wrangler d1 list --json`.
+ * OPEN_PRS is `gh pr list --json number,title,author`; DATABASES is `cf d1 list --per-page 100 --fields name`
+ * (one page holds every database: the free plan allows 10). The preview's own database is bound by the
+ * project's cloudflare.config.ts, which `cf previews deploy` builds with `isPreview` set
+ * (shyden-labs/repo-template#359).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { runIfEntry } from './cli.ts';
 import { DEPENDABOT, refsTicket } from './pr-title.ts';
 
@@ -30,28 +30,6 @@ export function previewNumber(pr: OpenPr): number | null {
 
 export const previewName = (n: number): string => `t${n}`;
 export const databaseName = (product: string, n: number): string => `${product}-dev-${previewName(n)}`;
-
-/**
- * The project's own Wrangler config with this preview's database bound in its `previews` block and preview
- * URLs on (the DEV Worker's previews answer on workers.dev, behind the Access check).
- */
-export function previewConfig(
-  base: Record<string, unknown>,
-  product: string,
-  n: number,
-  databaseId: string,
-  binding = 'DB',
-): Record<string, unknown> {
-  const previews = (base['previews'] ?? {}) as Record<string, unknown>;
-  return {
-    ...base,
-    preview_urls: true,
-    previews: {
-      ...previews,
-      d1_databases: [{ binding, database_name: databaseName(product, n), database_id: databaseId }],
-    },
-  };
-}
 
 /** The preview numbers of this product's preview databases. */
 function previewDatabases(databases: string[], product: string): number[] {
@@ -108,16 +86,6 @@ export function sweepTargets(databases: string[], product: string, openPrs: Open
     .sort((a, b) => a - b);
 }
 
-/** A Wrangler JSONC config read as JSON: line and block comments and trailing commas dropped, strings kept. */
-export function parseJsonc(text: string): Record<string, unknown> {
-  const json = text.replaceAll(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\/|,(\s*[}\]])/g, (_m, str, close) =>
-    str === undefined ? ((close as string | undefined) ?? '') : (str as string),
-  );
-  const value: unknown = JSON.parse(json);
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('the Wrangler config is not a JSON object');
-  return value as Record<string, unknown>;
-}
-
 type Env = Record<string, string | undefined>;
 
 function need(env: Env, name: string): string {
@@ -139,10 +107,10 @@ function openPrs(env: Env): OpenPr[] {
 
 const databases = (env: Env): string[] => (JSON.parse(need(env, 'DATABASES')) as { name: string }[]).map((d) => d.name);
 
-const USAGE = 'usage: node scripts/preview.ts number | check | config <base config> <database id> [binding] | sweep';
+const USAGE = 'usage: node scripts/preview.ts number | check | sweep';
 
 function run(args: string[], env: Env, out: (line: string) => void): string | null {
-  const [command, ...rest] = args;
+  const [command] = args;
   switch (command) {
     case 'number': {
       const n = previewNumber({ number: count(env, 'PR_NUMBER'), title: need(env, 'TITLE'), author: env['AUTHOR'] ?? '' });
@@ -159,13 +127,6 @@ function run(args: string[], env: Env, out: (line: string) => void): string | nu
         prNumber: count(env, 'PR_NUMBER'),
         openPrs: openPrs(env),
       });
-    case 'config': {
-      const [base, databaseId, binding] = rest;
-      if (base === undefined || databaseId === undefined) return USAGE;
-      const config = previewConfig(parseJsonc(readFileSync(base, 'utf8')), need(env, 'PRODUCT'), count(env, 'N'), databaseId, binding);
-      writeFileSync(join(dirname(base), 'wrangler.preview.json'), `${JSON.stringify(config, null, 2)}\n`);
-      return null;
-    }
     case 'sweep':
       for (const n of sweepTargets(databases(env), need(env, 'PRODUCT'), openPrs(env))) out(String(n));
       return null;

@@ -1,11 +1,12 @@
 # Adopting the template's CI
 
 How a project switches to repo-template's CI, step by step (shyden-labs/repo-template#314). Each project
-copies the template's files into its own repository; nothing in the copy calls repo-template afterwards. The
+calls the template's workflows at a release, and Dependabot moves it to each new release
+(shyden-labs/repo-template#361). The
 design is `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md`; this guide is the order of work.
 
 Every step below is one pull request on a ticket branch, made with `git switch -c` in the project's own
-checkout. Each pull request names the template release it copies from, such as `v0.2.0`.
+checkout. Each pull request names the template release it calls, such as `v0.4.0`.
 
 Steps 1 to 5 are the order for a repository that deploys nothing (`--kind starter`). A live web app keeps
 deploying and merging throughout its switch, so it follows [A live web app's switch
@@ -28,29 +29,105 @@ anything, write the list into the ticket:
 Then remove items 1 to 4 in one pull request, keeping the scheduled jobs' own scripts. A test that also
 checks product behaviour stays.
 
-## 2. Copy the template's files
+## 2. Call the template's workflows
 
-From the template release named in the pull request, copy:
+A project keeps only its **entry** workflows, the files that start runs (`pull-request.yml`, `release-web.yml`,
+`promote-web.yml`, `daily.yml`, `visual-capture.yml`, as its kind needs). Every job in them calls the
+template's workflows from repo-template itself, at one release.
+No template script and no called workflow is copied: each called workflow finds the template's scripts through the `template-root` action, at the called
+commit (shyden-labs/repo-template#361).
 
-| Files | What they are |
-| --- | --- |
-| `.github/workflows/pull-request.yml`, `checks.yml`, `sonarcloud.yml` | The pull-request checks. Edit `pull-request.yml`'s SonarCloud project key and source folders. |
-| `.github/workflows/workflow-lint.yml`, `scripts/workflow-lint/` | The workflow checks (GitHub's checker, shellcheck, zizmor, the lockfile). |
-| `.github/workflows/build-release.yml` | The release build. |
-| `.github/workflows/daily.yml`, `token-expiry.yml`, `.github/actions/heartbeat/` | The daily jobs and their heartbeat (step 4). |
-| `.github/workflows/dependabot-automerge.yml`, `.github/dependabot.yml` | Dependabot. List the project's own ecosystems in `dependabot.yml`. |
-| `scripts/npm-ci.ts`, `scripts/cli.ts`, `scripts/tools.ts`, `scripts/pr-title.ts` | Scripts the workflows run. |
-| `scripts/repo-setup.ts` | The repository's rulesets, settings, security and environments (step 5). |
-| `docker/node/Dockerfile` | The one exact Node version CI reads. |
-| `.husky/pre-commit`, `package.json`'s `lint-staged` block | The local hook (step 3). |
+GitHub's lockfile documentation: "It doesn't pin calls to reusable workflows (`jobs.<job_id>.uses`).
+To pin a reusable workflow, reference it by its full commit SHA." So a call reads:
 
-Two shared files are merged rather than copied, because a project may need to add to them: `eslint.config.js`
-and `.prettierrc.json` (step 3 says how). Every other file above is copied as is.
+```yaml
+    uses: shyden-labs/repo-template/.github/workflows/checks.yml@<40-hex SHA> # v0.4.0
+```
 
-The template's self-test (`self-test.yml`, `tests/fixtures/ci/`) stays in the template: it proves the
-workflows, and a project's own pull requests prove its copy. Then run `gh actions-lock` on the branch:
-the repository's "Require lockfile" policy refuses to start any workflow missing from
-`.github/workflows/actions.lock`.
+and an entry file's script step finds the template the same way, through the action, by its release tag
+(the project's own `actions.lock` records it):
+
+```yaml
+      - uses: shyden-labs/repo-template/.github/actions/template-root@v0.4.0
+```
+
+To make the entry files from the release named in the pull request:
+
+```sh
+tag=v0.4.0
+sha="$(gh api repos/shyden-labs/repo-template/commits/$tag --jq .sha)"
+for f in pull-request.yml release-web.yml promote-web.yml daily.yml visual-capture.yml; do
+  gh api "repos/shyden-labs/repo-template/contents/.github/workflows/$f?ref=$tag" --jq .content | base64 --decode |
+    sed -e "s#uses: \$/.github/workflows/\([a-z-]*\.yml\)#uses: shyden-labs/repo-template/.github/workflows/\1@$sha \# $tag#" \
+        -e "s#uses: \$/.github/actions/template-root#uses: shyden-labs/repo-template/.github/actions/template-root@$tag#" \
+    > ".github/workflows/$f"
+done
+```
+
+Then, by hand:
+
+1. Delete the files the project's kind does not need (a starter keeps `pull-request.yml` and `daily.yml`).
+2. In `pull-request.yml`, delete the `self-test` job (the template's own proof) and set SonarCloud's project
+   key and source folders.
+3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
+   entry is what keeps the template current: Dependabot reads each call's SHA and version comment,
+   and Dependabot opens a pull request when the template releases. `dependabot-automerge.yml` merges a patch or minor bump once every
+   required check is green (Shyden, 2026-12-18: every green template bump, 0.x included).
+4. Copy `docker/node/Dockerfile` (the one exact Node version CI reads, the project's own) and, for a web app,
+   `workers/front-door/` (an npm workspace: add `workers/front-door` to `package.json`'s `workspaces`).
+5. Run `gh actions-lock`: the "Require lockfile" policy refuses to start any workflow missing from
+   `.github/workflows/actions.lock`. A call to a reusable workflow is not in it (repo-template's own lockfile
+   covers what runs inside), so a Dependabot bump of the template leaves the lockfile as it is.
+
+A project that copied the template's files before calling them deletes those copies in the same pull request:
+every called workflow, `scripts/npm-ci.ts`, `pr-title.ts`, `release-gate.ts`,
+`release-publish.ts`, `run-jobs.ts`, `playwright-image.ts`, `device-signoff.ts` and `scripts/workflow-lint/`,
+with the devDependencies only they used (`@actions/languageservice`, `vscode-languageserver-textdocument`,
+`esbuild` and `yaml`, unless the project uses them itself).
+
+The only scripts a project still copies are the ones a session runs by hand on the laptop: `repo-setup.ts`
+(step 5) and the [session tools](#session-tools), with the `cli.ts` and `tools.ts` they import.
+
+Two things the first switch tripped on (playwright-devices, 2026-12-18):
+
+- `pr-title` fails a pull request whose title has no Conventional Commits prefix (`feat:`, `fix:`, `docs:`, …).
+- `dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot's, so a session's
+  merge hook that refuses a skipped check needs Shyden's approval for that check by name.
+
+### A library's npm setup
+
+A library's tag entry file is its own `.github/workflows/release-library.yml`: it starts on a `v*` tag, grants
+nothing by default, and has one job that calls the template's file at the release, with the permissions that
+file's jobs ask for. Dependabot carries every fix to it like any other call. The template's `build-release.yml`
+signs the tarball's attestation, and the stage job checks that signer at the called commit
+(shyden-labs/repo-template#403). A copy of `release-library.yml` would name a signer that never signs and fail.
+
+```yaml
+name: release-library
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+jobs:
+  release:
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: shyden-labs/repo-template/.github/workflows/release-library.yml@<40-hex SHA> # v0.4.0
+```
+
+Once, before the first release through `release-library.yml`:
+
+1. Set the repository variable `RELEASE_APP_LOGIN` to the project's App, such as `playwright-devices-agent[bot]`.
+2. Make `package.json`'s `repository.url` match the GitHub repository exactly; npm compares the two.
+3. Shyden adds the trusted publisher in the package's settings on npmjs.com: GitHub Actions, the repository,
+   workflow filename `release-library.yml`, no environment, and `npm stage publish` as the only allowed action.
+4. Shyden sets the package's publishing access there to require two-factor authentication and disallow tokens.
 
 ## 3. ESLint, Prettier, husky and lint-staged
 
@@ -113,20 +190,37 @@ check with its outcome, so a run that fails or never arrives emails Shyden.
 As the operator, in Shyden's own terminal (rulesets and environments need admin rights):
 
 ```sh
-node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id> ...
+node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id> ...
 ```
 
 - `--kind web` for a web app, which creates the `dev`, `test` and `prod` environments; `--kind starter` for
   a repository that deploys nothing.
+- `--release-app` is the ID of the project's own App (its settings page on GitHub, "App ID"). Only that App
+  can then create, move or delete a `v*` tag, so nobody else can start a release.
 - One `--check` per required check, each with the id of the app that posts it (GitHub Actions 15368,
   Codecov 254, SonarCloud 12526).
 - It reads everything back and fails naming what falls short, including any environment outside its kind.
   It never deletes an environment.
 - The "Require lockfile" Actions policy has no API: add it by hand in Settings, Actions, Policies.
-- It writes the new `main` and `hotfix/*` rulesets first, then deletes every other repository ruleset
+- It writes the new `main`, `hotfix/*` and `release-tags` rulesets first, then deletes every other repository ruleset
   (`develop`'s included). It does not touch classic branch protection: if
   `gh api repos/<owner/repo>/branches/<branch>/protection` answers for a branch, delete that protection by
   hand once the rulesets read back.
+
+## Where each kind of test runs
+
+Shyden's rulings (shyden-labs/repo-template#327, 2026-12-08), each researched against Google's test sizes
+("Software Engineering at Google", chapters 11 and 23), Microsoft's test levels ("Shift testing left with
+unit tests") and Playwright's documentation. A project's old suites move to these places, or go.
+
+| Kind | What it may use | Where it runs |
+| --- | --- | --- |
+| Unit, and in-process suites such as guards and simulations | One process, mocks for every service; file reads allowed; each test under 1 s | The unit suite (`test:coverage`), on every pull request |
+| Integration | Real processes and local servers (scripts, git in a temporary repository, a local Functions server), nothing outside the runner | The `integration` check (`test:integration`), on every pull request |
+| Visual baselines | The built site on localhost, in the pinned Playwright image the baselines were made in | A required check on every pull request; baselines are rewritten only by a by-hand capture workflow in the same image. The template's `visual.yml`, with `visual-capture.yml` to rewrite baselines (shyden-labs/repo-template#333) |
+| End-to-end | A deployed environment through real browsers, sharded the way Playwright documents (one job per shard, merged blob reports) | Against each pull request's preview (template v0.2.0), and again on TEST at the release gate (v0.3.0) |
+| Release evidence (such as `capture`) | A deployed release candidate | The release gate (v0.3.0) |
+| Smoke | The environment just deployed | After each deploy to DEV, TEST and PROD, never before a merge; a pre-merge "sanity" copy of the smoke tests goes |
 
 ## A live web app's switch order
 
@@ -158,6 +252,14 @@ roll back. Do the switch between releases, with nothing waiting to go to product
        of `develop` to `main` is exactly such a merge commit on `main`.
    - Then Shyden moves `develop` to `main` the old way, one last time; `develop` and `main` must then hold
      the same tree.
+   - GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02, unless an
+     Actions event policy allows it ([GitHub changelog](https://blog.github.com/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/)):
+     such a run ends `startup_failure` and its check never posts. So when `main` requires a check from an
+     old `pull_request_target` workflow (an old release-cut check, for one), the session measures by hand
+     every condition that check stood for and writes them on the move's pull request, and Shyden
+     removes that check from `main`'s required checks before the move. The template uses no `pull_request_target`
+     and retires the old workflow, so the trigger is not allowed again: GitHub names it among the most
+     exploited workflow weaknesses.
 3. **Open the checks pull request against `main`**, and do not merge it yet. It holds steps 1 to 3 for the
    checks only: the old check workflows, their scripts, tests and git hooks removed; the template's
    pull-request checks, workflow checks, Dependabot and local hook copied in; `gh actions-lock` run.
@@ -190,9 +292,23 @@ roll back. Do the switch between releases, with nothing waiting to go to product
 A project whose `main` still moves by merge commit from `develop` keeps that ruleset until step 4: switching
 `main` to squash only earlier would refuse its own step 2.
 
+## Session tools
+
+Three scripts a project's session runs from the laptop, where `gh` acts as the project's App (the CI
+design: no CI job holds the App's key). Copy them, with `scripts/cli.ts` and `scripts/tools.ts`,
+from the release the project calls (shyden-labs/repo-template#317).
+
+| Script | When | What it does |
+| --- | --- | --- |
+| `node scripts/dependabot-update.ts <owner/repo>` | Whenever a Dependabot pull request is behind `main` | Brings each one up to date with `gh pr update-branch`, which starts its checks again; an update by a CI job's own token would start none. |
+| `node scripts/release-notes.ts <owner/repo> <vX.Y.Z tag>` | Before a candidate goes to PROD, in the project's checkout with its tags fetched | Prints a draft: the Story line of every ticket the commits name since the last release that went live, then the tickets with none. The session rewrites it in the product's public voice and checks it before PROD; the draft is never published as printed. |
+| `node scripts/device-signoff.ts <owner/repo> <vX.Y.Z tag> --devices "<device>, ..."` | Only once Shyden has signed off the full real-device run | Posts a success status named `release / device-sign-off` on the tag's commit, the context the PROD gate reads, and reads it back: it fails unless the newest one is a success an App posted. |
+
 ## The script contract
 
-The template's workflows call these npm scripts, and each project provides every one. A test
+The template's workflows call these npm scripts, and each project provides every one. The release scripts
+are given their environment's name as their one argument (`test` or `prod`), since TEST and PROD run the
+same scripts. A test
 (`tests/unit/script-contract.test.ts`) fails if a workflow calls a script this table does not name.
 
 Each script is defined by what it must catch, not by the tool. The template's own command is one way to
@@ -204,6 +320,17 @@ meet it; a framework's own checker meets it where the template's tool cannot see
 | `build` | `checks.yml` | Anything that stops the project building, and every build warning. | `tsc --noEmit -p .` (the template builds nothing else) |
 | `format:check` | `checks.yml` | Every unformatted file Prettier can read, framework files included through its plugin. | `prettier --check .` |
 | `lint` | `checks.yml` | Every lint finding in every source file, framework files included; no warning allowed. | `eslint --max-warnings 0 .` |
-| `typecheck` | `checks.yml` | Every type error in every source file the project ships, framework files included. | `tsc --noEmit -p .` |
+| `typecheck` | `checks.yml` | Every type error in every source file the project ships, framework files included. | `tsc --noEmit -p . && tsc --noEmit -p tests/fixtures/ci` (the browser-test stand-ins are their own project, with DOM types) |
 | `test:coverage` | `checks.yml` | Every failing unit test, and coverage under the project's one overall threshold; it writes `coverage/lcov.info`. | `vitest run --config vitest.unit.config.ts --coverage.enabled` |
+| `test:integration` | `checks.yml` | Every failing integration test: tests that start real processes or local servers, with nothing outside the runner. | `vitest run --config vitest.integration.config.ts` |
+| `test:visual` | `visual.yml` | Every page that no longer matches its committed baseline, compared in the Playwright image of the project's locked `@playwright/test`. `--update-snapshots=all` must rewrite them (visual-capture.yml passes it). | `playwright test` over the project's visual suite |
 | `workflow-lint` | `workflow-lint.yml` | Every finding from GitHub's workflow checker, shellcheck and zizmor, and a stale lockfile. | `node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs`, copied as is. |
+| `release:build` | `release-web.yml` (through `build-release.yml`) | Builds the release once into `release/build.tgz`, the one file TEST and PROD deploy unchanged; for a Worker, the bundled output. | None: repo-template has no site. |
+| `db:bookmark` | `release-web.yml`, `promote-web.yml` | Saves a point to restore the given environment's data to, printing it on its last line (for D1, `cf d1 time-travel get-bookmark <database-id>`). | None: repo-template has no site. |
+| `db:migrate` | `release-web.yml`, `promote-web.yml` | Migrates the given environment's data before the build goes live (for D1, `cf d1 migrations apply <database-id>`). | None: repo-template has no site. |
+| `db:restore` | `release-web.yml`, `promote-web.yml` | Restores the given environment's data to `$BOOKMARK` after a failed migration (for D1, `cf d1 time-travel restore <database-id> --bookmark "$BOOKMARK" --force`). | None: repo-template has no site. |
+| `deploy:release` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | Deploys the build at `$BUILD` unchanged to the given environment (for a Worker, `cf deploy --prebuilt`; for a browser extension, `node scripts/chrome-web-store.ts upload --item "$CWS_ITEM_ID" --version "${GITHUB_REF_NAME#v}"`). | None: repo-template has no site. |
+| `db:seed` | `release-web.yml`, `promote-web.yml` | Seeds TEST's data after its deploy. | None: repo-template has no site. |
+| `test:smoke` | `release-web.yml`, `promote-web.yml`, `release-extension.yml`, `promote-extension.yml` | A few fast checks that the environment just deployed is healthy (for a browser extension, `node scripts/chrome-web-store.ts status --item "$CWS_ITEM_ID" --version "${RELEASE_TAG:-$GITHUB_REF_NAME}"` with the `v` taken off). | None: repo-template has no site. |
+| `test:suites` | `release-web.yml`, `promote-web.yml` | Every failing end-to-end and integration test, run against TEST. | None: repo-template has no site. |
+| `rollback:release` | `promote-extension.yml` | Rolls the PROD store item back to `$ROLLBACK_TO` after a failed smoke; a browser extension only (`node scripts/chrome-web-store.ts rollback --item "$CWS_ITEM_ID" --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed"`). | None: repo-template has no extension. |

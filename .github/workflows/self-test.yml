@@ -11,6 +11,14 @@
 name: self-test
 on:
   workflow_call:
+    secrets:
+      CWS_SIGNING_KEY:
+        description: >-
+          The fixture environment's one secret, a throwaway key that signs nothing real. The extension cases pass
+          it on to deploy-test-extension.yml to sign the stand-in build, and deploy-test-pass passes it on to prove
+          a passed environment secret reaches the project's command. Optional: without it those cases fail,
+          naming the missing key.
+        required: false
 
 permissions: {}
 
@@ -150,6 +158,80 @@ jobs:
             exit 1
           fi
 
+  fail-integration:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-integration
+      upload-coverage: false
+
+  assert-fail-integration:
+    needs: fail-integration
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: checks.yml on fail-integration ended failure
+        env:
+          RESULT: ${{ needs.fail-integration.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-integration::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The stand-in page matches its committed baseline.
+  visual-pass:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/visual.yml
+    with:
+      working-directory: tests/fixtures/ci/visual-pass
+
+  assert-visual-pass:
+    needs: visual-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: visual.yml on visual-pass ended success
+        env:
+          RESULT: ${{ needs.visual-pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test visual-pass::visual.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  # The same baseline, with one colour of the page changed.
+  visual-fail:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/visual.yml
+    with:
+      working-directory: tests/fixtures/ci/visual-fail
+
+  assert-visual-fail:
+    needs: visual-fail
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: visual.yml on visual-fail ended failure
+        env:
+          RESULT: ${{ needs.visual-fail.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test visual-fail::visual.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
   # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
   fail-licence:
     permissions:
@@ -163,8 +245,10 @@ jobs:
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
       dependency-head-ref: 5b4fc3f39683c71f3a5f5b597f1737b872117cc4 # fixtures/licence-gpl
 
+  # It also asserts the two vulnerability cases (shyden-labs/repo-template#394), so the repository's required
+  # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
-    needs: fail-licence
+    needs: [fail-licence, fail-vuln-dev, fail-audit]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -178,6 +262,50 @@ jobs:
             echo "::error title=self-test fail-licence::checks.yml ended $RESULT, expected failure"
             exit 1
           fi
+      - name: checks.yml on fail-vuln-dev ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-vuln-dev.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-vuln-dev::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+      - name: checks.yml on fail-audit ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-audit.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-audit::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds minimist 1.2.5 as a devDependency, MIT-licensed, with a known advisory (GHSA-xvch-5gv4-984h).
+  # Dependency review must refuse a vulnerable package in every scope, not only runtime (shyden-labs/repo-template#394).
+  fail-vuln-dev:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: e7e9618174d026a0d41ba1b08f405e68d8120df8 # fixtures/vuln-dev
+
+  # Every check of the project passes except the whole-tree audit: its lockfile already holds minimist 1.2.5,
+  # which no pull request adds, so only an audit of the whole tree can see it (shyden-labs/repo-template#394).
+  fail-audit:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-audit
+      upload-coverage: false
 
   # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:
   # "unknown licenses is ok ... operate on an "innocent until proven guilty" basis"), so checks.yml must pass.
@@ -261,19 +389,22 @@ jobs:
   # release asset is first proven by the shyden.co.uk pilot's first release (repo-template builds none).
   build-release:
     permissions:
+      actions: read # the called workflow downloads this run's artifact
       contents: read
       id-token: write
       attestations: write
     uses: $/.github/workflows/build-release.yml
     with:
       working-directory: tests/fixtures/ci/pass
-      build-command: npm pack
+      # The project's own code runs here, so it must not reach the OIDC token that signs and stages releases.
+      build-command: '[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && npm pack'
       artifact-path: ci-fixture-pass-0.0.0.tgz
 
   assert-build-release:
     needs: build-release
     if: ${{ always() }}
     permissions:
+      actions: read # the GitHub CLI downloads this run's artifact
       contents: read
       attestations: read
     runs-on: ubuntu-26.04
@@ -287,10 +418,24 @@ jobs:
             echo "::error title=self-test build-release::build-release.yml ended $RESULT, expected success"
             exit 1
           fi
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: ${{ needs.build-release.outputs.artifact-name }}
-          path: build
+      - name: Take this run's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build-release.outputs.artifact-id }}
+          ARTIFACT_DIR: ${{ github.workspace }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
       - name: The build's SHA-256 matches the one build-release.yml reported
         env:
           EXPECTED: ${{ needs.build-release.outputs.sha256 }}
@@ -312,6 +457,754 @@ jobs:
           files=(build/*)
           gh attestation verify "${files[0]}" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
+
+  # The extension kind's zip is reproducible (shyden-labs/repo-template#318, Task B3): the stand-in extension
+  # is built twice by build-release.yml, the second build after the first has finished, so every file is
+  # written at a later time, and both builds must give the same SHA-256.
+  extension-build-a:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      working-directory: tests/fixtures/ci/extension
+      build-command: '[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && npm run build'
+      artifact-path: extension.zip
+
+  extension-build-b:
+    needs: extension-build-a
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      working-directory: tests/fixtures/ci/extension
+      build-command: '[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && npm run build'
+      artifact-path: extension.zip
+
+  assert-extension-reproducible:
+    needs: [extension-build-a, extension-build-b]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Both builds ended success and gave the same SHA-256
+        env:
+          EARLIER_RESULT: ${{ needs.extension-build-a.result }}
+          LATER_RESULT: ${{ needs.extension-build-b.result }}
+          EARLIER_DIGEST: ${{ needs.extension-build-a.outputs.sha256 }}
+          LATER_DIGEST: ${{ needs.extension-build-b.outputs.sha256 }}
+        run: |
+          if [ "$EARLIER_RESULT" != success ] || [ "$LATER_RESULT" != success ]; then
+            echo "::error title=self-test extension-reproducible::the builds ended $EARLIER_RESULT and $LATER_RESULT, expected success"
+            exit 1
+          fi
+          if [ -z "$EARLIER_DIGEST" ] || [ "$EARLIER_DIGEST" != "$LATER_DIGEST" ]; then
+            echo "::error title=self-test extension-reproducible::two builds of one commit differ: $EARLIER_DIGEST and $LATER_DIGEST"
+            exit 1
+          fi
+
+  # The extension kind's DEV (shyden-labs/repo-template#318, Task B5): the zip is built on the pull request
+  # and attached to its run, and the attached file is the one the build reported.
+  extension-dev:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/extension-dev.yml
+    with:
+      working-directory: tests/fixtures/ci/extension
+      build-command: npm run build
+      artifact-path: extension.zip
+
+  assert-extension-dev:
+    needs: extension-dev
+    if: ${{ always() }}
+    permissions:
+      actions: read # download the attached zip
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: extension-dev.yml ended success
+        env:
+          RESULT: ${{ needs.extension-dev.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test extension-dev::extension-dev.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: Take the attached zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf dev
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name extension-dev --dir dev && break
+            echo "::warning::Downloading the extension-dev artifact, try $attempt of 3, failed"
+            if [ "$attempt" = 3 ]; then
+              echo "::error title=self-test extension-dev::The extension-dev artifact could not be downloaded in 3 tries"
+              exit 1
+            fi
+            sleep 15
+          done
+      - name: The attached zip is the build, and holds the manifest
+        env:
+          EXPECTED: ${{ needs.extension-dev.outputs.sha256 }}
+        run: |
+          if [ ! -f dev/extension.zip ]; then
+            echo "::error title=self-test extension-dev::the extension-dev artifact holds no extension.zip"
+            exit 1
+          fi
+          actual="$(sha256sum dev/extension.zip | cut -d' ' -f1)"
+          if [ -z "$EXPECTED" ] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error title=self-test extension-dev::SHA-256 $actual, extension-dev.yml reported '$EXPECTED'"
+            exit 1
+          fi
+          if ! unzip -l dev/extension.zip | grep -q ' manifest.json$'; then
+            echo "::error title=self-test extension-dev::extension.zip holds no manifest.json"
+            exit 1
+          fi
+
+  # The extension's TEST deploy (shyden-labs/repo-template#318, Task B4): release-extension.yml hands the tag's zip
+  # to deploy-test-extension.yml with the store script as its deploy and smoke commands. Publishing the pre-release needs
+  # contents: write, which no pull-request run is given (Shyden's ruling 2026-12-14), so, as for release-web.yml,
+  # the entry workflow itself is never called here: these cases run its TEST deploy on the stand-in extension's
+  # zip, every store call with --dry-run. They run after the deploy-test cases, whose TEST concurrency group they
+  # share.
+  # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
+  extension-test-pass:
+    needs: [extension-build-b, deploy-test-no-data]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
+    uses: $/.github/workflows/deploy-test-extension.yml
+    with:
+      artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-b.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/extension
+      # The fixture environment's CWS_SIGNING_KEY is a throwaway test key: the deploy first checks the build is a
+      # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads).
+      deploy-command: >-
+        bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
+        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
+      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+
+  # The tag says v0.0.0 but the zip's manifest.json says 0.1.0: the upload refuses before any store call, naming
+  # both, so nothing is deployed and the smoke never runs.
+  extension-test-version-mismatch:
+    needs: [extension-build-b, extension-test-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
+    uses: $/.github/workflows/deploy-test-extension.yml
+    with:
+      artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-b.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/extension
+      deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
+      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+
+  assert-extension-test:
+    needs: [extension-test-pass, extension-test-version-mismatch]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Each case ended as expected, at its own step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PASS: ${{ needs.extension-test-pass.result }} deployed=${{ needs.extension-test-pass.outputs.deployed }}
+          MISMATCH: ${{ needs.extension-test-version-mismatch.result }} deployed=${{ needs.extension-test-version-mismatch.outputs.deployed }}
+        run: |
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "extension-test-pass / deploy" "extension-test-version-mismatch / deploy")"
+          failed=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error title=self-test $1::deploy-test.yml ended '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          expect_step() {
+            local job="$1" step="$2" expected="$3" got
+            got="$(jq -r --arg job "$job" --arg step "$step" \
+              'select(.name | endswith($job)) | .steps[] | select(.name == $step) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test extension-test::step '$step' of '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          check extension-test-pass "$PASS" 'success deployed=true'
+          check extension-test-version-mismatch "$MISMATCH" 'failure deployed='
+          expect_step "extension-test-pass / deploy" "Sign the build into a CRX" success
+          expect_step "extension-test-pass / deploy" Deploy success
+          expect_step "extension-test-pass / deploy" Smoke success
+          expect_step "extension-test-version-mismatch / deploy" Deploy failure
+          expect_step "extension-test-version-mismatch / deploy" Smoke skipped
+          exit "$failed"
+
+  # deploy-test.yml (shyden-labs/repo-template#319) against the stand-in project's build. Nothing is deployed:
+  # each command acts on the build file or prints. The environment is a fixture one, with no rules or secrets.
+  # The cases run one after another: they share one deploy concurrency group, and GitHub keeps only one pending
+  # job per group, cancelling an earlier pending one when a third arrives.
+  deploy-test-pass:
+    needs: build-release
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      # The deploy command must see CLOUDFLARE_ACCOUNT_ID: GitHub gives a reusable workflow an environment
+      # secret only when its caller passes it (shyden-labs/repo-template#374).
+      deploy-command: test -s "$BUILD" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+      seed-command: echo seeded
+      smoke-command: test -s "$BUILD"
+      suites-command: echo suites passed
+    # The fixture environment holds one secret, the extension's throwaway signing key; passed here by name under
+    # the declared Cloudflare name, it proves a passed environment secret reaches the project's command.
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CWS_SIGNING_KEY }}
+
+  # A failed migration restores the bookmark and deploys nothing.
+  deploy-test-fail-migrate:
+    needs: [build-release, deploy-test-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: 'echo "::error title=fixture::migration failed"; exit 1'
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # A smoke that fails after the deploy: the job fails, and the deploy is reported as done.
+  deploy-test-fail-smoke:
+    needs: [build-release, deploy-test-fail-migrate]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
+
+  # A build whose SHA-256 is not the one build-release.yml reported: nothing runs, not even the bookmark.
+  deploy-test-wrong-sha:
+    needs: [build-release, deploy-test-fail-smoke]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      # Every command succeeds, so the SHA-256 check alone can stop the deploy (a failing bookmark here hid a
+      # removed check: shyden-labs/repo-template#319 mutation pass, 2026-12-14).
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: echo restored
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # A project with no data (a browser extension: shyden-labs/repo-template#318): no bookmark, migration or
+  # restore command, so none of those steps runs and the build still deploys.
+  deploy-test-no-data:
+    needs: [build-release, deploy-test-wrong-sha]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  assert-deploy-test:
+    needs: [deploy-test-pass, deploy-test-fail-migrate, deploy-test-fail-smoke, deploy-test-wrong-sha, deploy-test-no-data]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Each case ended as expected
+        env:
+          PASS: ${{ needs.deploy-test-pass.result }} deployed=${{ needs.deploy-test-pass.outputs.deployed }} restored=${{ needs.deploy-test-pass.outputs.restored }}
+          MIGRATE: ${{ needs.deploy-test-fail-migrate.result }} deployed=${{ needs.deploy-test-fail-migrate.outputs.deployed }} restored=${{ needs.deploy-test-fail-migrate.outputs.restored }}
+          SMOKE: ${{ needs.deploy-test-fail-smoke.result }} deployed=${{ needs.deploy-test-fail-smoke.outputs.deployed }} restored=${{ needs.deploy-test-fail-smoke.outputs.restored }}
+          WRONG_SHA: ${{ needs.deploy-test-wrong-sha.result }} deployed=${{ needs.deploy-test-wrong-sha.outputs.deployed }} restored=${{ needs.deploy-test-wrong-sha.outputs.restored }}
+          NO_DATA: ${{ needs.deploy-test-no-data.result }} deployed=${{ needs.deploy-test-no-data.outputs.deployed }} restored=${{ needs.deploy-test-no-data.outputs.restored }}
+        run: |
+          failed=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error title=self-test $1::deploy-test.yml ended '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          check deploy-test-pass "$PASS" 'success deployed=true restored='
+          check deploy-test-fail-migrate "$MIGRATE" 'failure deployed= restored=true'
+          check deploy-test-fail-smoke "$SMOKE" 'failure deployed=true restored='
+          check deploy-test-wrong-sha "$WRONG_SHA" 'failure deployed= restored='
+          check deploy-test-no-data "$NO_DATA" 'success deployed=true restored='
+          exit "$failed"
+
+  # promote-prod.yml (shyden-labs/repo-template#319) as a dry run: the build comes from build-release, not a
+  # release, and nothing is deployed. The pass commit carries the fixture sign-off and a fixture TEST deployment
+  # made 2026-12-14 01:08 UTC by repo-template-agent (deployment 8522641676), so its gate passes from 24 hours
+  # after that. Run one after another, like the deploy-test cases (their own group, so in parallel with those).
+  # The pass commit: the gate passes, the build goes live and its smoke passes.
+  promote-pass:
+    needs: [build-release]
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # The pull request's own head: not on main, no sign-off, never on TEST. Nothing after the gate runs.
+  promote-gate-fail:
+    needs: [build-release, promote-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: ${{ github.event.pull_request.head.sha }}
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+
+  # The smoke fails after the build went live: the release marked latest is rolled back to.
+  promote-rollback:
+    needs: [build-release, promote-gate-fail]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/promote-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      prod-environment: self-test-fixture-prod
+      asset-name: ci-fixture-pass-0.0.0.tgz
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/pass
+      bookmark-command: echo fixture-bookmark
+      migrate-command: echo migrated
+      restore-command: '[ "$BOOKMARK" = fixture-bookmark ] && echo restored'
+      deploy-command: test -s "$BUILD"
+      # Fails while v0.0.0 (the promoted build) is live and passes once the rollback's tag is: the smoke reads
+      # the tag it expects live from RELEASE_TAG, as a real project's smoke checks the version it finds.
+      smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
+
+  # A browser extension's PROD promotion (shyden-labs/repo-template#318), its zip from this run: the gate passes on
+  # the fixture commit, the zip is signed into a CRX carrying the test key's public half, uploaded and smoked.
+  promote-extension-pass:
+    needs: [extension-build-b, extension-test-version-mismatch]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+      id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
+    uses: $/.github/workflows/promote-extension-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      # The fixture environment holding the throwaway signing key stands in for PROD, so the CRX is checked here too.
+      prod-environment: self-test-fixture-test
+      asset-name: extension.zip
+      artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-b.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/extension
+      deploy-command: >-
+        bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
+        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
+      rollback-command: >-
+        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
+        --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed" --dry-run
+      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-prod-item --version 0.1.0 --dry-run
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+
+  # The smoke fails after the zip went live: the store's own rollback runs, to the release marked latest, and no
+  # build is redeployed.
+  promote-extension-rollback:
+    needs: [extension-build-b, promote-extension-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      deployments: read
+      issues: read
+      actions: read
+      attestations: read
+      id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
+    uses: $/.github/workflows/promote-extension-prod.yml
+    with:
+      dry-run: true
+      tag: v0.0.0
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+      test-environment: self-test-fixture-test
+      # The fixture environment holding the throwaway signing key stands in for PROD, so the CRX is checked here too.
+      prod-environment: self-test-fixture-test
+      asset-name: extension.zip
+      artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
+      sha256: ${{ needs.extension-build-b.outputs.sha256 }}
+      working-directory: tests/fixtures/ci/extension
+      deploy-command: >-
+        bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
+        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
+      rollback-command: >-
+        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
+        --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed" --dry-run
+      # Fails while v0.0.0 (the promoted zip) is live and passes once the rollback's tag is, as in promote-rollback.
+      smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
+    secrets:
+      CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
+
+  # The pre-release publish (shyden-labs/repo-template#313) as a dry run over the stand-in project's build: the
+  # command release-web.yml runs, printed, not run. Publishing needs contents: write, which no pull-request run
+  # is given (Shyden's ruling 2026-12-14, least privilege), so the entry workflow itself is never called here.
+  assert-release-publish:
+    needs: build-release
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The script installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Take this run's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build-release.outputs.artifact-id }}
+          ARTIFACT_DIR: ${{ github.workspace }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: The dry run prints the design's publish command
+        run: |
+          set -o pipefail
+          node scripts/release-publish.ts v0.0.0 build/ci-fixture-pass-0.0.0.tgz --dry-run | tee "$RUNNER_TEMP/publish.txt"
+          expected='would run: gh release create v0.0.0 --verify-tag --prerelease --generate-notes build/ci-fixture-pass-0.0.0.tgz'
+          if [ "$(cat "$RUNNER_TEMP/publish.txt")" != "$expected" ]; then
+            echo "::error title=self-test release-publish::the dry run printed something other than: $expected"
+            exit 1
+          fi
+
+  # The candidate a hotfix replaced (shyden-labs/repo-template#313), read from this repository's real releases:
+  # one line, a release tag or nothing, and success.
+  assert-candidate-after:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The script installs nothing, so there is nothing to cache.
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: The candidate after v0.0.0 is one tag or nothing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after v0.0.0 | tee "$RUNNER_TEMP/candidate.txt"
+          if [ "$(wc -l < "$RUNNER_TEMP/candidate.txt")" -ne 1 ] || ! grep -Eq '^(v[0-9]+\.[0-9]+\.[0-9]+)?$' "$RUNNER_TEMP/candidate.txt"; then
+            echo "::error title=self-test candidate-after::expected one line holding a vX.Y.Z tag or nothing"
+            exit 1
+          fi
+
+  assert-promote-prod:
+    needs: [promote-pass, promote-gate-fail, promote-rollback, promote-extension-pass, promote-extension-rollback]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Read the release marked latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            if tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"; then
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Reading the latest release, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=self-test promote-prod::the latest release could not be read in 3 tries"
+          exit 1
+      - name: Each case ended as expected, at its own job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.latest.outputs.tag }}
+          PASS: ${{ needs.promote-pass.result }} promoted=${{ needs.promote-pass.outputs.promoted }} rolled-back-to=${{ needs.promote-pass.outputs.rolled-back-to }}
+          GATE: ${{ needs.promote-gate-fail.result }} promoted=${{ needs.promote-gate-fail.outputs.promoted }} rolled-back-to=${{ needs.promote-gate-fail.outputs.rolled-back-to }}
+          ROLLBACK: ${{ needs.promote-rollback.result }} promoted=${{ needs.promote-rollback.outputs.promoted }} rolled-back-to=${{ needs.promote-rollback.outputs.rolled-back-to }}
+          EXTENSION_PASS: ${{ needs.promote-extension-pass.result }} promoted=${{ needs.promote-extension-pass.outputs.promoted }} rolled-back-to=${{ needs.promote-extension-pass.outputs.rolled-back-to }}
+          EXTENSION_ROLLBACK: ${{ needs.promote-extension-rollback.result }} promoted=${{ needs.promote-extension-rollback.outputs.promoted }} rolled-back-to=${{ needs.promote-extension-rollback.outputs.rolled-back-to }}
+        run: |
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "promote-gate-fail / gate" "promote-gate-fail / deploy" "promote-gate-fail / rollback" \
+            "promote-pass / rollback" "promote-rollback / rollback" "promote-extension-pass / deploy" \
+            "promote-extension-pass / rollback" "promote-extension-rollback / rollback")"
+          failed=0
+          check() {
+            if [ "$2" != "$3" ]; then
+              echo "::error title=self-test $1::promote-prod.yml ended '$2', expected '$3'"
+              failed=1
+            fi
+          }
+          expect() {
+            local job="$1" expected="$2" got
+            got="$(jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test promote-prod::job '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          expect_step() {
+            local job="$1" step="$2" expected="$3" got
+            got="$(jq -r --arg job "$job" --arg step "$step" \
+              'select(.name | endswith($job)) | .steps[] | select(.name == $step) | .conclusion // "none"' <<<"$jobs")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test promote-prod::step '$step' of '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          check promote-pass "$PASS" 'success promoted=true rolled-back-to='
+          check promote-gate-fail "$GATE" 'failure promoted= rolled-back-to='
+          check promote-rollback "$ROLLBACK" "failure promoted= rolled-back-to=$LATEST"
+          check promote-extension-pass "$EXTENSION_PASS" 'success promoted=true rolled-back-to='
+          check promote-extension-rollback "$EXTENSION_ROLLBACK" "failure promoted= rolled-back-to=$LATEST"
+          expect "promote-gate-fail / gate" failure
+          expect "promote-gate-fail / deploy" skipped
+          expect "promote-gate-fail / rollback" skipped
+          expect "promote-pass / rollback" skipped
+          expect "promote-rollback / rollback" success
+          expect "promote-extension-pass / rollback" skipped
+          expect "promote-extension-rollback / rollback" success
+          # The zip was signed into a CRX before the upload, and the store's own rollback ran.
+          expect_step "promote-extension-pass / deploy" "Sign the build into a CRX" success
+          expect_step "promote-extension-rollback / rollback" "Roll back with the project's command" success
+          expect_step "promote-rollback / rollback" "Deploy" success
+          exit "$failed"
 
   # Expiry dates relative to the run, so the 30-day boundary is tested from both sides on any day.
   expiry-dates:
@@ -466,3 +1359,145 @@ jobs:
             echo "::error title=self-test title-dependabot::checks.yml ended $RESULT, expected success"
             exit 1
           fi
+
+  # The library release (shyden-labs/repo-template#318). PASS_SHA is main's 5346bba (PR
+  # shyden-labs/repo-template#336): every required check passed on its pull request's head, and
+  # repo-template's App posted the fixture sign-off on it once (`self-test / fixture-sign-off`, never the
+  # real device context). Its required checks are named, not read from main's rules, so adding a check to
+  # main later cannot turn this case red. All three stage with npm's dry-run, so nothing reaches npm.
+  library-pass:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  assert-library-pass:
+    needs: library-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: release-library.yml on the library staged the fixture
+        env:
+          RESULT: ${{ needs.library-pass.result }}
+          STAGED: ${{ needs.library-pass.outputs.staged }}
+        run: |
+          if [ "$RESULT" != success ] || [ "$STAGED" != "@shyden-labs/ci-fixture-library@0.0.0" ]; then
+            echo "::error title=self-test library-pass::release-library.yml ended $RESULT staging '$STAGED', expected success staging @shyden-labs/ci-fixture-library@0.0.0"
+            exit 1
+          fi
+
+  # The pull request's own head: not on main, merged from no pull request, and no sign-off.
+  library-gate-fail:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: ${{ github.event.pull_request.head.sha }}
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  # The tarball says 0.0.1 but the tag says v0.0.0.
+  library-version-mismatch:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library-version-mismatch
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  assert-library-fails:
+    needs: [library-gate-fail, library-version-mismatch]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
+      # (shyden-labs/repo-template#367).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Each case failed at its own job, and nothing after it ran
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATE_RESULT: ${{ needs.library-gate-fail.result }}
+          VERSION_RESULT: ${{ needs.library-version-mismatch.result }}
+        run: |
+          jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "library-gate-fail / gate" "library-gate-fail / stage" \
+            "library-version-mismatch / gate" "library-version-mismatch / stage")"
+          conclusion() {
+            local job="$1"
+            jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs"
+          }
+          failed=0
+          expect() {
+            local job="$1" expected="$2" got
+            got="$(conclusion "$job")"
+            if [ "$got" != "$expected" ]; then
+              echo "::error title=self-test library-fails::job '$job' ended '${got:-missing}', expected $expected"
+              failed=1
+            fi
+          }
+          [ "$GATE_RESULT" = failure ] || { echo "::error title=self-test library-gate-fail::ended $GATE_RESULT, expected failure"; failed=1; }
+          [ "$VERSION_RESULT" = failure ] || { echo "::error title=self-test library-version-mismatch::ended $VERSION_RESULT, expected failure"; failed=1; }
+          expect "library-gate-fail / gate" failure
+          expect "library-gate-fail / stage" skipped
+          expect "library-version-mismatch / gate" success
+          expect "library-version-mismatch / stage" failure
+          exit "$failed"

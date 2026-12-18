@@ -1,0 +1,16 @@
+{
+  "name": "ci-fixture-visual-pass",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A stand-in project for the self-test: one page that matches its visual baseline.",
+  "engines": {
+    "node": "^24.16.0 || >=26.3.0"
+  },
+  "scripts": {
+    "build": "node -e \"process.exit(0)\"",
+    "test:visual": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

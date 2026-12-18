@@ -61,6 +61,27 @@ describe('parseGroups', () => {
     expect(() => parseGroups(config)).toThrow(`group dev uses ${key}, which this guard does not model`);
   });
 
+  // `group-by: dependency-name` only merges one dependency's updates across an entry's directories into one
+  // pull request; which group a package lands in is unchanged (Dependabot's options reference, `groups`).
+  it('reads group-by: dependency-name and judges the group as before', () => {
+    const config = [
+      '  - package-ecosystem: npm',
+      '    groups:',
+      '      playwright:',
+      '        group-by: dependency-name',
+      '        patterns:',
+      '          - @playwright/test',
+    ].join('\n');
+    expect(parseGroups(config)).toEqual([
+      { ecosystem: 'npm', groups: [{ name: 'playwright', patterns: ['@playwright/test'], excludePatterns: [], updateTypes: [] }] },
+    ]);
+  });
+
+  it('refuses any other group-by, which could change what a group holds', () => {
+    const config = ['  - package-ecosystem: npm', '    groups:', '      dev:', '        group-by: other'].join('\n');
+    expect(() => parseGroups(config)).toThrow('group dev uses group-by: other, which this guard does not model');
+  });
+
   it('refuses a line it cannot read inside the groups', () => {
     const config = ['  - package-ecosystem: npm', '    groups:', '      dev:', '         odd: indent'].join('\n');
     expect(() => parseGroups(config)).toThrow('cannot read line 4 of the groups: "         odd: indent"');

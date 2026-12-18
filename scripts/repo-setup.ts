@@ -11,7 +11,7 @@
  * run fails naming what still falls short, an environment outside the kind's list included (never deleted
  * here: it may hold secrets). Run by the operator (rulesets and environments need admin rights):
  *
- *   node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...
+ *   node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id>...
  *
  * GitHub documents no API for the "Require lockfile" Actions policy (checked 2026-12-07), so the closing
  * line names that Settings step.
@@ -45,15 +45,36 @@ interface ChecksParameters {
   required_status_checks: { context: string; integration_id?: number }[];
 }
 
-const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --check <context>=<app id>...';
+const USAGE = 'usage: node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id>...';
 
 const RULESET_BRANCHES = [
   { name: 'main', ref: 'refs/heads/main', deletion: true },
   { name: 'hotfix', ref: 'refs/heads/hotfix/*', deletion: false },
 ];
 
-export function desiredRulesets(input: { checks: RequiredCheck[] }): RulesetBody[] {
-  return RULESET_BRANCHES.map(({ name, ref, deletion }) => ({
+/** What the rulesets are built from: the required checks, and the App that alone makes release tags. */
+export interface RulesetInput {
+  checks: RequiredCheck[];
+  releaseAppId: number;
+}
+
+/**
+ * The tag ruleset (shyden-labs/repo-template#337): no one but the project's App creates, moves or deletes a
+ * `v*` tag, so a release can start only from a tag the App made when Shyden said so.
+ */
+function releaseTagRuleset(releaseAppId: number): RulesetBody {
+  return {
+    name: 'release-tags',
+    target: 'tag',
+    enforcement: 'active',
+    conditions: { ref_name: { include: ['refs/tags/v*'], exclude: [] } },
+    rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }],
+    bypass_actors: [{ actor_id: releaseAppId, actor_type: 'Integration', bypass_mode: 'always' }],
+  };
+}
+
+export function desiredRulesets(input: RulesetInput): RulesetBody[] {
+  const branches = RULESET_BRANCHES.map(({ name, ref, deletion }) => ({
     name,
     target: 'branch',
     enforcement: 'active',
@@ -91,6 +112,7 @@ export function desiredRulesets(input: { checks: RequiredCheck[] }): RulesetBody
     ],
     bypass_actors: [],
   }));
+  return [...branches, releaseTagRuleset(input.releaseAppId)];
 }
 
 /**
@@ -113,7 +135,7 @@ function contains(found: unknown, want: unknown): boolean {
 }
 
 /** What falls short of the design in `rulesets`, one line each; empty when they match. */
-export function auditRulesets(rulesets: RulesetBody[], input: { checks: RequiredCheck[] }): string[] {
+export function auditRulesets(rulesets: RulesetBody[], input: RulesetInput): string[] {
   const problems: string[] = [];
   for (const want of desiredRulesets(input)) {
     const found = rulesets.find((r) => r.name === want.name);
@@ -278,15 +300,21 @@ export function auditSecurity(found: FoundSecurity): string[] {
   return problems;
 }
 
-function parseArgs(args: string[]): { repo: string; kind: Kind; checks: RequiredCheck[] } {
+function parseArgs(args: string[]): { repo: string; kind: Kind; checks: RequiredCheck[]; releaseAppId: number } {
   const [repo, ...rest] = args;
   if (repo === undefined || !/^[^/\s]+\/[^/\s]+$/.test(repo) || rest.length % 2 !== 0) throw new Error(USAGE);
   const checks: RequiredCheck[] = [];
   const kinds: string[] = [];
+  const apps: number[] = [];
   for (let i = 0; i < rest.length; i += 2) {
     const value = rest[i + 1] as string;
     if (rest[i] === '--kind') {
       kinds.push(value);
+      continue;
+    }
+    if (rest[i] === '--release-app') {
+      if (!/^\d+$/.test(value)) throw new Error(USAGE);
+      apps.push(Number(value));
       continue;
     }
     const match = /^(.+)=(\d+)$/.exec(value);
@@ -294,8 +322,10 @@ function parseArgs(args: string[]): { repo: string; kind: Kind; checks: Required
     checks.push({ context: match[1] as string, integrationId: Number(match[2]) });
   }
   const [kind] = kinds;
+  const [releaseAppId] = apps;
   if (checks.length === 0 || kinds.length !== 1 || (kind !== 'starter' && kind !== 'web')) throw new Error(USAGE);
-  return { repo, kind, checks };
+  if (releaseAppId === undefined || apps.length !== 1) throw new Error(USAGE);
+  return { repo, kind, checks, releaseAppId };
 }
 
 /** gh's JSON answer; a write GitHub answers with no body (204) gives `undefined`. */
@@ -376,8 +406,8 @@ function readEnvironments(repo: string): FoundEnvironment[] {
 const REVIEWER = 'ShydenMcM';
 
 export function main(args: string[]): number {
-  const { repo, kind, checks } = parseArgs(args);
-  const input = { checks };
+  const { repo, kind, checks, releaseAppId } = parseArgs(args);
+  const input = { checks, releaseAppId };
   // Repository rulesets only: an organization's rulesets cannot be changed here.
   const list = () => gh(['api', `repos/${repo}/rulesets?includes_parents=false`]) as { id: number; name: string }[];
   const existing = list();
@@ -433,7 +463,7 @@ export function main(args: string[]): number {
       ? 'environments as a starter: none'
       : `environments as a web app: dev (any branch), test and prod (v* tags), prod reviewed by ${REVIEWER}`;
   process.stdout.write(
-    `${repo}: rulesets main and hotfix/* read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n` +
+    `${repo}: rulesets main, hotfix/* and release-tags read back as designed; squash merging, auto-merge, merged-branch deletion and immutable releases on.\n` +
       `${repo}: secret scanning with push protection, Dependabot alerts and security updates, and CodeQL default setup on; ${environments}.\n` +
       'Last step, by hand (no API sets it): Settings > Actions > Policies > New policy (Active, All workflows), tick "Require lockfile".\n',
   );

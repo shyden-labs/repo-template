@@ -7,10 +7,19 @@
 # (zizmor's dependabot-cooldown audit); security updates are not delayed.
 version: 2
 updates:
+  # The visual stand-in projects (shyden-labs/repo-template#333) lock their own @playwright/test, which names the
+  # Playwright image the visual check runs in, so they are read with the root. Each npm workspace is listed by
+  # name too: GitHub's docs say an entry reads its listed directories, and are silent on workspaces
+  # (shyden-labs/repo-template#359).
   - package-ecosystem: 'npm'
-    directory: '/'
+    directories: ['/', '/tests/fixtures/ci/visual-*', '/workers/front-door']
     schedule:
       interval: 'weekly'
+    # No typescript-eslint release accepts these yet, and trying one fails the whole run. Remove this
+    # when one does (shyden-labs/repo-template#127); tests/unit/supply-chain.test.ts goes red then.
+    ignore:
+      - dependency-name: 'typescript'
+        versions: ['>=6.1.0']
     cooldown:
       default-days: 7
     open-pull-requests-limit: 10
@@ -21,8 +30,14 @@ updates:
         patterns:
           - 'vitest'
           - '@vitest/*'
+      # @playwright/test moves in the root and both stand-ins in one pull request: `group-by: dependency-name`
+      # groups one dependency across an entry's directories (Dependabot's options reference).
+      playwright:
+        group-by: dependency-name
+        patterns:
+          - '@playwright/test'
       # Dependabot scores groups rather than reading them in order, so the
-      # catch-all names what the vitest group holds, or a patch bump of one
+      # catch-all names what each pattern group holds, or a patch bump of one
       # of them could land here alone.
       patch-updates:
         update-types:
@@ -30,6 +45,7 @@ updates:
         exclude-patterns:
           - 'vitest'
           - '@vitest/*'
+          - '@playwright/test'
 
   - package-ecosystem: 'github-actions'
     # `/` alone reads only .github/workflows and a root action.yml (Dependabot's options reference), so the

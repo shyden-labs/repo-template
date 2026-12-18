@@ -32,7 +32,8 @@ There are three environments:
 
 5. **Shyden says when to release.** A session pushes the tag `vX.Y.Z` on `main`'s latest commit, acting as
    the project's App. The version follows the titles since the last release: a breaking change raises the
-   major number, a feature the minor, a fix the patch.
+   major number, a feature the minor, a fix the patch. Only that App can create, move or delete a `v*` tag
+   (the `release-tags` ruleset), so nothing else can start a release.
 6. **The tag builds the release once.** `build-release.yml` installs, builds, attests the build (GitHub
    artifact attestations) and hands it on; the project's entry workflow verifies the attestation and
    creates the GitHub pre-release with the build and its SHA-256 attached. Releases are immutable: a
@@ -52,12 +53,80 @@ There are three environments:
     schema.
 11. **An urgent fix while `main` holds unreleased work** merges to `main` first and is cherry-picked to a
     short-lived `hotfix/vX.Y.Z` branch from the live tag, where a session tags the patch release; the
-    branch is deleted after. The candidate it replaced on TEST is redeployed, and its 24 hours start again.
+    branch is deleted after. Once the hotfix is live, the candidate it replaced on
+    TEST is redeployed there, and its 24 hours start again.
+
+### A web project's release
+
+Steps 6 to 10 are three workflows the project calls with its own commands (for a Worker with D1, the
+bookmark is `cf d1 time-travel get-bookmark <database-id>`, the restore `cf d1 time-travel restore
+<database-id> --bookmark "$BOOKMARK" --force`, the migration `cf d1 migrations apply <database-id>`,
+the deploy `cf deploy --prebuilt`):
+
+1. The tag starts `release-web.yml`. Its gate (`scripts/release-gate.ts --entry`) refuses a commit that is
+   neither on `main` nor the head of a `hotfix/vX.Y.Z` branch, or whose required checks did not pass. It calls
+   `build-release.yml`, publishes the pre-release with the build attached (`scripts/release-publish.ts`:
+   `gh release create <tag> --verify-tag --prerelease --generate-notes <build>`), then calls `deploy-test.yml`
+   with the build's artifact ID and SHA-256. It checks the build and its
+   attestation, bookmarks and migrates TEST (a failed migration restores the bookmark and deploys nothing),
+   deploys, seeds, smokes and runs the suites. Its job runs in the `test` environment, so GitHub records the
+   deployment the 24-hour soak is counted from.
+2. A session starts `promote-web.yml` with the tag, which calls `promote-prod.yml`. Its gate
+   (`scripts/release-gate.ts --prod`) refuses until every rule of step 8 holds, naming each one that does
+   not. Then the deploy waits for Shyden's approval in the `prod` environment (his account as required
+   reviewer, `main` and `v*` tags only), and verifies, bookmarks, migrates, deploys and smokes as on TEST.
+3. When `promoted` is `true`, `promote-web.yml` marks the release latest and no longer a pre-release
+   (`gh release edit "$TAG" --prerelease=false --latest`). That needs `contents: write`, so it lives in the
+   project's workflow, not in the reusable one. It then names the newest pre-release above the promoted tag
+   (`scripts/release-gate.ts <owner/repo> --candidate-after <tag>`): after a hotfix, that is the candidate the
+   hotfix replaced on TEST. It goes back on TEST from its own release (`deploy-test.yml` given its tag), and its
+   24 hours start again, since the soak counts from the candidate's newest TEST deployment.
+4. When the smoke fails after the build went live, `promote-prod.yml` rolls back to the release marked
+   latest (`scripts/release-gate.ts <owner/repo> --rollback-target`); the rollback is a PROD deploy too, so
+   GitHub asks Shyden to approve it, and that request is his notice. The rolled-back build is smoked again;
+   each PROD smoke gets `RELEASE_TAG`, the tag it should find live (the one promoted, then the one rolled
+   back to), so it can check the version it finds. With no live release yet, the rollback fails, saying so.
+
+A project with no data (a browser extension) leaves out `bookmark-command`, `migrate-command` and
+`restore-command` in both workflows: no bookmark is saved and nothing migrates, and the build still deploys.
+A project whose store keeps its own earlier versions gives `promote-prod.yml` a `rollback-command`: after a
+failed PROD smoke it runs in place of the redeploy, with `ROLLBACK_TO` set to the tag rolled back to, and the
+smoke runs again as usual (shyden-labs/repo-template#318).
+Cloudflare credentials: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are secrets of the `test`
+environment (the Non-Prod account) and of the `prod` environment (the production account), never of the
+repository. `deploy-test.yml` and `promote-prod.yml` declare both as optional `workflow_call` secrets, and
+`release-web.yml` and `promote-web.yml` pass both by name: GitHub gives a reusable workflow an environment
+secret only when its caller passes it, and the deploy job, which runs in the environment, then gets that
+environment's value ("Reuse workflows": "If the caller workflow doesn't pass an environment secret, the
+secret resolves to an empty string", shyden-labs/repo-template#374). Only the steps whose commands act on Cloudflare
+(bookmark, migrate, restore, deploy, seed) see them; the smoke and the suites test the site over the web (shyden-labs/repo-template#356).
+
+Deploys to one environment queue and never cancel a running one. GitHub keeps one waiting deploy per
+environment: a third started while one runs and one waits replaces the waiting one.
+
+### A library's release
+
+A library (`--kind starter`, such as playwright-devices) has no TEST or PROD site, so `release-library.yml`
+takes the place of steps 6 to 8:
+
+1. The full real-device run passes on `main`'s latest commit. Shyden signs it off, and the session posts
+   that on the commit with `scripts/device-signoff.ts`, before any tag: the tag starts the release gate.
+2. Shyden says when, and the session pushes the tag `vX.Y.Z` on that commit. The tag and the version in
+   `package.json` must match.
+3. The gate checks the commit is on `main` (or a `hotfix/vX.Y.Z` branch), that every required check passed
+   on its pull request, and the sign-off. The package is then built, attested and staged on npm.
+4. Nothing is public until Shyden approves the staged version on npmjs.com with 2FA.
 
 ## What repo-template provides
 
 repo-template hosts nothing, so it holds the parts every project copies and proves them with its
 self-test (`.github/workflows/self-test.yml`): the pull-request checks (`checks.yml`, `sonarcloud.yml`,
-`workflow-lint.yml`), the release build (`build-release.yml`), Dependabot automation, and the token-expiry
-check with its heartbeat (`token-expiry.yml`, `.github/actions/heartbeat`). The deploys, front doors and
-the entry workflow that publishes a release are first built and proven in the shyden.co.uk pilot.
+`workflow-lint.yml`), the release build (`build-release.yml`), the TEST deploy (`deploy-test.yml`), the PROD
+promotion with its gate and rollback (`promote-prod.yml`, `scripts/release-gate.ts`), Dependabot
+automation, and the token-expiry check with its heartbeat (`token-expiry.yml`, `.github/actions/heartbeat`).
+The self-test runs the deploys as dry runs against a fixture environment that holds no rules or secrets. The
+entry and promotion workflows (`release-web.yml`, `promote-web.yml`) publish and mark releases, which needs
+`contents: write`, and no pull-request run is given that, so the self-test runs their scripts instead
+(`scripts/release-publish.ts --dry-run`, `--candidate-after`), and `tests/unit/release-workflows.test.ts` pins
+their shape. The real deploys, front doors and the first real publish are proven in the shyden.co.uk pilot
+(shyden-labs/shyden.co.uk#1419).

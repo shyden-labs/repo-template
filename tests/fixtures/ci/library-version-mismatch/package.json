@@ -1,0 +1,15 @@
+{
+  "name": "@shyden-labs/ci-fixture-library",
+  "version": "0.0.1",
+  "description": "A stand-in library for the self-test's release cases (shyden-labs/repo-template#318).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shyden-labs/repo-template.git"
+  }
+}

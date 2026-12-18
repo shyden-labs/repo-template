@@ -1,0 +1,289 @@
+# The TEST deploy (shyden-labs/repo-template#319; design, Releases step 4). A web project's tag-triggered entry
+# workflow calls it in the same run, after build-release.yml and after publishing the pre-release. In order:
+# the build must be the file build-release.yml reported and attested; a bookmark is saved; the data migrates
+# (a failed migration restores the bookmark and nothing is deployed); the build deploys unchanged; TEST is
+# seeded; the smoke runs; then the end-to-end and integration suites. Because the job names its environment,
+# GitHub records the deployment, and the PROD gate reads its 24-hour soak from that record
+# (scripts/release-gate.ts). Deploys to one environment queue, and a running one is never cancelled.
+# Given a tag instead of a build artifact, it deploys that release's kept build: the candidate a hotfix replaced,
+# put back on TEST by promote-web.yml once the hotfix is live (shyden-labs/repo-template#313; Releases step 8).
+name: deploy-test
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: The workflow artifact holding the build, from build-release.yml in the same run; empty with tag.
+        type: string
+        default: ''
+      sha256:
+        description: The build's SHA-256, as build-release.yml reported it; empty with tag.
+        type: string
+        default: ''
+      tag:
+        description: A release whose kept build is deployed instead of a workflow artifact; empty for none.
+        type: string
+        default: ''
+      sha:
+        description: With tag, the tag's commit, which the build's attestation must name.
+        type: string
+        default: ''
+      asset-name:
+        description: With tag, the release asset holding the build.
+        type: string
+        default: ''
+      environment:
+        description: The GitHub environment deployed to; its deployment record is what the PROD gate's soak reads.
+        type: string
+        default: test
+      working-directory:
+        description: The project's folder; each command runs there.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      bookmark-command:
+        description: >-
+          Saves a point to restore the data to, printing it on its last line (D1 Time Travel). Empty means the
+          project has no data, and no bookmark is saved.
+        type: string
+        default: ''
+      migrate-command:
+        description: Migrates the data, before the build goes live. Empty means nothing is migrated.
+        type: string
+        default: ''
+      restore-command:
+        description: Restores the data to BOOKMARK after a failed migration.
+        type: string
+        default: ''
+      deploy-command:
+        description: Deploys the build at BUILD unchanged (for a Worker, cf deploy --prebuilt).
+        type: string
+        required: true
+      seed-command:
+        description: Seeds TEST's data after the deploy; empty for none.
+        type: string
+        default: ''
+      smoke-command:
+        description: The smoke run against the environment just deployed.
+        type: string
+        required: true
+      suites-command:
+        description: The end-to-end and integration suites against TEST; empty for none.
+        type: string
+        default: ''
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The environment's Cloudflare API token, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The environment's Cloudflare account ID, given only to the project's commands that act on Cloudflare (bookmark, migrate, restore, deploy, seed).
+        required: false
+    outputs:
+      deployed:
+        description: "'true' once the deploy command succeeded."
+        value: ${{ jobs.deploy.outputs.deployed }}
+      restored:
+        description: "'true' once a failed migration was restored."
+        value: ${{ jobs.deploy.outputs.restored }}
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: deploy
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout
+      actions: read # download the build artifact
+      attestations: read # verify its attestation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      deployed: ${{ steps.deploy.outputs.deployed }}
+      restored: ${{ steps.migrate.outputs.restored }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A deploying job restores no cache: publishers are the one exception to always using the cache
+      # (zizmor's cache-poisoning audit).
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      # The commands run the project's own tools (cf), so its packages are installed.
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: Take the build from this run's artifact, or a whole release
+        id: source
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
+          ASSET: ${{ inputs.asset-name }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          if [ -n "$TAG" ]; then
+            if [ -z "$SHA" ] || [ -z "$ASSET" ] || [ -n "$ARTIFACT_ID" ] || [ -n "$SHA256" ]; then
+              echo "::error title=deploy-test::with tag, give sha and asset-name, and no artifact-id or sha256"
+              exit 1
+            fi
+          elif [ -z "$ARTIFACT_ID" ] || [ -z "$SHA256" ]; then
+            echo "::error title=deploy-test::give artifact-id and sha256, or a tag with its sha and asset-name"
+            exit 1
+          fi
+      - name: Take this run's build
+        if: ${{ !inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact-id }}
+          ARTIFACT_DIR: ${{ runner.temp }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: Take the release's build
+        id: release
+        if: ${{ inputs.tag }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ inputs.asset-name }}
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+                --jq ".assets[] | select(.name == env.ASSET) | .digest")" \
+              && gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir build --clobber; then
+              echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Downloading $ASSET from $TAG, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=deploy-test::$ASSET could not be downloaded from $TAG in 3 tries"
+          exit 1
+      - name: Check the build's SHA-256
+        working-directory: ${{ runner.temp }}/build
+        env:
+          EXPECTED: ${{ inputs.tag && steps.release.outputs.sha256 || inputs.sha256 }}
+        run: |
+          shopt -s nullglob
+          found=(*)
+          if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
+            echo "::error title=deploy-test::the build artifact holds ${#found[@]} entries, not one file"
+            exit 1
+          fi
+          got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
+          if [ "$got" != "$EXPECTED" ]; then
+            echo "::error title=deploy-test::the build's SHA-256 is $got, but $EXPECTED was reported for it"
+            exit 1
+          fi
+          echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from this run's commit (or the tag's), on GitHub's runners.
+      - name: Verify the build's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.tag && inputs.sha || github.sha }}
+        run: |
+          gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
+            --source-digest "$SOURCE" --deny-self-hosted-runners
+      - name: Save a bookmark
+        id: bookmark
+        if: ${{ inputs.bookmark-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BOOKMARK_COMMAND: ${{ inputs.bookmark-command }}
+        run: |
+          set -o pipefail
+          bash -c "$BOOKMARK_COMMAND" | tee "$RUNNER_TEMP/bookmark.txt"
+          bookmark="$(tail -n 1 "$RUNNER_TEMP/bookmark.txt")"
+          if [ -z "$bookmark" ]; then
+            echo "::error title=deploy-test::the bookmark command's last line is empty, so there is nothing to restore to"
+            exit 1
+          fi
+          echo "bookmark=$bookmark" >> "$GITHUB_OUTPUT"
+      - name: Migrate, or restore the bookmark
+        id: migrate
+        if: ${{ inputs.migrate-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MIGRATE_COMMAND: ${{ inputs.migrate-command }}
+          RESTORE_COMMAND: ${{ inputs.restore-command }}
+          BOOKMARK: ${{ steps.bookmark.outputs.bookmark }}
+        run: |
+          if bash -c "$MIGRATE_COMMAND"; then
+            exit 0
+          fi
+          if bash -c "$RESTORE_COMMAND"; then
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            echo "::error title=deploy-test::the migration failed: the data is back at bookmark $BOOKMARK, and nothing was deployed"
+          else
+            echo "::error title=deploy-test::the migration failed, and restoring bookmark $BOOKMARK failed too"
+          fi
+          exit 1
+      - name: Deploy
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_COMMAND: ${{ inputs.deploy-command }}
+        run: |
+          bash -c "$DEPLOY_COMMAND"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Seed
+        if: ${{ inputs.seed-command != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SEED_COMMAND: ${{ inputs.seed-command }}
+        run: bash -c "$SEED_COMMAND"
+      - name: Smoke
+        env:
+          SMOKE_COMMAND: ${{ inputs.smoke-command }}
+        run: bash -c "$SMOKE_COMMAND"
+      - name: End-to-end and integration suites
+        if: ${{ inputs.suites-command != '' }}
+        env:
+          SUITES_COMMAND: ${{ inputs.suites-command }}
+        run: bash -c "$SUITES_COMMAND"

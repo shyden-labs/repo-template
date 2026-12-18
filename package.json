@@ -8,7 +8,8 @@
   "scripts": {
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:coverage": "vitest run --config vitest.unit.config.ts --coverage.enabled",
-    "typecheck": "tsc --noEmit -p .",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests/fixtures/ci && npm run -s typecheck -w front-door",
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -19,12 +20,13 @@
   "devDependencies": {
     "@actions/languageservice": "0.3.62",
     "@eslint/js": "10.0.1",
-    "@types/node": "26.6.11",
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
     "husky": "9.1.7",
-    "jose": "6.3.0",
+    "jose": "6.3.1",
     "lint-staged": "17.7.0",
     "prettier": "3.10.2",
     "typescript": "6.0.3",
@@ -35,10 +37,14 @@
   },
   "allowScripts": {
     "esbuild": false,
-    "fsevents": false
+    "fsevents": false,
+    "workerd": false
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown",
     "*.{ts,mts,cts,js,mjs,cjs}": "eslint --max-warnings 0"
-  }
+  },
+  "workspaces": [
+    "workers/front-door"
+  ]
 }

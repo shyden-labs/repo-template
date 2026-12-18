@@ -2,3 +2,9 @@ node_modules/
 .vite/
 coverage/
 scripts/workflow-lint/dist/
+# cf build output and local state (Cloudflare: cf projects)
+.cloudflare/
+# Miniflare's cache of workers.cloudflare.com/cf.json, written by cf dev (shyden-labs/repo-template#369)
+.wrangler/
+# A session's working files (shyden-labs/repo-template#400)
+.superpowers/

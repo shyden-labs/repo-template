@@ -69,6 +69,14 @@ export function parseGroups(config: string): Ecosystem[] {
       list = undefined;
       return;
     }
+    // `group-by: dependency-name` merges one dependency's updates across directories; what a group holds is the same.
+    const groupBy = /^ {8}group-by: (\S+)$/.exec(line);
+    if (groupBy && group !== undefined) {
+      if (groupBy[1] !== 'dependency-name') {
+        throw new Error(`group ${group.name} uses group-by: ${groupBy[1] as string}, which this guard does not model`);
+      }
+      return;
+    }
     const keyed = /^ {8}([^\s:]+):$/.exec(line);
     if (keyed && group !== undefined) {
       const key = keyed[1] as string;
