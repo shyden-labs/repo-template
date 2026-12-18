@@ -140,8 +140,11 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
       - name: The PROD gate
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ inputs.sha }}
           SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
@@ -154,7 +157,7 @@ jobs:
           extra=()
           if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
           if [ -n "$TAG" ]; then extra+=(--tag "$TAG"); fi
-          node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$SHA" \
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
             --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" \
             --prod --test-environment "$TEST_ENVIRONMENT" "${extra[@]}"
 
@@ -200,9 +203,13 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Take the dry run's build
         if: ${{ inputs.dry-run }}
         env:
@@ -261,14 +268,14 @@ jobs:
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
-      # Built by build-release.yml in this repository, from exactly this commit, on GitHub's own runners.
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
       - name: Verify the build's attestation
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.dry-run && github.sha || inputs.sha }}
         run: |
           gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
             --source-digest "$SOURCE" --deny-self-hosted-runners
       - name: Save a bookmark
         id: bookmark
@@ -363,16 +370,21 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: The release to roll back to
         id: target
         working-directory: .
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(node scripts/release-gate.ts "$GITHUB_REPOSITORY" --rollback-target)"
+          tag="$(node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --rollback-target)"
           commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)"
           echo "Rolling back to $tag ($commit)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -435,14 +447,14 @@ jobs:
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"
-      # Built by build-release.yml in this repository, from exactly this commit, on GitHub's own runners.
+      # Built by repo-template's build-release.yml, called by this repository (its signer; shyden-labs/repo-template#361), from exactly this commit, on GitHub's own runners.
       - name: Verify the build's attestation
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.dry-run && github.sha || steps.target.outputs.commit }}
         run: |
           gh attestation verify "$BUILD" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml" \
+            --signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml \
             --source-digest "$SOURCE" --deny-self-hosted-runners
       - name: Deploy
         env:
