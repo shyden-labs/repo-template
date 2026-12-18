@@ -231,6 +231,97 @@ jobs:
             exit 1
           fi
 
+  # The stand-in suite opens one local page in Chromium, Chrome, Firefox, WebKit and Edge. The first call finds
+  # no cache under this run's own key and fills it; the second, run after it, restores it.
+  browsers-cold:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+
+  browsers-warm:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+
+  assert-browsers:
+    needs: [browsers-cold, browsers-warm]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: browsers.yml passed twice, missing the cache and then restoring it
+        env:
+          COLD: ${{ needs.browsers-cold.result }}
+          WARM: ${{ needs.browsers-warm.result }}
+          COLD_HIT: ${{ needs.browsers-cold.outputs.cache-hit }}
+          WARM_HIT: ${{ needs.browsers-warm.outputs.cache-hit }}
+        run: |
+          status=0
+          if [ "$COLD" != success ]; then
+            echo "::error title=self-test browsers-cold::browsers.yml ended $COLD, expected success"; status=1
+          fi
+          if [ "$WARM" != success ]; then
+            echo "::error title=self-test browsers-warm::browsers.yml ended $WARM, expected success"; status=1
+          fi
+          if [ "$COLD_HIT" != false ]; then
+            echo "::error title=self-test browsers-cold::cache-hit was '$COLD_HIT', expected 'false' (a miss)"; status=1
+          fi
+          if [ "$WARM_HIT" != true ]; then
+            echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
+          fi
+          exit "$status"
+
+  # The run's own browser cache is deleted once both calls have used it, so self-test runs do not fill the
+  # repository's cache space.
+  browsers-cache-cleanup:
+    needs: [browsers-cold, browsers-warm]
+    if: ${{ always() }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete this run's browser cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUFFIX: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          keys="$(gh cache list --repo "$GITHUB_REPOSITORY" --key playwright- --limit 100 --json key --jq ".[].key | select(endswith(env.SUFFIX))")"
+          for key in $keys; do gh cache delete "$key" --repo "$GITHUB_REPOSITORY"; done
+          echo "deleted: ${keys:-none}"
+
+  # A project whose lockfile holds no @playwright/test has nothing to run in real browsers.
+  browsers-no-playwright:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-no-playwright
+
+  assert-browsers-no-playwright:
+    needs: browsers-no-playwright
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: browsers.yml on browsers-no-playwright ended failure
+        env:
+          RESULT: ${{ needs.browsers-no-playwright.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test browsers-no-playwright::browsers.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
   # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
   fail-licence:
     permissions:

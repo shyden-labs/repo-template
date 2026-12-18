@@ -47,7 +47,9 @@ jobs:
       # and assert-library-fails reads which job of each case failed.
       checks: read
       statuses: read
-      actions: read
+      # actions: write, not read: browsers-cache-cleanup deletes the run's own browser cache once both
+      # browsers.yml calls have used it (shyden-labs/repo-template#379).
+      actions: write
       # promote-prod.yml's PROD gate also reads the TEST deployment record and the open blocking issues
       # (shyden-labs/repo-template#319).
       deployments: read

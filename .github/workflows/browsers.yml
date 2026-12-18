@@ -1,0 +1,28 @@
+# Stub for the red-first run of shyden-labs/repo-template#379: the self-test's browsers jobs call it and must
+# fail by name before the real workflow exists.
+name: browsers
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: .
+      cache-key-suffix:
+        type: string
+        default: ''
+    outputs:
+      cache-hit:
+        value: ${{ jobs.browsers.outputs.cache-hit }}
+
+permissions: {}
+
+jobs:
+  browsers:
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      cache-hit: ''
+    steps:
+      - name: Not built yet
+        run: echo "browsers.yml is a stub"
