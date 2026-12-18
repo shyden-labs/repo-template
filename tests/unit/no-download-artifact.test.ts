@@ -44,7 +44,9 @@ describe('the GitHub CLI may read the run artifacts wherever it downloads', () =
   it.each(files)('each job in %s calling a downloading workflow grants actions: read', (file) => {
     for (const [name, job] of Object.entries(jobsOf(file))) {
       const called = downloadingFiles.find((d) => job.uses === `$/.github/workflows/${d}`);
-      if (called !== undefined) expect(job.permissions?.['actions'], `${file} job ${name} calling ${called}`).toBe('read');
+      // read, or write where a job of the called workflow also deletes the run's own caches (self-test's browser
+      // cache, shyden-labs/repo-template#379): write includes read.
+      if (called !== undefined) expect(['read', 'write'], `${file} job ${name} calling ${called}`).toContain(job.permissions?.['actions']);
     }
   });
 });

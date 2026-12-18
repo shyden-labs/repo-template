@@ -3,7 +3,10 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/browsers.yml': []
+    '.github/workflows/browsers.yml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-node@v7.2.0'
     '.github/workflows/build-release.yml':
         - 'actions/attest@v4.2.2'
         - 'actions/checkout@v7.0.1'
