@@ -100,6 +100,11 @@ on:
 
 permissions: {}
 
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
 jobs:
   gate:
     name: gate
@@ -129,6 +134,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # The gate installs nothing, so there is nothing to cache.
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -193,6 +203,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # A deploying job restores no cache (zizmor's cache-poisoning audit).
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -312,6 +327,8 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          RELEASE_TAG: ${{ inputs.tag }}
           DEPLOY_COMMAND: ${{ inputs.deploy-command }}
         run: |
           bash -c "$DEPLOY_COMMAND"
@@ -322,6 +339,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
@@ -365,6 +383,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # A deploying job restores no cache (zizmor's cache-poisoning audit).
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -406,6 +429,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           ROLLBACK_COMMAND: ${{ inputs.rollback-command }}
           ROLLBACK_TO: ${{ steps.target.outputs.tag }}
         run: bash -c "$ROLLBACK_COMMAND"
@@ -415,6 +439,7 @@ jobs:
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           SMOKE_COMMAND: ${{ inputs.smoke-command }}
           TAG: ${{ steps.target.outputs.tag }}
           RELEASE_TAG: ${{ steps.target.outputs.tag }}

@@ -365,10 +365,20 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
     const upload = named('Deploy');
     const smoke = named('Smoke');
     expect(upload?.id).toBe('deploy');
-    expect(upload?.env).toEqual({ ...store, DEPLOY_COMMAND: '${{ inputs.deploy-command }}' });
+    expect(upload?.env).toEqual({
+      ...store,
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      RELEASE_TAG: '${{ inputs.tag || github.ref_name }}',
+      DEPLOY_COMMAND: '${{ inputs.deploy-command }}',
+    });
     expect(upload?.run).toContain('bash -c "$DEPLOY_COMMAND"');
     expect(upload?.run).toContain('echo "deployed=true" >> "$GITHUB_OUTPUT"');
-    expect(smoke?.env).toEqual({ ...store, SMOKE_COMMAND: '${{ inputs.smoke-command }}' });
+    expect(smoke?.env).toEqual({
+      ...store,
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      RELEASE_TAG: '${{ inputs.tag || github.ref_name }}',
+      SMOKE_COMMAND: '${{ inputs.smoke-command }}',
+    });
     expect(smoke?.run).toBe('bash -c "$SMOKE_COMMAND"');
     expect(steps.slice(-2)).toEqual([upload, smoke]);
   });
@@ -519,10 +529,20 @@ describe('promote-extension-prod.yml, the extension PROD promotion', () => {
     expect(googleOf(steps)).toEqual(testGoogle);
     expect(sign).toEqual(named(testDeploy.jobs.deploy?.steps ?? [], 'Sign the build into a CRX'));
     expect(upload?.id).toBe('deploy');
-    expect(upload?.env).toEqual({ ...store, DEPLOY_COMMAND: '${{ inputs.deploy-command }}' });
+    expect(upload?.env).toEqual({
+      ...store,
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      RELEASE_TAG: '${{ inputs.tag }}',
+      DEPLOY_COMMAND: '${{ inputs.deploy-command }}',
+    });
     expect(upload?.run).toBe('bash -c "$DEPLOY_COMMAND"\necho "deployed=true" >> "$GITHUB_OUTPUT"\n');
     expect(smoke?.id).toBe('smoke');
-    expect(smoke?.env).toEqual({ ...store, SMOKE_COMMAND: '${{ inputs.smoke-command }}', RELEASE_TAG: '${{ inputs.tag }}' });
+    expect(smoke?.env).toEqual({
+      ...store,
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
+      SMOKE_COMMAND: '${{ inputs.smoke-command }}',
+      RELEASE_TAG: '${{ inputs.tag }}',
+    });
     expect(smoke?.run).toBe('bash -c "$SMOKE_COMMAND"\necho "promoted=true" >> "$GITHUB_OUTPUT"\n');
   });
 
@@ -541,12 +561,14 @@ describe('promote-extension-prod.yml, the extension PROD promotion', () => {
     expect(googleOf(rollbackSteps)).toEqual(testGoogle);
     expect(command?.env).toEqual({
       ...store,
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
       ROLLBACK_COMMAND: '${{ inputs.rollback-command }}',
       ROLLBACK_TO: '${{ steps.target.outputs.tag }}',
     });
     expect(command?.run).toBe('bash -c "$ROLLBACK_COMMAND"');
     expect(smoke?.env).toEqual({
       ...store,
+      TEMPLATE_ROOT: '${{ steps.template.outputs.path }}',
       SMOKE_COMMAND: '${{ inputs.smoke-command }}',
       TAG: '${{ steps.target.outputs.tag }}',
       RELEASE_TAG: '${{ steps.target.outputs.tag }}',
@@ -668,5 +690,19 @@ describe('release-library.yml refuses a tarball without the files its package.js
   it('checks after the attestation and before the stage', () => {
     expect(check).toBeGreaterThan(at('gh attestation verify'));
     expect(check).toBeLessThan(at('npm stage publish'));
+  });
+});
+
+// A project's commands check the version they deploy and find against the tag, which is not the run's own when a
+// promotion puts a newer candidate back on TEST (shyden-labs/repo-template#416).
+describe('a web project command is told which tag it deploys', () => {
+  it.each([
+    ['deploy-test.yml', 'Deploy', '${{ inputs.tag || github.ref_name }}'],
+    ['deploy-test.yml', 'Smoke', '${{ inputs.tag || github.ref_name }}'],
+    ['promote-prod.yml', 'Deploy', '${{ inputs.tag }}'],
+    ['promote-prod.yml', 'Smoke', '${{ inputs.tag }}'],
+  ])('%s, step %s', (file, name, tag) => {
+    const step = read(`.github/workflows/${file}`).jobs.deploy?.steps?.find((s) => s.name === name);
+    expect(step?.env?.['RELEASE_TAG']).toBe(tag);
   });
 });
