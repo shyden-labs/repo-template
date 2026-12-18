@@ -24,9 +24,8 @@ const USES_ROOT = '$/.github/actions/template-root';
 const TEMPLATE_ONLY = new Set(['self-test.yml']);
 
 const text = (file: string): string => readFileSync(`${WORKFLOWS}/${file}`, 'utf8');
-const called = readdirSync(WORKFLOWS)
-  .filter((f) => /\.ya?ml$/.test(f) && !TEMPLATE_ONLY.has(f))
-  .filter((f) => /^\s*workflow_call:/m.test(text(f)));
+const workflows = readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/.test(f) && !TEMPLATE_ONLY.has(f));
+const called = workflows.filter((f) => /^\s*workflow_call:/m.test(text(f)));
 const jobsOf = (file: string): Record<string, Job> => (parse(text(file)) as { jobs?: Record<string, Job> }).jobs ?? {};
 
 /** A `scripts/` path in a run line that is not read through TEMPLATE_ROOT. */
@@ -95,5 +94,31 @@ describe('the build is verified as repo-template built it', () => {
     const signers = [...text(file).matchAll(/--signer-workflow\s+"?([^"\s\\]+)"?/g)].map((m) => m[1]);
     expect(signers.length).toBeGreaterThan(0);
     expect(new Set(signers)).toEqual(new Set(['shyden-labs/repo-template/.github/workflows/build-release.yml']));
+  });
+});
+
+describe('entry workflows run the template scripts from TEMPLATE_ROOT too', () => {
+  // A project's copy of an entry file names the action as shyden-labs/repo-template/.github/actions/template-root
+  // at a release, so its script steps reach the template's scripts the same way (shyden-labs/repo-template#361).
+  const entries = workflows.filter((f) => !called.includes(f));
+
+  it('finds the entry workflows', () => {
+    expect(entries).toEqual(expect.arrayContaining(['release-web.yml', 'promote-web.yml', 'pull-request.yml']));
+  });
+
+  it.each(entries)('%s names no script in the checkout', (file) => {
+    const found = Object.entries(jobsOf(file)).flatMap(([name, job]) =>
+      (job.steps ?? []).flatMap((s) => fromCheckout(s.run ?? '').map((p) => `${name}: ${p}`)),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it.each(entries)('%s sets TEMPLATE_ROOT before each job runs a script', (file) => {
+    const missing = Object.entries(jobsOf(file)).filter(([, job]) => {
+      const steps = job.steps ?? [];
+      const first = steps.findIndex(runsScript);
+      return first !== -1 && !steps.slice(0, first).some((s) => s.uses === USES_ROOT);
+    });
+    expect(missing.map(([name]) => name)).toEqual([]);
   });
 });
