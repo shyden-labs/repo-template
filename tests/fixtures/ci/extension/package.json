@@ -1,0 +1,11 @@
+{
+  "name": "@shyden-labs/ci-fixture-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A stand-in browser extension for the self-test's extension cases (shyden-labs/repo-template#318).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.ts"
+  }
+}
