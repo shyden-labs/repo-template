@@ -128,6 +128,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # A deploying job restores no cache: publishers are the one exception to always using the cache
       # (zizmor's cache-poisoning audit).
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:

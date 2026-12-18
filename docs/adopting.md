@@ -59,7 +59,7 @@ sha="$(gh api repos/shyden-labs/repo-template/commits/$tag --jq .sha)"
 for f in pull-request.yml release-web.yml promote-web.yml daily.yml visual-capture.yml; do
   gh api "repos/shyden-labs/repo-template/contents/.github/workflows/$f?ref=$tag" --jq .content | base64 --decode |
     sed -e "s#uses: \$/.github/workflows/\([a-z-]*\.yml\)#uses: shyden-labs/repo-template/.github/workflows/\1@$sha \# $tag#" \
-        -e "s#uses: \$/.github/actions/template-root#uses: shyden-labs/repo-template/.github/actions/template-root@$tag#" \
+        -e "s#uses: \$/.github/actions/\([a-z-]*\)#uses: shyden-labs/repo-template/.github/actions/\1@$tag#" \
     > ".github/workflows/$f"
 done
 ```

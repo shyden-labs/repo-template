@@ -42,6 +42,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # The gate installs nothing, so there is nothing to cache.
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -89,6 +94,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # A publishing job restores no cache (zizmor's cache-poisoning audit).
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:

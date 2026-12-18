@@ -59,6 +59,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       # npm's cache, keyed on the project's lockfile: every job uses the cache when one is there (Shyden, 2026-12-13).
       # This job publishes nothing, so the one exception (a publisher restores nothing, zizmor's cache-poisoning
       # audit) does not apply.
