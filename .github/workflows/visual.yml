@@ -68,15 +68,20 @@ jobs:
           node-version: ${{ steps.node.outputs.version }}
           cache: npm
           cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+      - uses: $/.github/actions/template-root
+        id: template
       - name: The image is the locked Playwright's
         working-directory: .
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
-        run: node scripts/playwright-image.ts "$WORKING_DIRECTORY" "$PLAYWRIGHT_IMAGE"
+        run: node "$TEMPLATE_ROOT/scripts/playwright-image.ts" "$WORKING_DIRECTORY" "$PLAYWRIGHT_IMAGE"
       - name: Install
         timeout-minutes: 10
-        run: node "$GITHUB_WORKSPACE/scripts/npm-ci.ts"
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       - name: Build
         run: npm run build
       - name: Compare with the baselines
