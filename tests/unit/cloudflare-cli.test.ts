@@ -32,6 +32,13 @@ describe('the Cloudflare CLI', () => {
     );
   });
 
+  // cf build writes .cloudflare/; cf dev starts Miniflare, which caches workers.cloudflare.com/cf.json in
+  // .wrangler/cache/ when the folder has no node_modules (measured, shyden-labs/repo-template#369). Miniflare names
+  // that folder, not us, so ignoring it uses no Wrangler.
+  it.each(['.cloudflare/', '.wrangler/'])('.gitignore keeps the local state folder %s out of git', (folder) => {
+    expect(readFileSync('.gitignore', 'utf8').split('\n')).toContain(folder);
+  });
+
   // One test per file (shyden-labs/repo-template#214).
   it.each(FILES)('%s names cf, never Wrangler', (file) => {
     const lines = readFileSync(file, 'utf8')
