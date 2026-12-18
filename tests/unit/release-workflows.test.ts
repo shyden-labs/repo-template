@@ -282,3 +282,32 @@ describe('promote-web.yml, promotion and the candidate put back on TEST', () => 
     expect(redeploy?.permissions).toEqual({ contents: 'read', actions: 'read', attestations: 'read' });
   });
 });
+
+// GitHub's CLI manual (gh attestation verify): "if your attestation was generated via a reusable workflow then that
+// reusable workflow is the signer". A library calls release-library.yml from repo-template, which calls
+// build-release.yml beside it, so the signer is repo-template's file at the called commit: GitHub's `job` context
+// names it (Contexts reference: job.workflow_repository, job.workflow_sha), never `$GITHUB_REPOSITORY`, the caller
+// (shyden-labs/repo-template#403).
+describe("release-library.yml verifies the tarball against the template's own build-release.yml", () => {
+  const stage = read('.github/workflows/release-library.yml').jobs.stage;
+  const verify = (stage?.steps ?? []).find((s) => s.run?.includes('gh attestation verify'));
+
+  it('names the signer from the job context of the called workflow', () => {
+    expect(verify?.env?.SIGNER_REPOSITORY).toBe('${{ job.workflow_repository }}');
+    expect(verify?.run).toContain('--signer-workflow "$SIGNER_REPOSITORY/.github/workflows/build-release.yml"');
+  });
+
+  it('pins the signer to the called commit', () => {
+    expect(verify?.env?.SIGNER_SHA).toBe('${{ job.workflow_sha }}');
+    expect(verify?.run).toContain('--signer-digest "$SIGNER_SHA"');
+  });
+
+  // The attestation's source is the commit the run built (GitHub's OIDC `sha` claim), the same in the build job.
+  it('pins the source to the commit this run built', () => {
+    expect(verify?.run).toContain('--source-digest "$GITHUB_SHA"');
+  });
+
+  it("never takes the caller's repository as the signer", () => {
+    expect(verify?.run).not.toContain('--signer-workflow "$GITHUB_REPOSITORY');
+  });
+});
