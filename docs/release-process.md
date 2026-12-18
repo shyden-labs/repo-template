@@ -87,6 +87,11 @@ the deploy `cf deploy --prebuilt`):
    each PROD smoke gets `RELEASE_TAG`, the tag it should find live (the one promoted, then the one rolled
    back to), so it can check the version it finds. With no live release yet, the rollback fails, saying so.
 
+A project with no data (a browser extension) leaves out `bookmark-command`, `migrate-command` and
+`restore-command` in both workflows: no bookmark is saved and nothing migrates, and the build still deploys.
+A project whose store keeps its own earlier versions gives `promote-prod.yml` a `rollback-command`: after a
+failed PROD smoke it runs in place of the redeploy, with `ROLLBACK_TO` set to the tag rolled back to, and the
+smoke runs again as usual (shyden-labs/repo-template#318).
 Cloudflare credentials: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are secrets of the `test`
 environment (the Non-Prod account) and of the `prod` environment (the production account), never of the
 repository. `deploy-test.yml` and `promote-prod.yml` declare both as optional `workflow_call` secrets, and
