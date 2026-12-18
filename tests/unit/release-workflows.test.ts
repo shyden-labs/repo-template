@@ -82,11 +82,13 @@ describe('deploy-test.yml takes a release build when it is given a tag', () => {
       ARTIFACT_ID: '${{ inputs.artifact-id }}',
       SHA256: '${{ inputs.sha256 }}',
     });
-    expect(steps.indexOf(check as Step)).toBeLessThan(steps.findIndex((s) => s.uses?.startsWith('actions/download-artifact@')));
+    expect(steps.indexOf(check as Step)).toBeLessThan(
+      steps.findIndex((s) => s.run?.includes('/actions/artifacts/$ARTIFACT_ID/zip') ?? false),
+    );
   });
 
   it('takes the workflow artifact only without a tag', () => {
-    expect(step((s) => s.uses?.startsWith('actions/download-artifact@') ?? false)?.if).toBe('${{ !inputs.tag }}');
+    expect(step((s) => s.run?.includes('/actions/artifacts/$ARTIFACT_ID/zip') ?? false)?.if).toBe('${{ !inputs.tag }}');
   });
 
   it("takes the release's build, with GitHub's digest of it, only with a tag", () => {
@@ -168,7 +170,7 @@ describe('release-web.yml, the tag entry workflow', () => {
   it('builds with build-release.yml from the npm-script contract', () => {
     expect(build?.uses).toBe('$/.github/workflows/build-release.yml');
     expect(build?.with).toEqual({ 'build-command': 'npm run release:build', 'artifact-path': 'release/build.tgz' });
-    expect(build?.permissions).toEqual({ contents: 'read', 'id-token': 'write', attestations: 'write' });
+    expect(build?.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write', attestations: 'write' });
   });
 
   it('is the only job that writes contents, and it publishes for real', () => {
