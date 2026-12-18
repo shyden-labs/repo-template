@@ -68,13 +68,15 @@ describe('eslint.config.js', () => {
     expect(config.findIndex((c) => c.rules !== undefined && c !== js.configs.recommended)).toBeGreaterThan(strictAt);
   });
 
-  it('leaves out only generated folders', () => {
+  it('leaves out only generated folders and session files', () => {
     expect(config.flatMap((c) => (Object.keys(c).length === 1 ? (c.ignores ?? []) : []))).toEqual([
       'coverage/',
       'node_modules/',
       'scripts/workflow-lint/dist/',
       // cf's build output and generated types (shyden-labs/repo-template#359).
       '**/.cloudflare/',
+      // A session's working files, never committed (shyden-labs/repo-template#400).
+      '.superpowers/',
     ]);
   });
 });

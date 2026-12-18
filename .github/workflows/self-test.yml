@@ -244,8 +244,10 @@ jobs:
       dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
       dependency-head-ref: 5b4fc3f39683c71f3a5f5b597f1737b872117cc4 # fixtures/licence-gpl
 
+  # It also asserts the two vulnerability cases (shyden-labs/repo-template#394), so the repository's required
+  # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
-    needs: fail-licence
+    needs: [fail-licence, fail-vuln-dev, fail-audit]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -259,6 +261,50 @@ jobs:
             echo "::error title=self-test fail-licence::checks.yml ended $RESULT, expected failure"
             exit 1
           fi
+      - name: checks.yml on fail-vuln-dev ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-vuln-dev.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-vuln-dev::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+      - name: checks.yml on fail-audit ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-audit.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-audit::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
+  # The head adds minimist 1.2.5 as a devDependency, MIT-licensed, with a known advisory (GHSA-xvch-5gv4-984h).
+  # Dependency review must refuse a vulnerable package in every scope, not only runtime (shyden-labs/repo-template#394).
+  fail-vuln-dev:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass
+      upload-coverage: false
+      dependency-base-ref: 9a2248960dd4688d70dc29478c63ccfb937f8d40 # fixtures/licence-* base: develop
+      dependency-head-ref: e7e9618174d026a0d41ba1b08f405e68d8120df8 # fixtures/vuln-dev
+
+  # Every check of the project passes except the whole-tree audit: its lockfile already holds minimist 1.2.5,
+  # which no pull request adds, so only an audit of the whole tree can see it (shyden-labs/repo-template#394).
+  fail-audit:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-audit
+      upload-coverage: false
 
   # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:
   # "unknown licenses is ok ... operate on an "innocent until proven guilty" basis"), so checks.yml must pass.

@@ -96,6 +96,31 @@ Two things the first switch tripped on (playwright-devices, 2026-12-18):
 
 ### A library's npm setup
 
+A library's tag entry file is its own `.github/workflows/release-library.yml`: it starts on a `v*` tag, grants
+nothing by default, and has one job that calls the template's file at the release, with the permissions that
+file's jobs ask for. Dependabot carries every fix to it like any other call. The template's `build-release.yml`
+signs the tarball's attestation, and the stage job checks that signer at the called commit
+(shyden-labs/repo-template#403). A copy of `release-library.yml` would name a signer that never signs and fail.
+
+```yaml
+name: release-library
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+jobs:
+  release:
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: shyden-labs/repo-template/.github/workflows/release-library.yml@<40-hex SHA> # v0.4.0
+```
+
 Once, before the first release through `release-library.yml`:
 
 1. Set the repository variable `RELEASE_APP_LOGIN` to the project's App, such as `playwright-devices-agent[bot]`.
