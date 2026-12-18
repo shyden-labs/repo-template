@@ -1,5 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { USAGE, main, missingFiles, namedFiles, type Io } from '../../scripts/package-files.ts';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { USAGE, defaultIo, main, missingFiles, namedFiles, type Io } from '../../scripts/package-files.ts';
+
+vi.mock('node:fs', () => ({ readFileSync: vi.fn(() => 'text'), existsSync: vi.fn(), realpathSync: vi.fn() }));
 
 /**
  * A library's release refuses a tarball that lacks a file its package.json names (shyden-labs/repo-template#405):
@@ -47,6 +50,10 @@ describe('namedFiles', () => {
 
   it('names nothing for a package without the fields', () => {
     expect(namedFiles({ name: 'x', version: '1.0.0' })).toEqual([]);
+  });
+
+  it('skips a bin command whose path is not a string', () => {
+    expect(namedFiles({ bin: { broken: 3, tool: 'cli.js' } })).toEqual([{ field: 'bin.tool', path: 'cli.js' }]);
   });
 
   it('ignores a field of another type', () => {
@@ -140,5 +147,21 @@ describe('main', () => {
   it('prints the usage for a wrong number of arguments', () => {
     expect(main(['pkg.json'], io)).toBe(2);
     expect(errors).toEqual([USAGE]);
+  });
+});
+
+describe('defaultIo', () => {
+  it('reads a file as UTF-8', () => {
+    expect(defaultIo.read('pkg.json')).toBe('text');
+    expect(readFileSync).toHaveBeenCalledWith('pkg.json', 'utf8');
+  });
+
+  it('writes errors to stderr and the rest to stdout', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    defaultIo.error('bad');
+    defaultIo.log('good');
+    expect(error).toHaveBeenCalledWith('bad');
+    expect(log).toHaveBeenCalledWith('good');
   });
 });
