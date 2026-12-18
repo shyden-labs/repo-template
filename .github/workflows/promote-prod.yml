@@ -165,6 +165,7 @@ jobs:
     concurrency:
       group: deploy-${{ inputs.prod-environment }}
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read # checkout, and the release's build
       actions: read # the dry run's build artifact
@@ -327,6 +328,7 @@ jobs:
     concurrency:
       group: deploy-${{ inputs.prod-environment }}
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read # checkout, and the release's build
       actions: read # the dry run's build artifact
