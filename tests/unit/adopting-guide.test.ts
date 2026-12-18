@@ -22,4 +22,32 @@ describe('docs/adopting.md', () => {
     expect(guide).toContain('--check "SonarCloud Code Analysis=12526"');
     expect(guide).toContain('the only check that waits on the Sonar quality gate');
   });
+
+  // shyden-labs/repo-template#361: projects call the template's workflows at a release instead of copying them,
+  // and Dependabot keeps the release current.
+  it('describes calling the template, not copying it', () => {
+    expect(guide).not.toContain('nothing in the copy calls repo-template afterwards');
+    expect(guide).toContain('uses: shyden-labs/repo-template/.github/workflows/checks.yml@');
+    expect(guide).toContain('uses: shyden-labs/repo-template/.github/actions/template-root@');
+  });
+
+  it('pins each workflow call by its full commit SHA, as GitHub documents', () => {
+    expect(guide).toContain('To pin a reusable workflow, reference it by its full commit SHA.');
+    expect(guide).toContain('gh api repos/shyden-labs/repo-template/commits/');
+  });
+
+  it("lets Dependabot's github-actions ecosystem bump the template", () => {
+    expect(guide).toContain('package-ecosystem: github-actions');
+    expect(guide).toMatch(/Dependabot[^\n]*opens a pull request when the template releases/);
+  });
+
+  it('says a project copies no template script or called workflow', () => {
+    expect(guide).toContain('No template script and no called workflow is copied');
+  });
+
+  // From the playwright-devices switch (2026-12-18).
+  it('warns about the two things the first switch tripped on', () => {
+    expect(guide).toContain('Conventional Commits');
+    expect(guide).toContain('`dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot');
+  });
 });

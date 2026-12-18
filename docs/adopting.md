@@ -1,11 +1,12 @@
 # Adopting the template's CI
 
 How a project switches to repo-template's CI, step by step (shyden-labs/repo-template#314). Each project
-copies the template's files into its own repository; nothing in the copy calls repo-template afterwards. The
+calls the template's workflows at a release, and Dependabot moves it to each new release
+(shyden-labs/repo-template#361). The
 design is `docs/superpowers/specs/2026-12-07-ci-and-environments-design.md`; this guide is the order of work.
 
 Every step below is one pull request on a ticket branch, made with `git switch -c` in the project's own
-checkout. Each pull request names the template release it copies from, such as `v0.2.0`.
+checkout. Each pull request names the template release it calls, such as `v0.4.0`.
 
 Steps 1 to 5 are the order for a repository that deploys nothing (`--kind starter`). A live web app keeps
 deploying and merging throughout its switch, so it follows [A live web app's switch
@@ -28,33 +29,70 @@ anything, write the list into the ticket:
 Then remove items 1 to 4 in one pull request, keeping the scheduled jobs' own scripts. A test that also
 checks product behaviour stays.
 
-## 2. Copy the template's files
+## 2. Call the template's workflows
 
-From the template release named in the pull request, copy:
+A project keeps only its **entry** workflows, the files that start runs (`pull-request.yml`, `release-web.yml`,
+`promote-web.yml`, `daily.yml`, `visual-capture.yml`, as its kind needs). Every job in them calls the
+template's workflows from repo-template itself, at one release.
+No template script and no called workflow is copied: each called workflow finds the template's scripts through the `template-root` action, at the called
+commit (shyden-labs/repo-template#361).
 
-| Files | What they are |
-| --- | --- |
-| `.github/workflows/pull-request.yml`, `checks.yml`, `sonarcloud.yml` | The pull-request checks. Edit `pull-request.yml`'s SonarCloud project key and source folders. |
-| `.github/workflows/workflow-lint.yml`, `scripts/workflow-lint/` | The workflow checks (GitHub's checker, shellcheck, zizmor, the lockfile). |
-| `.github/workflows/build-release.yml` | The release build. |
-| `.github/workflows/release-web.yml`, `promote-web.yml`, `deploy-test.yml`, `promote-prod.yml`, `scripts/release-gate.ts`, `scripts/release-publish.ts` | A web project's release: the tag's pre-release and TEST deploy, then the promotion to PROD, which puts back on TEST the candidate a hotfix replaced (`docs/release-process.md`). Copied unchanged; the project provides the release scripts below, and puts `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in its `test` environment (Non-Prod account) and its `prod` environment (production account), never at repository level. |
-| `workers/front-door/` | A web app's front door, forwarding `dev.`, `test.` and pull-request preview addresses to the non-prod account. It is an npm workspace: add `workers/front-door` to `package.json`'s `workspaces`, replace the example values in its `cloudflare.config.ts`, and deploy it with `cf deploy` from its folder, through the `prod` environment. |
-| `.github/workflows/release-library.yml`, `scripts/release-gate.ts`, `scripts/device-signoff.ts` | A library's release to npm; libraries only. See [A library's npm setup](#a-librarys-npm-setup). |
-| `.github/workflows/visual.yml`, `visual-capture.yml`, `scripts/playwright-image.ts` | A web app's visual baseline check and its by-hand baseline capture; call `visual.yml` from the pull-request workflow. Its image is one literal pinned by digest: set it, in both places, to the image of the project's locked `@playwright/test`, and move it with every bump of that (the check's first step fails until it does). |
-| `.github/workflows/daily.yml`, `token-expiry.yml`, `.github/actions/heartbeat/` | The daily jobs and their heartbeat (step 4). |
-| `.github/workflows/dependabot-automerge.yml`, `.github/dependabot.yml` | Dependabot. List the project's own ecosystems in `dependabot.yml`. |
-| `scripts/npm-ci.ts`, `scripts/cli.ts`, `scripts/tools.ts`, `scripts/pr-title.ts` | Scripts the workflows run. |
-| `scripts/repo-setup.ts` | The repository's rulesets, settings, security and environments (step 5). |
-| `docker/node/Dockerfile` | The one exact Node version CI reads. |
-| `.husky/pre-commit`, `package.json`'s `lint-staged` block | The local hook (step 3). |
+GitHub's lockfile documentation: "It doesn't pin calls to reusable workflows (`jobs.<job_id>.uses`).
+To pin a reusable workflow, reference it by its full commit SHA." So a call reads:
 
-Two shared files are merged rather than copied, because a project may need to add to them: `eslint.config.js`
-and `.prettierrc.json` (step 3 says how). Every other file above is copied as is.
+```yaml
+    uses: shyden-labs/repo-template/.github/workflows/checks.yml@<40-hex SHA> # v0.4.0
+```
 
-The template's self-test (`self-test.yml`, `tests/fixtures/ci/`) stays in the template: it proves the
-workflows, and a project's own pull requests prove its copy. Then run `gh actions-lock` on the branch:
-the repository's "Require lockfile" policy refuses to start any workflow missing from
-`.github/workflows/actions.lock`.
+and an entry file's script step finds the template the same way, through the action, by its release tag
+(the project's own `actions.lock` records it):
+
+```yaml
+      - uses: shyden-labs/repo-template/.github/actions/template-root@v0.4.0
+```
+
+To make the entry files from the release named in the pull request:
+
+```sh
+tag=v0.4.0
+sha="$(gh api repos/shyden-labs/repo-template/commits/$tag --jq .sha)"
+for f in pull-request.yml release-web.yml promote-web.yml daily.yml visual-capture.yml; do
+  gh api "repos/shyden-labs/repo-template/contents/.github/workflows/$f?ref=$tag" --jq .content | base64 --decode |
+    sed -e "s#uses: \$/.github/workflows/\([a-z-]*\.yml\)#uses: shyden-labs/repo-template/.github/workflows/\1@$sha \# $tag#" \
+        -e "s#uses: \$/.github/actions/template-root#uses: shyden-labs/repo-template/.github/actions/template-root@$tag#" \
+    > ".github/workflows/$f"
+done
+```
+
+Then, by hand:
+
+1. Delete the files the project's kind does not need (a starter keeps `pull-request.yml` and `daily.yml`).
+2. In `pull-request.yml`, delete the `self-test` job (the template's own proof) and set SonarCloud's project
+   key and source folders.
+3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
+   entry is what keeps the template current: Dependabot reads each call's SHA and version comment,
+   and Dependabot opens a pull request when the template releases. `dependabot-automerge.yml` merges a patch or minor bump once every
+   required check is green (Shyden, 2026-12-18: every green template bump, 0.x included).
+4. Copy `docker/node/Dockerfile` (the one exact Node version CI reads, the project's own) and, for a web app,
+   `workers/front-door/` (an npm workspace: add `workers/front-door` to `package.json`'s `workspaces`).
+5. Run `gh actions-lock`: the "Require lockfile" policy refuses to start any workflow missing from
+   `.github/workflows/actions.lock`. A call to a reusable workflow is not in it (repo-template's own lockfile
+   covers what runs inside), so a Dependabot bump of the template leaves the lockfile as it is.
+
+A project that copied the template's files before calling them deletes those copies in the same pull request:
+every called workflow, `scripts/npm-ci.ts`, `pr-title.ts`, `release-gate.ts`,
+`release-publish.ts`, `run-jobs.ts`, `playwright-image.ts`, `device-signoff.ts` and `scripts/workflow-lint/`,
+with the devDependencies only they used (`@actions/languageservice`, `vscode-languageserver-textdocument`,
+`esbuild` and `yaml`, unless the project uses them itself).
+
+The only scripts a project still copies are the ones a session runs by hand on the laptop: `repo-setup.ts`
+(step 5) and the [session tools](#session-tools), with the `cli.ts` and `tools.ts` they import.
+
+Two things the first switch tripped on (playwright-devices, 2026-12-18):
+
+- `pr-title` fails a pull request whose title has no Conventional Commits prefix (`feat:`, `fix:`, `docs:`, …).
+- `dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot's, so a session's
+  merge hook that refuses a skipped check needs Shyden's approval for that check by name.
 
 ### A library's npm setup
 
@@ -233,7 +271,8 @@ A project whose `main` still moves by merge commit from `develop` keeps that rul
 ## Session tools
 
 Three scripts a project's session runs from the laptop, where `gh` acts as the project's App (the CI
-design: no CI job holds the App's key). Copy them with the rest of `scripts/` (shyden-labs/repo-template#317).
+design: no CI job holds the App's key). Copy them, with `scripts/cli.ts` and `scripts/tools.ts`,
+from the release the project calls (shyden-labs/repo-template#317).
 
 | Script | When | What it does |
 | --- | --- | --- |
