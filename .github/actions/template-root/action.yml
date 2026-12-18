@@ -1,0 +1,25 @@
+# Where the template's own files are, at the called commit (shyden-labs/repo-template#361). A project calls the
+# template's workflows from its own repository, so the checkout is the project's; GitHub fetches this action
+# from repo-template with the whole repository beside it (measured: run 50245141538, and cross-repository
+# shyden-labs/shyden.co.uk run 50260286897). The path is an output, not an environment-file write, which zizmor
+# refuses: a step running a template script sets `TEMPLATE_ROOT: ${{ steps.template.outputs.path }}` in its env.
+name: template-root
+description: Gives the path of the repo-template repository this action came from.
+outputs:
+  path:
+    description: The repo-template repository root, at the called commit.
+    value: ${{ steps.find.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - name: Find the template
+      id: find
+      shell: bash
+      run: |
+        root="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+        if [ ! -f "$root/scripts/cli.ts" ]; then
+          echo "::error title=template-root::No scripts/cli.ts beside the action, at $root"
+          exit 1
+        fi
+        echo "Template scripts from $root"
+        echo "path=$root" >> "$GITHUB_OUTPUT"

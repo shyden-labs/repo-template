@@ -6,11 +6,13 @@ import { parse } from 'yaml';
  * One deploy at a time per environment, never cancelling a running one (the CI design, "One deploy at a time
  * per environment"; shyden-labs/repo-template#319). Every job that deploys, in deploy-test.yml and
  * promote-prod.yml, joins its environment's concurrency group with cancel-in-progress off, so a second
- * promotion queues behind the first. Reading a file is not a process or a connection, so this stays a unit test.
+ * promotion queues behind the first. `queue: max` keeps every waiting deploy in line: by default GitHub keeps one
+ * pending job per group and cancels it when a newer one queues (shyden-labs/repo-template#389; GitHub Docs,
+ * "Control the concurrency of workflows and jobs"). Reading a file is not a process or a connection, so this stays a unit test.
  */
 interface Job {
   environment?: string;
-  concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
+  concurrency?: { group?: string; 'cancel-in-progress'?: boolean; queue?: string };
 }
 interface Workflow {
   jobs: Record<string, Job>;
@@ -29,7 +31,7 @@ describe.each([
     expect(job?.environment).toBe(environment);
   });
 
-  it('queues behind a running deploy to that environment, never cancelling it', () => {
-    expect(job?.concurrency).toEqual({ group: `deploy-${environment}`, 'cancel-in-progress': false });
+  it('queues behind every deploy to that environment, never cancelling a running or waiting one', () => {
+    expect(job?.concurrency).toEqual({ group: `deploy-${environment}`, 'cancel-in-progress': false, queue: 'max' });
   });
 });

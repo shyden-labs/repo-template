@@ -84,8 +84,11 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
       - name: The release gate
         env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ inputs.sha || github.sha }}
           SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
@@ -94,7 +97,7 @@ jobs:
         run: |
           extra=()
           if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
-          node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$SHA" \
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
             --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" "${extra[@]}"
 
   build:
