@@ -163,7 +163,7 @@ describe('release-web.yml, the tag entry workflow', () => {
   });
 
   it("gates the tag's commit with the entry gate", () => {
-    expect(runs(gate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
+    expect(runs(gate, 'node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry')).toHaveLength(1);
     expect(gate?.permissions).toEqual({ contents: 'read', checks: 'read', statuses: 'read', 'pull-requests': 'read' });
   });
 
@@ -176,7 +176,7 @@ describe('release-web.yml, the tag entry workflow', () => {
   it('is the only job that writes contents, and it publishes for real', () => {
     expect(publish?.permissions).toEqual({ contents: 'write', actions: 'read' });
     for (const job of [gate, build, test]) expect(job?.permissions?.contents).toBe('read');
-    const step = runs(publish, 'node scripts/release-publish.ts');
+    const step = runs(publish, 'node "$TEMPLATE_ROOT/scripts/release-publish.ts"');
     expect(step).toHaveLength(1);
     expect(step[0]?.run).toContain('"$GITHUB_REF_NAME" build/build.tgz');
     expect(step[0]?.run).not.toContain('--dry-run');
@@ -262,7 +262,7 @@ describe('promote-web.yml, promotion and the candidate put back on TEST', () => 
 
   it('names the candidate the promoted release replaced on TEST', () => {
     expect(candidate?.if).toBe("${{ needs.promote.outputs.promoted == 'true' }}");
-    expect(runs(candidate, 'node scripts/release-gate.ts "$GITHUB_REPOSITORY" --candidate-after "$TAG"')).toHaveLength(1);
+    expect(runs(candidate, 'node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" --candidate-after "$TAG"')).toHaveLength(1);
   });
 
   it('puts the candidate back on TEST from its release, only when there is one', () => {

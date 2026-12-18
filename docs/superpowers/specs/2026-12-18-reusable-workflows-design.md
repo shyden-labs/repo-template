@@ -46,13 +46,16 @@ Prettier config move to a package separately (shyden-labs/repo-template#391).
 3. **Attestation signer:** `deploy-test.yml` and `promote-prod.yml` verify with
    `--signer-workflow shyden-labs/repo-template/.github/workflows/build-release.yml` (the called build is the
    signer, `gh attestation verify` help), not `$GITHUB_REPOSITORY/...`. In the template the two are the same.
-4. **Entry workflows hold no script steps.** The inline jobs in `release-web.yml` (gate, publish) and
-   `promote-web.yml` (candidate) move into a reusable `release-steps.yml` (`workflow_call`, one input naming
-   the step), so a project's entry files only call. Template-only jobs (`self-test`) stay in the template's
-   `pull-request.yml` alone.
+4. **Entry workflows' script steps use the same action.** `release-web.yml` (gate, publish) and `promote-web.yml`
+   (candidate) run `node "$TEMPLATE_ROOT/scripts/…"` after `uses: $/.github/actions/template-root`. A project's
+   copy names it `shyden-labs/repo-template/.github/actions/template-root@vX.Y.Z`: an action, so the project's
+   own `actions.lock` records it and Dependabot bumps it with the workflow calls. (Chosen over moving those jobs
+   into a new reusable workflow: same reach, far less change.) Template-only jobs (`self-test`) stay in the
+   template's `pull-request.yml` alone.
 5. **`callers/`**: the project form of each entry file (`pull-request.yml`, `release-web.yml`,
    `promote-web.yml`, `daily.yml`, `visual-capture.yml`), identical to the template's except that every
-   `uses: $/.github/workflows/<f>` reads `uses: shyden-labs/repo-template/.github/workflows/<f>@<SHA> # <tag>`
+   `uses: $/.github/workflows/<f>` reads `uses: shyden-labs/repo-template/.github/workflows/<f>@<SHA> # <tag>`,
+   `uses: $/.github/actions/template-root` reads `uses: shyden-labs/repo-template/.github/actions/template-root@<tag>`,
    and template-only jobs are absent. A unit test pins that equivalence, so the two cannot drift.
    `scripts/pin-callers.ts <tag>` writes them into a project with the tag's commit SHA.
 6. **`docs/adopting.md`** describes calling: copy `callers/` (pinned by the script), `dependabot.yml`'s
@@ -72,8 +75,7 @@ Prettier config move to a package separately (shyden-labs/repo-template#391).
    workflow runs `scripts/` except through `$TEMPLATE_ROOT`).
 2. workflow-lint installs and runs from `TEMPLATE_ROOT`.
 3. Attestation signer pinned to repo-template's build (unit test on both files).
-4. `release-steps.yml`; entry files call only (unit test: an entry file's jobs are all `uses:` calls, template-only
-   ones excepted by name).
+4. Entry files' script steps through template-root (unit test over every workflow but the template-only ones).
 5. `callers/` + equivalence test + `scripts/pin-callers.ts` (unit tests, process stood in).
 6. `docs/adopting.md` rewrite (unit tests on its text).
 7. Release (Shyden says when), pilot, patch release for AC4.

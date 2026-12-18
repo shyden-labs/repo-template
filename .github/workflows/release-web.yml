@@ -46,10 +46,11 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           package-manager-cache: false
+      - uses: $/.github/actions/template-root
       - name: The entry gate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-gate.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry
+        run: node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$GITHUB_SHA" --entry
 
   build:
     needs: gate
@@ -109,11 +110,12 @@ jobs:
           echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
           exit 1
       # Drafts, uploads the build, then publishes (GitHub's documented order for immutable releases).
+      - uses: $/.github/actions/template-root
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: node scripts/release-publish.ts "$GITHUB_REF_NAME" build/build.tgz
+        run: node "$TEMPLATE_ROOT/scripts/release-publish.ts" "$GITHUB_REF_NAME" build/build.tgz
 
   # A release made with the job's own token starts no other workflow, so this run goes on to TEST itself.
   test:
