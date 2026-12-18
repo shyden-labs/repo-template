@@ -93,6 +93,10 @@ jobs:
         env:
           TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      # The whole installed tree, every scope: dependency review sees only what a pull request changes, so a
+      # vulnerability already in the lockfile is caught here (shyden-labs/repo-template#394).
+      - name: Audit every dependency
+        run: npm audit --audit-level=low
       - name: Build
         run: npm run build
       - name: Format
@@ -179,6 +183,8 @@ jobs:
           base-ref: ${{ inputs.dependency-base-ref || github.event.pull_request.base.sha }}
           head-ref: ${{ inputs.dependency-head-ref || github.event.pull_request.head.sha }}
           fail-on-severity: low
+          # Every scope, devDependencies included: the action checks only runtime by default (shyden-labs/repo-template#394).
+          fail-on-scopes: runtime, development, unknown
           deny-licenses: >-
             GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later,
             SSPL-1.0, GPL-2.0, GPL-2.0+, GPL-3.0, GPL-3.0+, AGPL-3.0

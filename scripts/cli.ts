@@ -14,6 +14,7 @@
  * buffer (Node's docs, https://nodejs.org/api/process.html#processexitcode;
  * shyden-labs/repo-template#371). Node ends by itself once the writes are done.
  */
+import { existsSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export interface Proc {
@@ -25,9 +26,12 @@ export async function runIfEntry(
   moduleUrl: string,
   main: (args: string[]) => number | Promise<number>,
   proc: Proc = process,
+  // An installed npm bin starts through node_modules/.bin/<name>, a link, so the program is resolved to the file it
+  // names before the two are compared (shyden-labs/repo-template#393).
+  resolve: (path: string) => string = (path) => (existsSync(path) ? realpathSync(path) : path),
 ): Promise<void> {
   const program = proc.argv[1];
-  if (program === undefined || moduleUrl !== pathToFileURL(program).href) return;
+  if (program === undefined || moduleUrl !== pathToFileURL(resolve(program)).href) return;
   // An async main (one that reads over HTTP) is waited for; its rejection is left to node, which prints it and exits 1.
   proc.exitCode = await main(proc.argv.slice(2));
 }
