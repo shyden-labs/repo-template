@@ -32,7 +32,7 @@ checks product behaviour stays.
 ## 2. Call the template's workflows
 
 A project keeps only its **entry** workflows, the files that start runs (`pull-request.yml`, `release-web.yml`,
-`promote-web.yml`, `daily.yml`, `visual-capture.yml`, as its kind needs). Every job in them calls the
+`promote-web.yml`, `release-extension.yml`, `promote-extension.yml`, `daily.yml`, `visual-capture.yml`, as its kind needs). Every job in them calls the
 template's workflows from repo-template itself, at one release.
 No template script and no called workflow is copied: each called workflow finds the template's scripts through the `template-root` action, at the called
 commit (shyden-labs/repo-template#361).
@@ -56,7 +56,7 @@ To make the entry files from the release named in the pull request:
 ```sh
 tag=v0.4.0
 sha="$(gh api repos/shyden-labs/repo-template/commits/$tag --jq .sha)"
-for f in pull-request.yml release-web.yml promote-web.yml daily.yml visual-capture.yml; do
+for f in pull-request.yml release-web.yml promote-web.yml release-extension.yml promote-extension.yml daily.yml visual-capture.yml; do
   gh api "repos/shyden-labs/repo-template/contents/.github/workflows/$f?ref=$tag" --jq .content | base64 --decode |
     sed -e "s#uses: \$/.github/workflows/\([a-z-]*\.yml\)#uses: shyden-labs/repo-template/.github/workflows/\1@$sha \# $tag#" \
         -e "s#uses: \$/.github/actions/\([a-z-]*\)#uses: shyden-labs/repo-template/.github/actions/\1@$tag#" \
@@ -66,7 +66,9 @@ done
 
 Then, by hand:
 
-1. Delete the files the project's kind does not need (a starter keeps `pull-request.yml` and `daily.yml`).
+1. Delete the files the project's kind does not need (a starter keeps `pull-request.yml` and `daily.yml`; a browser
+   extension releases with `release-extension.yml` and `promote-extension.yml`, not the two `-web` files). When the
+   package is not at the repository's root, add `working-directory: <folder>` to the `with:` of every call that takes it.
 2. In `pull-request.yml`, delete the `self-test` job (the template's own proof) and set SonarCloud's project
    key and source folders.
 3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
