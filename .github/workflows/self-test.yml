@@ -237,6 +237,133 @@ jobs:
             exit 1
           fi
 
+  # The stand-in suite opens one local page in Chromium, Chrome, Firefox, WebKit and Edge. The first call finds
+  # no cache under this run's own key and fills it; the second, run after it, restores it.
+  browsers-cold:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+
+  browsers-warm:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+
+  assert-browsers:
+    needs: [browsers-cold, browsers-warm]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: browsers.yml passed twice, missing the cache and then restoring it
+        env:
+          COLD: ${{ needs.browsers-cold.result }}
+          WARM: ${{ needs.browsers-warm.result }}
+          COLD_HIT: ${{ needs.browsers-cold.outputs.cache-hit }}
+          WARM_HIT: ${{ needs.browsers-warm.outputs.cache-hit }}
+        run: |
+          status=0
+          if [ "$COLD" != success ]; then
+            echo "::error title=self-test browsers-cold::browsers.yml ended $COLD, expected success"; status=1
+          fi
+          if [ "$WARM" != success ]; then
+            echo "::error title=self-test browsers-warm::browsers.yml ended $WARM, expected success"; status=1
+          fi
+          if [ "$COLD_HIT" != false ]; then
+            echo "::error title=self-test browsers-cold::cache-hit was '$COLD_HIT', expected 'false' (a miss)"; status=1
+          fi
+          if [ "$WARM_HIT" != true ]; then
+            echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
+          fi
+          exit "$status"
+
+  # The same suite, told by its setup command to expect a heading the page does not have, so it fails only when what the
+  # setup wrote reached the tests, and a failed suite's results are there to keep (shyden-labs/repo-template#421).
+  browsers-setup-fail:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      setup-command: echo 'EXPECTED_HEADING=Set by the setup command' >> "$GITHUB_ENV"
+
+  assert-browsers-setup-fail:
+    needs: browsers-setup-fail
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: The setup reached the tests, and their results are kept for 7 days
+        env:
+          RESULT: ${{ needs.browsers-setup-fail.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test browsers-setup-fail::browsers.yml ended $RESULT, expected failure: the setup's variable did not reach the tests"; status=1
+          fi
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=browsers-results" \
+            --jq '[.artifacts[] | select(.size_in_bytes > 0) | ((.expires_at | fromdate) - (.created_at | fromdate)) / 86400 | round] | join(" ")')"
+          if [ "$kept" != 7 ]; then
+            echo "::error title=self-test browsers-setup-fail::browsers-results is kept for '$kept' days, expected one artifact kept for 7"; status=1
+          fi
+          exit "$status"
+
+  # The run's own browser cache is deleted once every call has used it, so self-test runs do not fill the
+  # repository's cache space.
+  browsers-cache-cleanup:
+    needs: [browsers-cold, browsers-warm, browsers-setup-fail]
+    if: ${{ always() }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete this run's browser cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUFFIX: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          keys="$(gh cache list --repo "$GITHUB_REPOSITORY" --key playwright- --limit 100 --json key --jq ".[].key | select(endswith(env.SUFFIX))")"
+          for key in $keys; do gh cache delete "$key" --repo "$GITHUB_REPOSITORY"; done
+          echo "deleted: ${keys:-none}"
+
+  # A project whose lockfile holds no @playwright/test has nothing to run in real browsers.
+  browsers-no-playwright:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-no-playwright
+
+  assert-browsers-no-playwright:
+    needs: browsers-no-playwright
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: browsers.yml on browsers-no-playwright ended failure
+        env:
+          RESULT: ${{ needs.browsers-no-playwright.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test browsers-no-playwright::browsers.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
   # The head adds fullpage.js 4.0.41, which declares the deprecated `GPL-3.0`.
   fail-licence:
     permissions:
@@ -1854,3 +1981,88 @@ jobs:
           expect_step "sweep-no-preview / remove t999906" 'Delete the preview' failure
           expect_step "sweep-no-preview / remove t999906" 'Delete the database' success
           exit "$failed"
+
+  # The one self-test check `main` requires: a ruleset blocks a merge only on the checks it lists, so every assert
+  # job is needed here and a red one stops the merge through this job (shyden-labs/repo-template#408).
+  # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out.
+  assert-all:
+    needs:
+      - assert-browsers
+      - assert-browsers-no-playwright
+      - assert-browsers-setup-fail
+      - assert-build-release
+      - assert-candidate-after
+      - assert-deploy-test
+      - assert-expiry-ok
+      - assert-expiry-soon
+      - assert-extension-dev
+      - assert-extension-reproducible
+      - assert-extension-test
+      - assert-fail-format
+      - assert-fail-integration
+      - assert-fail-licence
+      - assert-fail-lint
+      - assert-fail-typecheck
+      - assert-fail-unit
+      - assert-library-fails
+      - assert-library-pass
+      - assert-lint-fail
+      - assert-lint-pass
+      - assert-pass
+      - assert-pass-licence-unknown
+      - assert-previews
+      - assert-promote-prod
+      - assert-release-publish
+      - assert-title-dependabot
+      - assert-title-fail
+      - assert-title-pass
+      - assert-visual-fail
+      - assert-visual-pass
+    if: ${{ always() }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Every assert job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) ended \(.value.result)"' <<<"$NEEDS")"
+          if [ -n "$failed" ]; then
+            while read -r line; do echo "::error title=self-test assert-all::$line, expected success"; done <<<"$failed"
+            exit 1
+          fi
+      # "It failed" is no proof by itself: each case must have failed at its own step, and no other job may have
+      # failed (shyden-labs/repo-template#428).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+            tests/fixtures/ci
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Each case that must fail did so at its own step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/self-test-failures.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"

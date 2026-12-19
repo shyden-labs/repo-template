@@ -136,11 +136,11 @@ jobs:
         run: |
           if [ -n "$TAG" ]; then
             if [ -z "$SHA" ] || [ -z "$ASSET" ] || [ -n "$ARTIFACT_ID" ] || [ -n "$SHA256" ]; then
-              echo "::error title=deploy-test::with tag, give sha and asset-name, and no artifact-id or sha256"
+              echo "::error title=deploy-test-extension::with tag, give sha and asset-name, and no artifact-id or sha256"
               exit 1
             fi
           elif [ -z "$ARTIFACT_ID" ] || [ -z "$SHA256" ]; then
-            echo "::error title=deploy-test::give artifact-id and sha256, or a tag with its sha and asset-name"
+            echo "::error title=deploy-test-extension::give artifact-id and sha256, or a tag with its sha and asset-name"
             exit 1
           fi
       - name: Take this run's build
@@ -182,7 +182,7 @@ jobs:
             echo "::warning::Downloading $ASSET from $TAG, try $attempt of 3, failed"
             [ "$attempt" = 3 ] || sleep 15
           done
-          echo "::error title=deploy-test::$ASSET could not be downloaded from $TAG in 3 tries"
+          echo "::error title=deploy-test-extension::$ASSET could not be downloaded from $TAG in 3 tries"
           exit 1
       - name: Check the build's SHA-256
         working-directory: ${{ runner.temp }}/build
@@ -192,12 +192,12 @@ jobs:
           shopt -s nullglob
           found=(*)
           if [ "${#found[@]}" -ne 1 ] || [ ! -f "${found[0]}" ]; then
-            echo "::error title=deploy-test::the build artifact holds ${#found[@]} entries, not one file"
+            echo "::error title=deploy-test-extension::the build artifact holds ${#found[@]} entries, not one file"
             exit 1
           fi
           got="$(sha256sum "${found[0]}" | cut -d' ' -f1)"
           if [ "$got" != "$EXPECTED" ]; then
-            echo "::error title=deploy-test::the build's SHA-256 is $got, but $EXPECTED was reported for it"
+            echo "::error title=deploy-test-extension::the build's SHA-256 is $got, but $EXPECTED was reported for it"
             exit 1
           fi
           echo "BUILD=$PWD/${found[0]}" >> "$GITHUB_ENV"

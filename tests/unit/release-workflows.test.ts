@@ -59,6 +59,10 @@ const commandsFor = (environment: string, suites = true): Record<string, string>
   ...(suites ? { 'suites-command': `npm run test:suites -- ${environment}` } : {}),
 });
 
+// An extension's workflow runs the web one's shared steps unchanged, but titles its errors with its own name
+// (shyden-labs/repo-template#427): these put the web name back, so that any other difference still fails.
+const titledAs = <T>(web: string, own: string, part: T): T =>
+  JSON.parse(JSON.stringify(part).replaceAll(`title=${own}::`, `title=${web}::`)) as T;
 const read = (file: string): Workflow => parse(readFileSync(file, 'utf8')) as Workflow;
 
 describe('deploy-test.yml takes a release build when it is given a tag', () => {
@@ -327,7 +331,7 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
     const webSteps = web.jobs.deploy?.steps ?? [];
     const through = webSteps.findIndex((s) => s.name === "Verify the build's attestation") + 1;
     expect(through).toBeGreaterThan(0);
-    expect(steps.slice(0, through)).toEqual(webSteps.slice(0, through));
+    expect(titledAs('deploy-test', 'deploy-test-extension', steps.slice(0, through))).toEqual(webSteps.slice(0, through));
   });
 
   it("signs in to Google keylessly, with the store's scope, only when the environment names a provider", () => {
@@ -517,7 +521,7 @@ describe('promote-extension-prod.yml, the extension PROD promotion', () => {
     const webSteps = web.jobs.deploy?.steps ?? [];
     const through = webSteps.findIndex((s) => s.name === "Verify the build's attestation") + 1;
     expect(through).toBeGreaterThan(0);
-    expect(steps.slice(0, through)).toEqual(webSteps.slice(0, through));
+    expect(titledAs('promote-prod', 'promote-extension-prod', steps.slice(0, through))).toEqual(webSteps.slice(0, through));
   });
 
   it('then signs in to Google, signs the CRX, uploads and smokes, as the TEST deploy does', () => {
@@ -609,7 +613,7 @@ describe('promote-extension.yml, the extension promotion started by hand', () =>
 
   it("runs promote-web.yml's jobs, its commit, mark-latest and candidate unchanged", () => {
     expect(Object.keys(workflow.jobs)).toEqual(Object.keys(web.jobs));
-    expect(commit).toEqual(web.jobs.commit);
+    expect(titledAs('promote-web', 'promote-extension', commit)).toEqual(web.jobs.commit);
     expect(markLatest).toEqual(web.jobs['mark-latest']);
     expect(candidate).toEqual(web.jobs.candidate);
   });
