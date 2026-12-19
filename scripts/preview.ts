@@ -9,7 +9,7 @@
  *   node scripts/preview.ts check                           env PRODUCT, N, PR_NUMBER, CAP, OPEN_PRS, DATABASES
  *   node scripts/preview.ts sweep                           env PRODUCT, OPEN_PRS, DATABASES; prints each n to remove
  *
- * OPEN_PRS is `gh pr list --json number,title,author`; DATABASES is `cf d1 list --per-page 100 --fields name`
+ * OPEN_PRS is `gh pr list --json number,title,author,isCrossRepository`; DATABASES is `cf d1 list --per-page 100 --fields name`
  * (one page holds every database: the free plan allows 10). The preview's own database is bound by the
  * project's cloudflare.config.ts, which `cf previews deploy` builds with `isPreview` set
  * (shyden-labs/repo-template#359).
@@ -100,9 +100,21 @@ function count(env: Env, name: string): number {
   return Number(value);
 }
 
+/**
+ * The open pull requests that may hold a preview. A fork's is given no secrets, so it has none, and its title is
+ * anyone's to write. gh names a GitHub App `app/<name>` here; the event payload, and so the title rule, says
+ * `<name>[bot]`.
+ */
 function openPrs(env: Env): OpenPr[] {
-  const list = JSON.parse(need(env, 'OPEN_PRS')) as { number: number; title: string; author: { login: string } }[];
-  return list.map((pr) => ({ number: pr.number, title: pr.title, author: pr.author.login }));
+  const list = JSON.parse(need(env, 'OPEN_PRS')) as {
+    number: number;
+    title: string;
+    author: { login: string };
+    isCrossRepository?: boolean;
+  }[];
+  return list
+    .filter((pr) => pr.isCrossRepository !== true)
+    .map((pr) => ({ number: pr.number, title: pr.title, author: pr.author.login.replace(/^app\/(.+)$/, '$1[bot]') }));
 }
 
 const databases = (env: Env): string[] => (JSON.parse(need(env, 'DATABASES')) as { name: string }[]).map((d) => d.name);

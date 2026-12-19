@@ -18,9 +18,14 @@
   "library-no-build / stage": ["The tarball holds every file its package.json names"],
   "library-version-mismatch / stage": ["The package version is the tag's"],
   "lint-fail / workflow-lint": ["GitHub's checker and shellcheck", "zizmor"],
+  "preview-duplicate / deploy": ["One preview per ticket, and a free slot"],
+  "preview-fail-smoke / deploy": ["Smoke"],
+  "preview-over-cap / deploy": ["One preview per ticket, and a free slot"],
   "promote-extension-rollback / deploy": ["Smoke"],
   "promote-gate-fail / gate": ["The PROD gate"],
   "promote-rollback / deploy": ["Smoke"],
+  "sweep-no-preview / remove t999906": ["Delete the preview"],
   "title-fail / pr-title": ["The title ends with its ticket"],
-  "visual-fail / visual": ["Compare with the baselines"]
+  "visual-fail / visual": ["Compare with the baselines"],
+  "worker-fail-smoke / deploy": ["Smoke"]
 }

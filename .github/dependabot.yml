@@ -22,6 +22,10 @@ updates:
         versions: ['>=6.1.0']
     cooldown:
       default-days: 7
+      # Our own packages arrive at once (Shyden, 2026-11-20: every project moves to the latest version every time;
+      # shyden-labs/repo-template#426).
+      exclude:
+        - '@shyden-labs/*'
     open-pull-requests-limit: 10
     groups:
       # Vitest and @vitest/coverage-v8 must stay at one exact version

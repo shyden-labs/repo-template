@@ -27,6 +27,7 @@ describe.each([
   ['.github/workflows/deploy-test-extension.yml', 'deploy', '${{ inputs.environment }}'],
   ['.github/workflows/promote-extension-prod.yml', 'deploy', '${{ inputs.prod-environment }}'],
   ['.github/workflows/promote-extension-prod.yml', 'rollback', '${{ inputs.prod-environment }}'],
+  ['.github/workflows/deploy-worker.yml', 'deploy', '${{ inputs.environment }}'],
 ])('%s, job %s', (file, name, environment) => {
   const job = jobsOf(file)[name];
 
@@ -36,5 +37,23 @@ describe.each([
 
   it('queues behind every deploy to that environment, never cancelling a running or waiting one', () => {
     expect(job?.concurrency).toEqual({ group: `deploy-${environment}`, 'cancel-in-progress': false, queue: 'max' });
+  });
+});
+
+// A preview's deploy and its removal never overlap, and different previews never wait for each other
+// (shyden-labs/repo-template#312).
+describe.each([
+  ['.github/workflows/deploy-preview.yml', 'deploy', '${{ needs.number.outputs.n }}'],
+  ['.github/workflows/sweep-previews.yml', 'remove', '${{ matrix.n }}'],
+])('%s, job %s', (file, name, n) => {
+  const job = jobsOf(file)[name];
+
+  it('acts in the DEV environment, one job at a time per preview, cancelling none', () => {
+    expect(job?.environment).toBe('${{ inputs.environment }}');
+    expect(job?.concurrency).toEqual({
+      group: `preview-\${{ inputs.product }}-t${n}`,
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
   });
 });

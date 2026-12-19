@@ -22,6 +22,14 @@ describe("a template release in a project's Dependabot", () => {
     expect(actions?.cooldown?.exclude).toEqual(['shyden-labs/*']);
   });
 
+  // Shyden, 2026-11-20: every project moves to the shared packages' latest version every time
+  // (shyden-labs/repo-template#426).
+  it('nor do our own npm packages', () => {
+    const npm = updates.filter((entry) => entry['package-ecosystem'] === 'npm');
+    expect(npm.length).toBeGreaterThan(0);
+    for (const entry of npm) expect(entry.cooldown?.exclude).toEqual(['@shyden-labs/*']);
+  });
+
   it('moves every call in one group of its own', () => {
     expect(actions?.groups?.['repo-template']?.patterns).toEqual(['shyden-labs/repo-template*']);
     expect(actions?.groups?.['patch-updates']?.['exclude-patterns']).toContain('shyden-labs/repo-template*');
