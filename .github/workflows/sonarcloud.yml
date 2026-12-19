@@ -26,6 +26,12 @@ on:
         description: Comma-separated paths SonarCloud analyses as tests.
         type: string
         required: true
+      coverage-artifact:
+        description: >-
+          This run's artifact holding lcov.info. The default is the unit suite's, from checks.yml; a project that joins
+          it with another suite's names its own (shyden-labs/repo-template#437).
+        type: string
+        default: coverage-lcov
     secrets:
       sonar-token:
         description: The SonarCloud token, a repository secret (and a Dependabot secret of the same name).
@@ -66,11 +72,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          COVERAGE_ARTIFACT: ${{ inputs.coverage-artifact }}
           COVERAGE_DIR: ${{ inputs.working-directory }}/coverage
         run: |
           for attempt in 1 2 3; do
             rm -rf "$COVERAGE_DIR"
-            gh run download "$RUN_ID" --name coverage-lcov --dir "$COVERAGE_DIR" && break
+            gh run download "$RUN_ID" --name "$COVERAGE_ARTIFACT" --dir "$COVERAGE_DIR" && break
             echo "::warning::Downloading the coverage report, try $attempt of 3, failed"
             if [ "$attempt" = 3 ]; then
               echo "::error title=sonarcloud::The coverage report could not be downloaded in 3 tries"

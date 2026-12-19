@@ -8,11 +8,12 @@
 version: 2
 updates:
   # The visual stand-in projects (shyden-labs/repo-template#333) lock their own @playwright/test, which names the
-  # Playwright image the visual check runs in, so they are read with the root. Each npm workspace is listed by
+  # Playwright image the visual check runs in, so they are read with the root, as is the browsers one
+  # (shyden-labs/repo-template#434). Each npm workspace is listed by
   # name too: GitHub's docs say an entry reads its listed directories, and are silent on workspaces
   # (shyden-labs/repo-template#359).
   - package-ecosystem: 'npm'
-    directories: ['/', '/packages/eslint-config', '/tests/fixtures/ci/visual-*', '/workers/front-door']
+    directories: ['/', '/packages/eslint-config', '/tests/fixtures/ci/visual-*', '/tests/fixtures/ci/browsers-pass', '/workers/front-door']
     schedule:
       interval: 'weekly'
     # No typescript-eslint release accepts these yet, and trying one fails the whole run. Remove this

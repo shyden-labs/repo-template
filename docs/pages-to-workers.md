@@ -60,6 +60,11 @@ export default defineConfig({
 - Copy the template's `.gitignore` entries for the local state folders: `cf` and the Vite plugin write caches
   there whatever the config says **(shyden.co.uk)**.
 
+- **A Worker with a Durable Object moves one way.** Once `cf` has deployed it with `exports`, Cloudflare refuses the old
+  configuration with `migrations`, and a restore of the version before the move. The refused deploy changes nothing
+  **(ShyDesk, on a throwaway Worker: shyden-labs/shydesk#386)**. So do not deploy the branch to a shared DEV while `main` still
+  deploys the old way, and plan for [a first live release with no rollback](release-process.md#releases).
+
 ## 2. Functions become the Worker's entry
 
 `cf` has no command that compiles a `functions/` folder (the guide uses the older CLI's), so each
