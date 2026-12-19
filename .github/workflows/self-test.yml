@@ -356,15 +356,23 @@ jobs:
             echo "::error title=self-test browsers-mac::the suite ran on '$labels', expected macos-26-intel"; status=1
           fi
           exit "$status"
-      # The stand-in project's one config names five browsers; the call names WebKit (shyden-labs/repo-template#444).
-      - name: It installed WebKit and no other browser
+      - name: Take the Mac job's log
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .id')"
-          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
-            --output "$RUNNER_TEMP/browsers-mac.log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs"
+          for attempt in 1 2 3; do
+            curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
+              --output "$RUNNER_TEMP/browsers-mac.log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" && exit 0
+            echo "::warning::Downloading job $id's log, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=self-test browsers-mac::job $id's log could not be downloaded in 3 tries"
+          exit 1
+      # The stand-in project's one config names five browsers; the call names WebKit (shyden-labs/repo-template#444).
+      - name: It installed WebKit and no other browser
+        run: |
           status=0
           if ! grep -q 'Downloading WebKit' "$RUNNER_TEMP/browsers-mac.log"; then
             echo "::error title=self-test browsers-mac::WebKit was not downloaded"; status=1
