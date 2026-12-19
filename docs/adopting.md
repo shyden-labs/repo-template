@@ -412,11 +412,39 @@ unit tests") and Playwright's documentation. A project's old suites move to thes
 | --- | --- | --- |
 | Unit, and in-process suites such as guards and simulations | One process, mocks for every service; file reads allowed; each test under 1 s | The unit suite (`test:coverage`), on every pull request |
 | Integration | Real processes and local servers (scripts, git in a temporary repository, a local Functions server), nothing outside the runner | The `integration` check (`test:integration`), on every pull request |
-| Real browsers against a local server | The built site or a preview server on localhost, opened in Playwright's browsers and every branded channel (Chrome, Edge) the suite's config names, all installed by the check | The `browsers` check (`browsers.yml`, `test:browsers`), on every pull request of a project whose lockfile holds `@playwright/test`; browsers come from a cache keyed on the locked version, and a failed download is tried again |
+| Real browsers against a local server | The built site or a preview server on localhost, opened in Playwright's browsers and every branded channel (Chrome, Edge) the suite's config names, all installed by the check | The `browsers` check (`browsers.yml`, `test:browsers`), on every pull request of a project whose lockfile holds `@playwright/test`; browsers come from a cache keyed on the locked version, and a failed download is tried again. A browser that needs Apple's own system has [a second call](#real-browsers-on-a-mac) |
 | Visual baselines | The built site on localhost, in the pinned Playwright image the baselines were made in | A required check on every pull request; baselines are rewritten only by a by-hand capture workflow in the same image. The template's `visual.yml`, with `visual-capture.yml` to rewrite baselines (shyden-labs/repo-template#333) |
 | End-to-end | A deployed environment through real browsers. The template runs `suites-command` in one job today; splitting it across jobs, with Playwright's merged blob reports, is shyden-labs/repo-template#433 | Against each pull request's preview (`deploy-preview.yml`), and again on TEST at the release gate (`deploy-test.yml`) |
 | Release evidence (such as `capture`) | A deployed release candidate | The release gate (v0.3.0) |
 | Smoke | The environment just deployed | After each deploy to DEV, TEST and PROD, never before a merge; a pre-merge "sanity" copy of the smoke tests goes |
+
+### Real browsers on a Mac
+
+Playwright's WebKit on Linux is not Safari's engine as Apple ships it: video, for one, goes through other decoders. A
+project where that matters calls `browsers.yml` twice, each call with a script naming its own browsers
+(shyden-labs/repo-template#442):
+
+```yaml
+  browsers:
+    permissions:
+      contents: read
+    uses: shyden-labs/repo-template/.github/workflows/browsers.yml@<template tag>
+  browsers-mac:
+    permissions:
+      contents: read
+    uses: shyden-labs/repo-template/.github/workflows/browsers.yml@<template tag>
+    with:
+      runner: macos-26-intel
+      script: test:browsers:webkit
+```
+
+```json
+"test:browsers": "playwright test --project=chromium --project=chrome --project=firefox --project=msedge",
+"test:browsers:webkit": "playwright test --project=webkit"
+```
+
+For video, choose the Intel runner: on GitHub's Arm Macs Apple's virtual decoder failed 6 of 614 video shrinks, on Intel
+0 of 229 (measured by ShyDesk, shyden-labs/shydesk#420).
 
 ## A live web app's switch order
 

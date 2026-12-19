@@ -121,6 +121,30 @@ takes the place of steps 6 to 8:
 3. The gate checks the commit is on `main` (or a `hotfix/vX.Y.Z` branch), that every required check passed
    on its pull request, and the sign-off. The package is then built, attested and staged on npm.
 4. Nothing is public until Shyden approves the staged version on npmjs.com with 2FA.
+5. Once he says he has approved it, the session starts the library's `smoke.yml` with the version. It checks the
+   package as npm serves it: npm shows that version, it installs in an empty folder, every entry in `exports`
+   imports, and each command answers `--help` with success. npm tells GitHub nothing about the approval, so
+   nothing can start it by itself (shyden-labs/repo-template#440). The library's `.github/workflows/smoke.yml`:
+
+   ```yaml
+   name: smoke
+   on:
+     workflow_dispatch:
+       inputs:
+         version:
+           description: The version Shyden approved, such as 1.2.3.
+           type: string
+           required: true
+   permissions: {}
+   jobs:
+     smoke:
+       permissions:
+         contents: read
+       uses: shyden-labs/repo-template/.github/workflows/smoke-library.yml@<template tag>
+       with:
+         package: '@shyden-labs/<name>'
+         version: ${{ inputs.version }}
+   ```
 
 ### The template's own release
 
