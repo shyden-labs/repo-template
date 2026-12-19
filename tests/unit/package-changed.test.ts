@@ -36,6 +36,14 @@ describe('package-changed', () => {
     expect(out).toEqual(['changed=false']);
   });
 
+  it('prints one line for $GITHUB_OUTPUT when no other writer is given', () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    git.mockReturnValueOnce('v0.5.0\n').mockReturnValueOnce('');
+    main(['packages/eslint-config', 'v0.6.0']);
+    expect(stdout.mock.calls).toEqual([['changed=false\n']]);
+    stdout.mockRestore();
+  });
+
   it.each([
     ['no folder', ['v0.6.0']],
     ['a tag that is not a release', ['packages/eslint-config', 'latest']],

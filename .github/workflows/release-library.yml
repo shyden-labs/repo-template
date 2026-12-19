@@ -67,8 +67,9 @@ env:
 jobs:
   gate:
     name: gate
-    # A release tag on the template itself releases no library (shyden-labs/repo-template#340).
-    if: ${{ github.event_name != 'push' || !github.event.repository.is_template }}
+    # A release tag on the template itself starts no library release here (shyden-labs/repo-template#340): there
+    # release-template.yml calls this file, and only a call has a working directory (shyden-labs/repo-template#391).
+    if: ${{ inputs.working-directory != '' || !github.event.repository.is_template }}
     permissions:
       contents: read # checkout, and the compare and rules reads
       checks: read # the required check runs
