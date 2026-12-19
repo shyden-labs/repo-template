@@ -2095,6 +2095,38 @@ jobs:
           expect_step "sweep-no-preview / remove t999906" 'Delete the database' success
           exit "$failed"
 
+  # A workflow the lockfile does not list must stop the check, with the program the template fetches itself
+  # (shyden-labs/repo-template#449).
+  assert-lockfile-mismatch:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/fetch-actions-lock
+        id: lock
+        timeout-minutes: 8
+      - name: A workflow the lockfile does not list fails the check, by name
+        env:
+          LOCK: ${{ steps.lock.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="$RUNNER_TEMP/unlisted"
+          mkdir -p "$repo/.github/workflows"
+          cp tests/fixtures/ci/workflows-good/*.yml "$repo/.github/workflows/"
+          git init --quiet "$repo"
+          cd "$repo"
+          code=0
+          said="$("$LOCK" --verify --fail-on-warning 2>&1)" || code=$?
+          echo "$said"
+          if [ "$code" = 0 ] || ! grep -q 'not-pinned' <<< "$said"; then
+            echo "::error title=self-test lockfile-mismatch::The check ended $code, expected a failure naming not-pinned"
+            exit 1
+          fi
+
   # The one self-test check `main` requires: a ruleset blocks a merge only on the checks it lists, so every assert
   # job is needed here and a red one stops the merge through this job (shyden-labs/repo-template#408).
   # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out.
@@ -2122,6 +2154,7 @@ jobs:
       - assert-library-pass
       - assert-lint-fail
       - assert-lint-pass
+      - assert-lockfile-mismatch
       - assert-pass
       - assert-pass-licence-unknown
       - assert-previews
