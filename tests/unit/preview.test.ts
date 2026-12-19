@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   checkProblem,
@@ -152,6 +153,32 @@ describe('main', () => {
     expect(errors).toEqual([
       '::error title=preview::No preview slot: 1 of 1 in use, held by t4 (no open pull request; the daily sweep removes it). Run again once one closes.',
     ]);
+  });
+
+  // gh names a GitHub App's login with an app/ prefix in its JSON (measured 2026-12-19 on this repository's own
+  // Dependabot pull request), where the event payload says dependabot[bot].
+  it("sweep: keeps Dependabot's preview, whose author gh pr list names app/dependabot", () => {
+    const open = JSON.stringify([{ number: 4, title: 'chore(deps): bump x', author: { is_bot: true, login: 'app/dependabot' } }]);
+    expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: open, DATABASES }, io)).toBe(0);
+    expect(out).toEqual([]);
+  });
+
+  // A fork's pull request gets no preview, and its title is anyone's to write (shyden-labs/repo-template#312).
+  it('check and sweep: a pull request from a fork holds no ticket and keeps no preview', () => {
+    const fork = JSON.stringify([{ number: 11, title: 'feat: d (Refs #4)', author: { login: 'someone' }, isCrossRepository: true }]);
+    expect(main(['check'], { PRODUCT: 'shop', N: '4', PR_NUMBER: '9', CAP: '8', OPEN_PRS: fork, DATABASES }, io)).toBe(0);
+    expect(main(['sweep'], { PRODUCT: 'shop', OPEN_PRS: fork, DATABASES }, io)).toBe(0);
+    expect(out).toEqual(['4']);
+  });
+
+  it.each([
+    ['deploy-preview.yml', 1],
+    ['sweep-previews.yml', 2],
+  ])('%s asks GitHub which pull requests come from a fork', (file, times) => {
+    const workflow = readFileSync(`.github/workflows/${file}`, 'utf8');
+    expect(workflow.match(/gh pr list .*/g)).toEqual(
+      Array.from({ length: times }, () => 'gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"'),
+    );
   });
 
   it('sweep: prints one preview number per line', () => {

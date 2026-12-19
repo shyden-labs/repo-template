@@ -15,6 +15,12 @@ CI. No environment of it was live on Workers when this was written.
 Do the move on DEV first, then TEST, then PROD, each in its own pull request, and keep the Pages project
 until the Worker serving that environment's address has been verified.
 
+Check each environment's Cloudflare API token before its first deploy: one made for Pages cannot deploy a Worker, so the
+pull request fails at that step **(shyden.co.uk)**. It needs the account permission Workers Scripts Edit, and D1 Edit
+when the project has a D1 database ([Cloudflare's list of token
+permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)). Only Shyden can change a
+token.
+
 ## 1. The Cloudflare config
 
 Write `cloudflare.config.ts` by hand, and delete the older CLI's config file once `cf` deploys. Keep the Pages

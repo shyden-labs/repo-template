@@ -1,0 +1,210 @@
+# Removes every preview no open pull request names (shyden-labs/repo-template#312): the Workers Preview, then its
+# database. A project calls it when a pull request closes, and daily for what a retitle or a failed run left behind.
+# Its jobs hold the DEV account's credentials, so they restore no cache, as a deploying job does.
+name: sweep-previews
+on:
+  workflow_call:
+    inputs:
+      product:
+        description: The product's name; its DEV Worker is <product>-dev.
+        type: string
+        required: true
+      environment:
+        description: The GitHub environment holding the DEV credentials.
+        type: string
+        default: dev
+      working-directory:
+        description: The project's folder, whose own cf runs.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the exact Node version, read from the repository root.
+        type: string
+        default: docker/node/Dockerfile
+      cf-command:
+        description: Runs Cloudflare's CLI; the self-test passes a stand-in.
+        type: string
+        default: node_modules/.bin/cf
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: The DEV account's Cloudflare API token, given only to the steps that act on Cloudflare.
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: The DEV account's Cloudflare account ID, given only to the steps that act on Cloudflare.
+        required: false
+    outputs:
+      targets:
+        description: The preview numbers found to remove, as a JSON list.
+        value: ${{ jobs.find.outputs.targets }}
+
+permissions: {}
+
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
+jobs:
+  find:
+    name: find
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read # checkout
+      pull-requests: read # which previews the open pull requests hold
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      targets: ${{ steps.find.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      - name: The previews no open pull request names
+        id: find
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_COMMAND: ${{ inputs.cf-command }}
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          PRODUCT: ${{ inputs.product }}
+        run: |
+          cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
+          DATABASES="$(cf d1 list --per-page 100 --fields uuid,name)"
+          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"
+          export DATABASES OPEN_PRS
+          found="$(node "$TEMPLATE_ROOT/scripts/preview.ts" sweep)"
+          echo "To remove: ${found:-none}"
+          echo "targets=$(jq -Rsc 'split("\n") | map(select(. != "") | tonumber)' <<<"$found")" >> "$GITHUB_OUTPUT"
+
+  remove:
+    name: remove t${{ matrix.n }}
+    needs: find
+    if: ${{ needs.find.outputs.targets != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: ${{ fromJSON(needs.find.outputs.targets) }}
+    environment: ${{ inputs.environment }}
+    # One job at a time per preview, its deploy in deploy-preview.yml included; a running one is never cancelled.
+    concurrency:
+      group: preview-${{ inputs.product }}-t${{ matrix.n }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read # checkout
+      pull-requests: read # which previews the open pull requests hold
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      PRODUCT: ${{ inputs.product }}
+      N: ${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      # Read again once this job has the preview to itself: a pull request may have taken it, or another sweep removed it.
+      - name: Still to be removed
+        id: still
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_COMMAND: ${{ inputs.cf-command }}
+          GH_TOKEN: ${{ github.token }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: |
+          cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
+          DATABASES="$(cf d1 list --per-page 100 --fields uuid,name)"
+          OPEN_PRS="$(gh pr list --state open --limit 1000 --json number,title,author,isCrossRepository)"
+          export DATABASES OPEN_PRS
+          found="$(node "$TEMPLATE_ROOT/scripts/preview.ts" sweep)"
+          if ! grep -qx "$N" <<<"$found"; then
+            echo "t$N is in use again, or already removed: nothing to do"
+            exit 0
+          fi
+          echo "id=$(jq -r --arg name "$PRODUCT-dev-t$N" '.[] | select(.name == $name) | .uuid' <<<"$DATABASES")" >> "$GITHUB_OUTPUT"
+      - name: Delete the preview
+        if: ${{ steps.still.outputs.id != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_COMMAND: ${{ inputs.cf-command }}
+        run: |
+          cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
+          cf previews delete "t$N" --worker "$PRODUCT-dev" --force
+      # Even when the preview could not be deleted (a first deploy that failed left none): the database holds one of the
+      # account's slots. The job still fails, so the miss is seen.
+      - name: Delete the database
+        if: ${{ !cancelled() && steps.still.outputs.id != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_COMMAND: ${{ inputs.cf-command }}
+          DATABASE_ID: ${{ steps.still.outputs.id }}
+        run: |
+          cf() { bash -c "$CF_COMMAND \"\$@\"" cf "$@"; }
+          cf d1 delete "$DATABASE_ID" --force

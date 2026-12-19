@@ -5,7 +5,7 @@ import { parse } from 'yaml';
 /**
  * setup-node downloads Node with no second try, so one stalled download failed a project's whole run
  * (shyden-labs/repo-template#415). Every job therefore runs the template's fetch-node action first: setup-node then
- * finds the version in the runner's tool cache. A job that builds, publishes or deploys restores no cache (zizmor's
+ * finds the version in the runner's tool cache. A job that builds, publishes, deploys or holds a deploy credential (the sweep) restores no cache (zizmor's
  * cache-poisoning audit); every other job does (Shyden, 2026-12-13). Reading a file is not a process or a
  * connection, so this stays a unit test.
  */
@@ -16,7 +16,7 @@ interface Step {
 }
 const DIR = '.github/workflows';
 const ACTION = '$/.github/actions/fetch-node';
-const PUBLISHES = /^(?:build-release|deploy-|promote-|release-|extension-dev)/;
+const PUBLISHES = /^(?:build-release|deploy-|promote-|release-|sweep-|extension-dev)/;
 
 const setups = readdirSync(DIR)
   .filter((file) => file.endsWith('.yml'))
