@@ -47,6 +47,7 @@ request. Every finding is fixed as SonarCloud suggests; none is excluded.
    sonarcloud:
      needs: checks
      permissions:
+       actions: read # the called workflow downloads this run's coverage report
        contents: read
        pull-requests: read
      uses: $/.github/workflows/sonarcloud.yml
@@ -58,6 +59,21 @@ request. Every finding is fixed as SonarCloud suggests; none is excluded.
      secrets:
        sonar-token: ${{ secrets.SONAR_TOKEN }}
    ```
+
+## Counting more than the unit suite's coverage
+
+A project whose browser tests count too joins the reports itself: a job after `checks` downloads `coverage-lcov`, merges
+the other suite's report into it, and uploads one `lcov.info` as an artifact of its own. Its paths are relative to the
+project's folder, as in the unit report. The `sonarcloud` call then waits for that job and names the artifact
+(shyden-labs/repo-template#437):
+
+```yaml
+needs: [checks, coverage]
+with:
+  coverage-artifact: coverage-joined
+```
+
+Without `coverage-artifact` the scan reads the unit suite's report.
 
 ## Confirmed by the first real scan
 
