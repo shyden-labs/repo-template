@@ -110,11 +110,14 @@ jobs:
           SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
           SIGNOFF_APP: ${{ inputs.signoff-app || vars.RELEASE_APP_LOGIN }}
           REQUIRED_CHECKS: ${{ inputs.required-checks }}
+          # Empty when a tag starts this workflow itself, so the sign-off is asked for.
+          DEVICE_SIGNOFF: ${{ inputs.device-signoff }}
         run: |
+          signoff=(--signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP")
+          if [ "$DEVICE_SIGNOFF" = false ]; then signoff=(--entry); fi
           extra=()
           if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
-          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
-            --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" "${extra[@]}"
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" "${signoff[@]}" "${extra[@]}"
 
   build:
     needs: gate
