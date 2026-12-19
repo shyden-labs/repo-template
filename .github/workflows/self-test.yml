@@ -1668,6 +1668,8 @@ jobs:
   # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out.
   assert-all:
     needs:
+      - assert-browsers
+      - assert-browsers-no-playwright
       - assert-build-release
       - assert-candidate-after
       - assert-deploy-test
