@@ -70,7 +70,9 @@ Then, by hand:
    extension releases with `release-extension.yml` and `promote-extension.yml`, not the two `-web` files). When the
    package is not at the repository's root, add `working-directory: <folder>` to the `with:` of every call that takes it.
 2. In `pull-request.yml`, delete the `self-test` job (the template's own proof) and set SonarCloud's project
-   key and source folders.
+   key and source folders. Keep the `concurrency` setting on its `checks` job: a push cancels the checks still running on the
+   pull request's older commits, and a title edit cancels none. Put it on no job that deploys, such as `preview`
+   (shyden-labs/repo-template#432).
 3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
    entry is what keeps the template current: Dependabot reads each call's SHA and version comment,
    and Dependabot opens a pull request when the template releases. `dependabot-automerge.yml` merges a patch or minor bump once every
