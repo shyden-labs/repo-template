@@ -12,14 +12,16 @@ import { parse } from 'yaml';
 interface Step {
   name?: string;
   with?: { args?: string };
+  env?: Record<string, string>;
+  run?: string;
 }
 
 const workflow = parse(readFileSync('.github/workflows/sonarcloud.yml', 'utf8')) as {
+  on: { workflow_call: { inputs: Record<string, { type?: string; default?: string; required?: boolean }> } };
   jobs: Record<string, { steps?: Step[] }>;
 };
-const scan = Object.values(workflow.jobs)
-  .flatMap((job) => job.steps ?? [])
-  .find((step) => step.name === 'Scan');
+const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+const scan = steps.find((step) => step.name === 'Scan');
 const args = (scan?.with?.args ?? '').split(/\s+/);
 
 describe("sonarcloud.yml keeps the template's analysis scope", () => {
@@ -39,5 +41,21 @@ describe('the coverage report Sonar reads', () => {
   it('leaves out the generated Cloudflare types', async () => {
     const { default: config } = await import('../../vitest.unit.config.ts');
     expect(config.test.coverage.exclude).toContain('**/.cloudflare/**');
+  });
+});
+
+// A project whose browser tests count in SonarCloud's coverage joins their report with the unit one in a job of its own,
+// and names that artifact (shyden-labs/repo-template#437).
+describe('the coverage artifact the scan reads', () => {
+  it("is checks.yml's own unless the project names another", () => {
+    const { type, default: name, required } = workflow.on.workflow_call.inputs['coverage-artifact'] ?? {};
+    const upload = readFileSync('.github/workflows/checks.yml', 'utf8').includes(`name: ${name ?? ''}\n`);
+    expect({ type, name, required, upload }).toEqual({ type: 'string', name: 'coverage-lcov', required: undefined, upload: true });
+  });
+
+  it('is the one downloaded, its name passed as data and never as script', () => {
+    const download = steps.find((step) => step.name === 'Download the coverage report');
+    expect(download?.env?.COVERAGE_ARTIFACT).toBe('${{ inputs.coverage-artifact }}');
+    expect(download?.run).toContain('gh run download "$RUN_ID" --name "$COVERAGE_ARTIFACT" --dir "$COVERAGE_DIR"');
   });
 });
