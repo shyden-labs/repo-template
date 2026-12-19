@@ -2118,7 +2118,7 @@ jobs:
           mkdir -p "$repo/.github/workflows"
           cp tests/fixtures/ci/workflows-good/*.yml "$repo/.github/workflows/"
           git init --quiet "$repo"
-          cd "$repo"
+          cd "$repo" || exit 1
           code=0
           said="$("$LOCK" --verify --fail-on-warning 2>&1)" || code=$?
           echo "$said"
