@@ -22,6 +22,11 @@ on:
 
 permissions: {}
 
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
 jobs:
   # Every check passes.
   pass:
@@ -665,6 +670,8 @@ jobs:
   # the entry workflow itself is never called here: these cases run its TEST deploy on the stand-in extension's
   # zip, every store call with --dry-run. They run after the deploy-test cases, whose TEST concurrency group they
   # share.
+  # Each command is the guide's own, run through npm as a project runs it (shyden-labs/repo-template#416). The run's own
+  # tag is a branch here, so the command first checks it was handed over, then names the zip's version.
   # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
   extension-test-pass:
     needs: [extension-build-b, deploy-test-no-data]
@@ -684,8 +691,11 @@ jobs:
       # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads).
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.1.0 --dry-run
-      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.1.0 --dry-run
+        [ "$RELEASE_TAG" = "$GITHUB_REF_NAME" ] &&
+        CWS_ITEM_ID=fixture-test-item RELEASE_TAG=v0.1.0 npm run deploy:release -- test --dry-run
+      smoke-command: >-
+        [ "$RELEASE_TAG" = "$GITHUB_REF_NAME" ] &&
+        CWS_ITEM_ID=fixture-test-item RELEASE_TAG=v0.1.0 npm run test:smoke -- test --dry-run
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
@@ -705,8 +715,8 @@ jobs:
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
-      deploy-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
-      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
+      deploy-command: node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" upload --item fixture-test-item --version 0.0.0 --dry-run
+      smoke-command: node "$TEMPLATE_ROOT/scripts/chrome-web-store.ts" status --item fixture-test-item --version 0.0.0 --dry-run
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
@@ -736,6 +746,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -1052,11 +1067,13 @@ jobs:
       working-directory: tests/fixtures/ci/extension
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
+        [ "$RELEASE_TAG" = v0.0.0 ] &&
+        CWS_ITEM_ID=fixture-prod-item RELEASE_TAG=v0.1.0 npm run deploy:release -- prod --dry-run
       rollback-command: >-
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
-        --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed" --dry-run
-      smoke-command: node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" status --item fixture-prod-item --version 0.1.0 --dry-run
+        CWS_ITEM_ID=fixture-prod-item npm run rollback:release -- prod --dry-run
+      smoke-command: >-
+        [ "$RELEASE_TAG" = v0.0.0 ] &&
+        CWS_ITEM_ID=fixture-prod-item RELEASE_TAG=v0.1.0 npm run test:smoke -- prod --dry-run
     secrets:
       CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
 
@@ -1092,10 +1109,10 @@ jobs:
       working-directory: tests/fixtures/ci/extension
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" upload --item fixture-prod-item --version 0.1.0 --dry-run
+        [ "$RELEASE_TAG" = v0.0.0 ] &&
+        CWS_ITEM_ID=fixture-prod-item RELEASE_TAG=v0.1.0 npm run deploy:release -- prod --dry-run
       rollback-command: >-
-        node "$GITHUB_WORKSPACE/scripts/chrome-web-store.ts" rollback --item fixture-prod-item
-        --to "${ROLLBACK_TO#v}" --reason "PROD smoke failed" --dry-run
+        CWS_ITEM_ID=fixture-prod-item npm run rollback:release -- prod --dry-run
       # Fails while v0.0.0 (the promoted zip) is live and passes once the rollback's tag is, as in promote-rollback.
       smoke-command: '[ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != v0.0.0 ] || { echo "::error title=fixture::smoke failed on ${RELEASE_TAG:-no tag}"; exit 1; }'
     secrets:
@@ -1125,6 +1142,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # The script installs nothing, so there is nothing to cache.
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -1179,6 +1201,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # The script installs nothing, so there is nothing to cache.
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -1221,6 +1248,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -1532,12 +1564,33 @@ jobs:
       signoff-app: repo-template-agent[bot]
       required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
 
+  # A library with no prepack packs no build (shyden-labs/repo-template#405): the stage must refuse its tarball.
+  library-no-build:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library-no-build
+      signoff-context: self-test / fixture-sign-off
+      signoff-app: repo-template-agent[bot]
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
   assert-library-fails:
-    needs: [library-gate-fail, library-version-mismatch]
+    needs: [library-gate-fail, library-version-mismatch, library-no-build]
     if: ${{ always() }}
     permissions:
       actions: read
       contents: read
+      checks: read # the stage job's annotations
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -1558,6 +1611,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -1568,10 +1626,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GATE_RESULT: ${{ needs.library-gate-fail.result }}
           VERSION_RESULT: ${{ needs.library-version-mismatch.result }}
+          NO_BUILD_RESULT: ${{ needs.library-no-build.result }}
         run: |
           jobs="$(node scripts/run-jobs.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
             "library-gate-fail / gate" "library-gate-fail / stage" \
-            "library-version-mismatch / gate" "library-version-mismatch / stage")"
+            "library-version-mismatch / gate" "library-version-mismatch / stage" \
+            "library-no-build / gate" "library-no-build / stage")"
           conclusion() {
             local job="$1"
             jq -r --arg job "$job" 'select(.name | endswith($job)) | .conclusion // "none"' <<<"$jobs"
@@ -1591,4 +1651,14 @@ jobs:
           expect "library-gate-fail / stage" skipped
           expect "library-version-mismatch / gate" success
           expect "library-version-mismatch / stage" failure
+          [ "$NO_BUILD_RESULT" = failure ] || { echo "::error title=self-test library-no-build::ended $NO_BUILD_RESULT, expected failure"; failed=1; }
+          expect "library-no-build / gate" success
+          expect "library-no-build / stage" failure
+          # The stage fails by name: its annotations name each file the tarball lacks (a job's ID is its check run's).
+          stage_id="$(jq -r 'select(.name | endswith("library-no-build / stage")) | .id' <<<"$jobs")"
+          messages="$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$stage_id/annotations" --jq '.[].message')"
+          for missing in "dist/index.js, which package.json names in main" "dist/cli.js, which package.json names in bin.ci-fixture-no-build"; do
+            grep -qF "The tarball has no $missing" <<<"$messages" ||
+              { echo "::error title=self-test library-no-build::the stage never said: The tarball has no $missing"; failed=1; }
+          done
           exit "$failed"

@@ -50,7 +50,7 @@ describe('Dependabot keeps the pins from rotting', () => {
     }).toEqual({
       judged: [
         ['npm', ['vitest', 'playwright', 'patch-updates']],
-        ['github-actions', ['actions-subpaths', 'patch-updates']],
+        ['github-actions', ['actions-subpaths', 'repo-template', 'patch-updates']],
         ['docker', []],
       ],
       leaks: [],

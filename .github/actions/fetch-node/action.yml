@@ -1,0 +1,33 @@
+# Puts the exact Node version in the runner's tool cache before actions/setup-node, which then downloads nothing
+# (shyden-labs/repo-template#415: setup-node tries a download once, so one stall failed a project's whole run).
+name: fetch-node
+description: Puts a Node version in the runner's tool cache, downloading it at most three times.
+inputs:
+  node-version:
+    description: The exact version, such as 26.15.1.
+    required: true
+  cache:
+    description: "'true' to restore Node from the Actions cache; 'false' in a job that builds, publishes or deploys."
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Find the tool cache
+      id: folder
+      shell: bash
+      env:
+        VERSION: ${{ inputs.node-version }}
+      run: echo "path=$RUNNER_TOOL_CACHE/node/$VERSION" >> "$GITHUB_OUTPUT"
+    - name: Restore Node from the cache
+      if: ${{ inputs.cache == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1' # a stalled restore counts as a miss after a minute, not ten
+      with:
+        path: ${{ steps.folder.outputs.path }}
+        key: node-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}
+    - name: Download Node unless it is there
+      shell: bash
+      env:
+        VERSION: ${{ inputs.node-version }}
+      run: bash "$GITHUB_ACTION_PATH/fetch-node.sh" "$VERSION"

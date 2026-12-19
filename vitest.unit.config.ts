@@ -16,6 +16,8 @@ export default {
     coverage: {
       provider: 'v8',
       include: ['scripts/**/*.ts', 'workers/**/*.ts'],
+      // The cf CLI's generated types are git-ignored, so Sonar cannot resolve them (shyden-labs/repo-template#402).
+      exclude: ['**/.cloudflare/**'],
       reporter: ['text-summary', 'lcov'],
       thresholds: { lines: 100, branches: 100, functions: 100, statements: 100 },
     },
