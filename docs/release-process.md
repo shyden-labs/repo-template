@@ -146,6 +146,16 @@ takes the place of steps 6 to 8:
          version: ${{ inputs.version }}
    ```
 
+### The template's own release
+
+The template's tag also releases its lint package, `@shyden-labs/eslint-config`, with the same version, when
+`packages/eslint-config/` changed since the release before. `release-template.yml` compares the two tags and calls the library release
+without a device sign-off, since the package runs on no device. An unchanged package is not published, so its versions skip numbers.
+
+A pull request that changes the package also sets `version` in `packages/eslint-config/package.json` to the next release's. If it is
+forgotten, the release stops before npm and says which version it found. Nothing is public until Shyden approves the staged version
+on npmjs.com with 2FA.
+
 ## What repo-template provides
 
 repo-template hosts nothing, so it holds the parts every project copies and proves them with its

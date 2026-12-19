@@ -116,7 +116,8 @@ describe('the build is verified as repo-template built it', () => {
 describe('entry workflows run the template scripts from TEMPLATE_ROOT too', () => {
   // A project's copy of an entry file names the action as shyden-labs/repo-template/.github/actions/template-root
   // at a release, so its script steps reach the template's scripts the same way (shyden-labs/repo-template#361).
-  const entries = workflows.filter((f) => !called.includes(f));
+  // release-template.yml is the template's own release: no project copies it, and it runs in this checkout alone.
+  const entries = workflows.filter((f) => !called.includes(f) && f !== 'release-template.yml');
 
   it('finds the entry workflows', () => {
     expect(entries).toEqual(expect.arrayContaining(['release-web.yml', 'promote-web.yml', 'pull-request.yml']));

@@ -15,7 +15,9 @@ finding fails the build: CI's `checks / verify` job runs each one as a named ste
 `.husky/pre-commit` formats and lints the staged files only (husky and lint-staged; the config is
 `lint-staged` in `package.json`): Prettier writes every staged file and puts it back in the commit, then
 ESLint checks the staged code, and a finding stops the commit. `npm install` (or `npm ci`) installs it:
-the `prepare` script runs husky, which points git's `core.hooksPath` at `.husky/_`. No hook runs before a
+the `prepare` script runs husky, which points git's `core.hooksPath` at `.husky/_`. It ends with `|| true`, as
+[husky's guide](https://typicode.github.io/husky/how-to.html) has it, because installing `packages/eslint-config` alone
+runs it without husky there (shyden-labs/repo-template#391). No hook runs before a
 push, and no hook runs a test suite: run `npm run test:unit` by hand before each push, and leave every
 other suite to CI (shyden-labs/repo-template#292).
 
@@ -37,8 +39,11 @@ its own command in place of `npx lint-staged --concurrent false`.
   nothing is emitted and only erasable syntax is allowed
   (`erasableSyntaxOnly`). Relative imports name their `.ts` file, as Node
   needs (`nodenext`).
-- **`eslint.config.js`** applies `@eslint/js` recommended and
-  typescript-eslint's `strictTypeChecked`, with type information. An unused
+- **`packages/eslint-config/`** holds the lint and format settings as the package
+  `@shyden-labs/eslint-config`, which every project installs and this repository
+  uses from source (shyden-labs/repo-template#391). `eslint.config.js` adds only
+  the folders to ignore.
+- **Its ESLint rules** are `@eslint/js` recommended and typescript-eslint's `strictTypeChecked`, with type information. An unused
   disable comment is an error. Two options are named, and nothing else is
   loosened:
   - `restrict-template-expressions` allows numbers (`` `line ${n}` ``). Every
@@ -46,9 +51,9 @@ its own command in place of `npx lint-staged --concurrent false`.
     preset's, and the rule's own defaults would allow `null`.
   - `no-unused-vars` ignores rest siblings, so `{ key: _key, ...rest }` can
     leave a key out of a copy.
-  The config is `.js` because ESLint needs the `jiti` package to load a `.ts`
+  `eslint.config.js` is `.js` because ESLint needs the `jiti` package to load a `.ts`
   config.
-- **`.prettierrc.json`** formats at width 140 with single quotes. The width was
+- **Its Prettier settings** (`prettier` in `package.json` names them) format at width 140 with single quotes. The width was
   measured: over every code and config file, 140 changed the fewest lines
   (1,623, against 1,625 at 160, 2,016 at 120 and 3,176 at 100).
   `.prettierignore` leaves out files that tools write (`package-lock.json`,

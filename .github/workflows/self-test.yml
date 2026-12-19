@@ -1673,6 +1673,61 @@ jobs:
             exit 1
           fi
 
+  # The same commit with no sign-off named: a package that runs on no device is released without one. It packs the
+  # template's real lint package, at its own version, so its build in an npm workspace folder is proven too
+  # (shyden-labs/repo-template#391).
+  lint-package-version:
+    permissions:
+      contents: read # checkout
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the lint package's version
+        id: read
+        run: echo "version=$(jq -er .version packages/eslint-config/package.json)" >> "$GITHUB_OUTPUT"
+
+  library-no-device:
+    needs: lint-package-version
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v${{ needs.lint-package-version.outputs.version }}
+      working-directory: packages/eslint-config
+      device-signoff: false
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  assert-library-no-device:
+    needs: [lint-package-version, library-no-device]
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: release-library.yml staged the lint package with no device sign-off
+        env:
+          RESULT: ${{ needs.library-no-device.result }}
+          STAGED: ${{ needs.library-no-device.outputs.staged }}
+          EXPECTED: '@shyden-labs/eslint-config@${{ needs.lint-package-version.outputs.version }}'
+        run: |
+          if [ "$RESULT" != success ] || [ "$STAGED" != "$EXPECTED" ]; then
+            echo "::error title=self-test library-no-device::release-library.yml ended $RESULT staging '$STAGED', expected success staging $EXPECTED"
+            exit 1
+          fi
+
   # The pull request's own head: not on main, merged from no pull request, and no sign-off.
   library-gate-fail:
     permissions:
@@ -2119,6 +2174,7 @@ jobs:
       - assert-fail-typecheck
       - assert-fail-unit
       - assert-library-fails
+      - assert-library-no-device
       - assert-library-pass
       - assert-lint-fail
       - assert-lint-pass

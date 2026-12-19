@@ -298,8 +298,9 @@ Once, before the first release through `release-library.yml`:
 
 ## 3. ESLint, Prettier, husky and lint-staged
 
-1. Add the template's exact devDependency versions of `eslint`, `@eslint/js`, `typescript-eslint`,
-   `prettier`, `husky` and `lint-staged`, and the `prepare: husky` script.
+1. Add `@shyden-labs/eslint-config` (on npm from the template's v0.6.0), the template's exact devDependency versions of
+   `eslint`, `prettier`, `husky` and `lint-staged`, and the `prepare: husky` script. The package brings `@eslint/js` and
+   `typescript-eslint` itself, so the project lists neither.
 2. Add the scripts in the contract below that the project does not have yet. Each one fails on any finding
    (ESLint with `--max-warnings 0`).
 3. Run `npm run format` once and commit the result on its own, so no later diff mixes formatting with change.
@@ -316,34 +317,48 @@ unnecessary, and following it removes the guard. A project with many type errors
 own first. A framework's strict preset (Astro's `astro/tsconfigs/strictest`, for one) counts only for the options it
 sets: check each one against this list.
 
-### Merging `eslint.config.js` and `.prettierrc.json`
+### The lint and format settings
 
-The template's two files are the base, and a project only adds to them. It never removes or loosens one of
-the template's entries, and where an option differs, the template's wins. A project whose old config had
+`eslint.config.js` starts from the package and adds the project's own folders to ignore:
+
+```js
+import shyden from '@shyden-labs/eslint-config';
+import { defineConfig } from 'eslint/config';
+
+export default defineConfig({ ignores: ['coverage/'] }, shyden({ tsconfigRootDir: import.meta.dirname }));
+```
+
+`package.json` names the format settings, and the project's own `.prettierrc.json` goes:
+`"prettier": "@shyden-labs/eslint-config/prettier"`. Dependabot brings every later change.
+
+A project only adds to the package's settings. It never removes or loosens one of them, and where an option differs, the
+package's wins. A project whose old config had
 other options reformats once, in step 3's own formatting commit.
 
 A framework (such as Astro) is added one way, the way its plugins document it:
 
-- **ESLint:** after the template's entries, spread the framework plugin's recommended flat config, and add
+- **ESLint:** after the package's entries, spread the framework plugin's recommended flat config, and add
   one block scoped to the framework's files for any parser options it needs. For Astro, per
   `eslint-plugin-astro`'s README:
 
   ```js
   import eslintPluginAstro from 'eslint-plugin-astro';
-  // after the template's entries, inside defineConfig(...):
+  // after the package's entries, inside defineConfig(...):
   ...eslintPluginAstro.configs.recommended,
   ```
 
-- **Prettier:** add the plugin to `plugins` and name its parser in `overrides`, as the plugin's README
-  recommends. For Astro, per `prettier-plugin-astro`'s README:
+- **Prettier:** a `prettier.config.js` spreads the package's settings, adds the plugin to `plugins` and names its parser in
+  `overrides`, as the plugin's README recommends. It replaces the `prettier` key in `package.json`. For Astro, per
+  `prettier-plugin-astro`'s README:
 
-  ```json
-  {
-    "printWidth": 140,
-    "singleQuote": true,
-    "plugins": ["prettier-plugin-astro"],
-    "overrides": [{ "files": "*.astro", "options": { "parser": "astro" } }]
-  }
+  ```js
+  import shyden from '@shyden-labs/eslint-config/prettier';
+
+  export default {
+    ...shyden,
+    plugins: ['prettier-plugin-astro'],
+    overrides: [{ files: '*.astro', options: { parser: 'astro' } }],
+  };
   ```
 
 The plugins are exact devDependencies, like the template's own.

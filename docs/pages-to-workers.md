@@ -53,6 +53,9 @@ export default defineConfig({
   `cf deploy --dry-run` builds and checks without uploading.
 - Set `accountId` (or `CLOUDFLARE_ACCOUNT_ID`): `cf` does not choose between several accounts when it runs
   unattended **(shyden.co.uk)**.
+- `cf d1 migrations apply` needs `--mode <env>` too when `cloudflare.config.ts` depends on the mode **(Yawelo Idle)**.
+- `cf workers deployments create` and `list` print the author's email, and a public repository's CI logs are public: keep
+  only the fields you need **(Yawelo Idle)** (shyden-labs/repo-template#445).
 - Do not run `cf migrate` on a small helper Worker that has Vite installed: it was set up as a single-page
   app, which would have dropped its routes, custom domain and entry. Use `--dry-run` first, or write the
   config by hand with a `vite.config.ts` holding `cloudflare()` from `@cloudflare/vite-plugin`. Without that
