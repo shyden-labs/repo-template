@@ -53,6 +53,11 @@ on:
 
 permissions: {}
 
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
 jobs:
   gate:
     name: gate
@@ -79,6 +84,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -170,12 +180,29 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # This job publishes the package, so it restores no cache: a publisher is the one exception to always using
       # the cache (zizmor's cache-poisoning audit).
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+      # npm pack runs only the package's own lifecycle scripts, so a library with no prepack packs no build
+      # (docs.npmjs.com/cli/using-npm/scripts): refuse a tarball without a file its package.json names
+      # (shyden-labs/repo-template#405).
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: The tarball holds every file its package.json names
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: |
+          tar -tzf release/package.tgz > "$RUNNER_TEMP/package-files.txt"
+          tar -xzOf release/package.tgz package/package.json > "$RUNNER_TEMP/package.json"
+          node "$TEMPLATE_ROOT/scripts/package-files.ts" "$RUNNER_TEMP/package.json" "$RUNNER_TEMP/package-files.txt"
       - name: The package version is the tag's
         env:
           TAG: ${{ inputs.tag || github.ref_name }}

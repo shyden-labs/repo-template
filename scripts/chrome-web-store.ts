@@ -5,6 +5,9 @@
  *   node scripts/chrome-web-store.ts status   --item <id> --version <x.y.z> [--dry-run]
  *   node scripts/chrome-web-store.ts rollback --item <id> --to <x.y.z> --reason <text> [--dry-run]
  *
+ * One `test` or `prod` among the arguments is accepted and changes nothing: the entry workflows run
+ * `npm run deploy:release -- test`, and npm appends the name (shyden-labs/repo-template#416).
+ *
  * Only the store's API V2 is used. Each endpoint and field is recorded, with the page it came from, in the
  * Task B0 comment on shyden-labs/repo-template#318. It reads these variables:
  * - `CWS_PUBLISHER_ID`: from the dashboard's Publisher > Settings.
@@ -68,6 +71,7 @@ interface Args {
 function parseArgs(argv: string[]): Args {
   const flags = new Map<string, string>();
   let dryRun = false;
+  let environment: string | undefined;
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i] as string;
     if (arg === '--dry-run') {
@@ -77,6 +81,8 @@ function parseArgs(argv: string[]): Args {
       if (value === undefined) throw new Refusal(`${arg} needs a value`);
       flags.set(arg, value);
       i++;
+    } else if (environment === undefined && (arg === 'test' || arg === 'prod')) {
+      environment = arg;
     } else {
       throw new Refusal(USAGE);
     }

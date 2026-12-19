@@ -6,6 +6,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "node build.ts"
+    "build": "node build.ts",
+    "deploy:release": "node \"$TEMPLATE_ROOT/scripts/chrome-web-store.ts\" upload --item \"$CWS_ITEM_ID\" --version \"${RELEASE_TAG#v}\"",
+    "test:smoke": "node \"$TEMPLATE_ROOT/scripts/chrome-web-store.ts\" status --item \"$CWS_ITEM_ID\" --version \"${RELEASE_TAG#v}\"",
+    "rollback:release": "node \"$TEMPLATE_ROOT/scripts/chrome-web-store.ts\" rollback --item \"$CWS_ITEM_ID\" --to \"${ROLLBACK_TO#v}\" --reason \"PROD smoke failed\""
   }
 }

@@ -49,6 +49,11 @@ on:
 
 permissions: {}
 
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
 jobs:
   verify:
     permissions:
@@ -76,6 +81,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       # npm's cache, keyed on the project's lockfile: every job uses the cache when one is there (Shyden, 2026-12-13).
       # This job publishes nothing, so the one exception (a publisher restores nothing, zizmor's cache-poisoning
       # audit) does not apply.
@@ -154,6 +164,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
@@ -213,6 +228,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
       - uses: actions/setup-node@v7.2.0
         timeout-minutes: 5
         with:
