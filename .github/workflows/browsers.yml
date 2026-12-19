@@ -39,6 +39,10 @@ on:
         description: The npm script to run. A project with two calls gives each a script naming its own browsers.
         type: string
         default: test:browsers
+      browsers:
+        description: The browsers to install, as Playwright names them, such as `webkit`; empty for every one the config can use.
+        type: string
+        default: ''
     outputs:
       cache-hit:
         description: "'true' when the browsers came from the cache, 'false' when they were downloaded."

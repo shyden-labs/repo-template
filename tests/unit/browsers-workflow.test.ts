@@ -35,6 +35,13 @@ describe('browsers.yml', () => {
     expect(cache?.['key']).toContain('playwright-${{ inputs.runner }}-');
   });
 
+  it('installs the browsers a call names, kept apart in the cache, and every one when it names none (shyden-labs/repo-template#444)', () => {
+    expect(inputs['browsers']?.default).toBe('');
+    expect(named('Install the browsers')?.env).toMatchObject({ BROWSERS: '${{ inputs.browsers }}' });
+    const key = named("Restore Playwright's browsers")?.with?.['key'];
+    expect(key).toContain("${{ inputs.browsers && format('-{0}', inputs.browsers) || '' }}");
+  });
+
   it("keeps two calls' failed results apart, and a call that names neither as before", () => {
     const step = named('What the results are called');
     expect(step?.env).toEqual({ RUNNER_LABEL: '${{ inputs.runner }}', SCRIPT: '${{ inputs.script }}' });

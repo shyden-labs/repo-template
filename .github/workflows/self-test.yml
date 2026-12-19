@@ -331,6 +331,7 @@ jobs:
       cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
       runner: macos-26-intel
       script: test:browsers:webkit
+      browsers: webkit
 
   assert-browsers-mac:
     needs: browsers-mac
@@ -353,6 +354,24 @@ jobs:
             --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .labels | join(" ")')"
           if [ "$labels" != macos-26-intel ]; then
             echo "::error title=self-test browsers-mac::the suite ran on '$labels', expected macos-26-intel"; status=1
+          fi
+          exit "$status"
+      # The stand-in project's one config names five browsers; the call names WebKit (shyden-labs/repo-template#444).
+      - name: It installed WebKit and no other browser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .id')"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
+            --output "$RUNNER_TEMP/browsers-mac.log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs"
+          status=0
+          if ! grep -q 'Downloading WebKit' "$RUNNER_TEMP/browsers-mac.log"; then
+            echo "::error title=self-test browsers-mac::WebKit was not downloaded"; status=1
+          fi
+          others="$(grep -oE 'Downloading (Chrome|Firefox)|googlechrome\.dmg|msedge_stable\.pkg' "$RUNNER_TEMP/browsers-mac.log" | sort -u | paste -sd, -)"
+          if [ -n "$others" ]; then
+            echo "::error title=self-test browsers-mac::it also installed: $others"; status=1
           fi
           exit "$status"
 
