@@ -63,7 +63,7 @@ export default defineConfig({
 - **A Worker with a Durable Object moves one way.** Once `cf` has deployed it with `exports`, Cloudflare refuses the old
   configuration with `migrations`, and a restore of the version before the move. The refused deploy changes nothing
   **(ShyDesk, on a throwaway Worker: shyden-labs/shydesk#386)**. So do not deploy the branch to a shared DEV while `main` still
-  deploys with Wrangler, and plan for [a first live release with no rollback](release-process.md#releases).
+  deploys the old way, and plan for [a first live release with no rollback](release-process.md#releases).
 
 ## 2. Functions become the Worker's entry
 
