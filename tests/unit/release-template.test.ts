@@ -53,6 +53,12 @@ describe('release-template.yml', () => {
     expect(jobs.package?.with).toEqual({ 'working-directory': 'packages/eslint-config', 'device-signoff': false });
   });
 
+  it('is not skipped by the library release, which skips only its own start on a tag of the template', () => {
+    // A called workflow sees its caller's event, a push on the template, so only an input tells the two apart: a call
+    // always has a working directory, and a start on a tag has no inputs (shyden-labs/repo-template#340).
+    expect(read('release-library.yml').jobs.gate?.if).toBe("${{ inputs.working-directory != '' || !github.event.repository.is_template }}");
+  });
+
   it('hands on exactly the permissions the library release asks for', () => {
     const { jobs } = release();
     const asked = Object.values(read('release-library.yml').jobs).map((job) => job?.permissions ?? {});
