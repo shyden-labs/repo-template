@@ -5,8 +5,10 @@
 #      so a newer Playwright brings its own browsers and an unchanged one downloads nothing;
 #   3. installs Playwright's browsers with their system dependencies (`--with-deps`), and every branded channel
 #      (Chrome, Edge) the suite's Playwright config names, trying a failed download again (the download rule);
-#   4. runs `npm run test:browsers`. No test is skipped for a missing browser: a channel that cannot be installed
-#      fails this job by name.
+#   4. runs the caller's `setup-command`, when it gives one, for what its suite needs besides browsers, such as a
+#      display (shyden-labs/repo-template#421);
+#   5. runs `npm run test:browsers`. No test is skipped for a missing browser: a channel that cannot be installed
+#      fails this job by name. A failed suite's `test-results/` is kept for 7 days as `browsers-results`.
 name: browsers
 on:
   workflow_call:
@@ -149,5 +151,19 @@ jobs:
           for channel in $CHANNELS; do
             try "the $channel channel" ./node_modules/.bin/playwright install --with-deps "$channel"
           done
+      - name: Set up what the suite needs
+        if: ${{ inputs.setup-command != '' }}
+        env:
+          SETUP_COMMAND: ${{ inputs.setup-command }}
+        run: bash -c "$SETUP_COMMAND"
       - name: Real-browser tests
         run: npm run test:browsers
+      # Playwright's default output folder: the traces, pictures and error contexts of the tests that failed.
+      - name: The failed tests' results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: browsers-results
+          path: ${{ inputs.working-directory }}/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
