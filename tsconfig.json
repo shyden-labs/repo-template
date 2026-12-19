@@ -31,6 +31,7 @@
     "coverage",
     "scripts/workflow-lint/dist",
     "tests/fixtures/ci/visual-*",
+    "tests/fixtures/ci/browsers-pass",
     "workers/front-door/cloudflare.config.ts",
     "workers/front-door/vite.config.ts",
     "**/.cloudflare"

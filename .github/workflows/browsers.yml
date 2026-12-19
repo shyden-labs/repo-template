@@ -1,0 +1,149 @@
+# A project's real-browser suite against a local server (shyden-labs/repo-template#379). A project whose
+# `test:browsers` script opens real browsers calls this from its pull-request workflow. It:
+#   1. refuses a project whose lockfile holds no @playwright/test, naming it (nothing to run in a browser);
+#   2. restores Playwright's browsers from an actions/cache entry keyed on the locked version and the runner OS,
+#      so a newer Playwright brings its own browsers and an unchanged one downloads nothing;
+#   3. installs Playwright's browsers with their system dependencies (`--with-deps`), and every branded channel
+#      (Chrome, Edge) the suite's Playwright config names, trying a failed download again (the download rule);
+#   4. runs `npm run test:browsers`. No test is skipped for a missing browser: a channel that cannot be installed
+#      fails this job by name.
+name: browsers
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: The project's folder.
+        type: string
+        default: .
+      node-version-file:
+        description: The file holding the project's exact Node version, as `FROM node:<major>.<minor>.<patch>`.
+        type: string
+        default: docker/node/Dockerfile
+      cache-key-suffix:
+        description: Appended to the cache key. The self-test gives each run its own cache; projects leave it empty.
+        type: string
+        default: ''
+    outputs:
+      cache-hit:
+        description: "'true' when the browsers came from the cache, 'false' when they were downloaded."
+        value: ${{ jobs.browsers.outputs.cache-hit }}
+
+permissions: {}
+
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
+jobs:
+  browsers:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      cache-hit: ${{ steps.hit.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        working-directory: .
+        env:
+          NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' "$NODE_VERSION_FILE")"
+          if [ -z "$version" ]; then
+            echo "::error file=$NODE_VERSION_FILE::No line 'FROM node:<major>.<minor>.<patch>' in $NODE_VERSION_FILE"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The locked Playwright version
+        id: playwright
+        run: |
+          version="$(node -e '
+            const lock = JSON.parse(require("node:fs").readFileSync("package-lock.json", "utf8"));
+            console.log(lock.packages?.["node_modules/@playwright/test"]?.version ?? "");
+          ')"
+          if [ -z "$version" ]; then
+            echo "::error title=browsers::package-lock.json holds no @playwright/test, so there is no real-browser suite to run. Call browsers.yml only from a project with one."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Install
+        timeout-minutes: 10
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
+      # Playwright keeps its browsers in ~/.cache/ms-playwright on Linux (playwright.dev/docs/browsers).
+      - name: Restore Playwright's browsers
+        id: cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}${{ inputs.cache-key-suffix && format('-{0}', inputs.cache-key-suffix) || '' }}
+      - name: Whether the cache held them
+        id: hit
+        env:
+          HIT: ${{ steps.cache.outputs.cache-hit == 'true' }}
+        run: echo "cache-hit=$HIT" >> "$GITHUB_OUTPUT"
+      # The branded channels the suite names: the config's top-level `use.channel` and each project's.
+      - name: The channels the suite names
+        id: channels
+        run: |
+          config=""
+          for name in playwright.config.ts playwright.config.mts playwright.config.js playwright.config.mjs playwright.config.cjs; do
+            if [ -f "$name" ]; then config="$name"; break; fi
+          done
+          if [ -z "$config" ]; then
+            echo "::error title=browsers::No playwright.config.{ts,mts,js,mjs,cjs} in ${PWD}"
+            exit 1
+          fi
+          channels="$(CONFIG="$PWD/$config" node --input-type=module -e '
+            const { pathToFileURL } = await import("node:url");
+            const loaded = (await import(pathToFileURL(process.env.CONFIG).href)).default;
+            const found = new Set([loaded.use?.channel, ...(loaded.projects ?? []).map((p) => p.use?.channel)]);
+            console.log([...found].filter(Boolean).join(" "));
+          ')"
+          echo "channels=$channels" >> "$GITHUB_OUTPUT"
+          echo "Branded channels: ${channels:-none}"
+      - name: Install the browsers
+        timeout-minutes: 20
+        env:
+          CHANNELS: ${{ steps.channels.outputs.channels }}
+        run: |
+          # A failed download is tried again within this step, 30 s apart, and fails at the third (the download rule).
+          try() {
+            local what="$1"; shift
+            for attempt in 1 2 3; do
+              if out="$("$@" 2>&1)"; then echo "$out"; return 0; fi
+              echo "$out"
+              # A branded channel already on the runner is not reinstalled: Playwright refuses without --force.
+              if grep -q "is already installed on the system" <<<"$out"; then echo "$what is already installed"; return 0; fi
+              echo "::warning::Installing $what, try $attempt of 3, failed"
+              [ "$attempt" = 3 ] || sleep 30
+            done
+            echo "::error title=browsers::$what could not be installed in 3 tries"
+            return 1
+          }
+          try "Playwright's browsers" ./node_modules/.bin/playwright install --with-deps
+          for channel in $CHANNELS; do
+            try "the $channel channel" ./node_modules/.bin/playwright install --with-deps "$channel"
+          done
+      - name: Real-browser tests
+        run: npm run test:browsers

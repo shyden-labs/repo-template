@@ -1,0 +1,15 @@
+{
+  "name": "ci-fixture-browsers-pass",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A stand-in project for the self-test: one page opened in every desktop browser Playwright drives.",
+  "engines": {
+    "node": "^24.16.0 || >=26.3.0"
+  },
+  "scripts": {
+    "test:browsers": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
