@@ -22,26 +22,31 @@ interface Workflow {
 const read = (name: string): Workflow => parse(readFileSync(`.github/workflows/${name}`, 'utf8')) as Workflow;
 
 describe('release-template.yml', () => {
-  const { on, permissions, jobs } = read('release-template.yml');
+  const release = (): Workflow => read('release-template.yml');
 
   it('starts on a release tag alone, and grants nothing by default', () => {
+    const { on, permissions } = release();
     expect(on).toEqual({ push: { tags: ['v*'] } });
     expect(permissions).toEqual({});
   });
 
   it('runs in the template only, should a project copy it', () => {
+    const { jobs } = release();
     expect(jobs.changed?.if).toBe('${{ github.event.repository.is_template }}');
   });
 
   it('first asks whether the package changed since the release before, with every tag fetched', () => {
+    const { jobs } = release();
     expect(jobs.changed?.permissions).toEqual({ contents: 'read' });
     expect(jobs.changed?.steps?.[0]?.with).toEqual({ 'fetch-depth': 0, 'persist-credentials': false });
+    // No pipe: a run step has no pipefail, so a failed comparison would end green and publish nothing.
     expect(jobs.changed?.steps?.at(-1)?.run).toBe(
-      'node scripts/package-changed.ts packages/eslint-config "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"',
+      'node scripts/package-changed.ts packages/eslint-config "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"',
     );
   });
 
   it('then releases a changed package as any library, with no device to sign off', () => {
+    const { jobs } = release();
     expect(jobs.package?.needs).toBe('changed');
     expect(jobs.package?.if).toBe("${{ needs.changed.outputs.changed == 'true' }}");
     expect(jobs.package?.uses).toBe('$/.github/workflows/release-library.yml');
@@ -49,6 +54,7 @@ describe('release-template.yml', () => {
   });
 
   it('hands on exactly the permissions the library release asks for', () => {
+    const { jobs } = release();
     const asked = Object.values(read('release-library.yml').jobs).map((job) => job?.permissions ?? {});
     expect(Object.keys(jobs.package?.permissions ?? {}).sort()).toEqual([...new Set(asked.flatMap((one) => Object.keys(one)))].sort());
   });
