@@ -1524,6 +1524,43 @@ jobs:
             exit 1
           fi
 
+  # The same commit with no sign-off named: a package that runs on no device is released without one
+  # (shyden-labs/repo-template#391).
+  library-no-device:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-library.yml
+    with:
+      dry-run: true
+      sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library
+      device-signoff: false
+      required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
+
+  assert-library-no-device:
+    needs: library-no-device
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: release-library.yml staged the fixture with no device sign-off
+        env:
+          RESULT: ${{ needs.library-no-device.result }}
+          STAGED: ${{ needs.library-no-device.outputs.staged }}
+        run: |
+          if [ "$RESULT" != success ] || [ "$STAGED" != "@shyden-labs/ci-fixture-library@0.0.0" ]; then
+            echo "::error title=self-test library-no-device::release-library.yml ended $RESULT staging '$STAGED', expected success staging @shyden-labs/ci-fixture-library@0.0.0"
+            exit 1
+          fi
+
   # The pull request's own head: not on main, merged from no pull request, and no sign-off.
   library-gate-fail:
     permissions:
@@ -1685,6 +1722,7 @@ jobs:
       - assert-fail-typecheck
       - assert-fail-unit
       - assert-library-fails
+      - assert-library-no-device
       - assert-library-pass
       - assert-lint-fail
       - assert-lint-pass

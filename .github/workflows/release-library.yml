@@ -42,6 +42,12 @@ on:
         description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
         type: string
         default: ''
+      device-signoff:
+        description: >-
+          Whether the gate asks for the device sign-off. False is for a package that runs on no device, such as the
+          template's own lint settings.
+        type: boolean
+        default: true
       required-checks:
         description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
         type: string
