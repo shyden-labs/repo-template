@@ -17,6 +17,7 @@ body:
     attributes:
       label: Where did it go wrong?
       options:
+        - Not sure
         - A workflow called from another project
         - A workflow in a copy of this template
         - A script in scripts/
@@ -61,6 +62,7 @@ body:
     attributes:
       label: How often does it happen?
       options:
+        - Not sure
         - Every time
         - Sometimes
         - Once
@@ -71,6 +73,7 @@ body:
     attributes:
       label: Where was it running?
       options:
+        - Not sure
         - GitHub Actions
         - A Mac
         - Linux
