@@ -1,0 +1,95 @@
+# How a bug is reported: set questions, so every report holds what debugging needs (shyden-labs/repo-template#447).
+# A project made from this template lists its own parts under "Where did it go wrong?". GitHub's issue form syntax:
+# docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+name: Report a bug
+description: Something went wrong. A few questions, and screenshots or videos if there are any.
+title: 'Bug: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. The questions marked with a star are needed to find the cause.
+
+        Leave out passwords, keys, tokens and personal details: a report is public.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - A workflow called from another project
+        - A workflow in a copy of this template
+        - A script in scripts/
+        - Setting up a new project
+        - The lint, format or type check settings
+        - The documentation
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What went wrong, as it was seen. For a workflow, include the link to its run.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What was done, step by step?
+      description: From the start, one step per line, so the problem can be made to happen again.
+      placeholder: |
+        1. Called checks.yml at v0.4.3
+        2. Opened a pull request
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Any message or output
+      description: Copy any error message or the last lines printed, and paste them here exactly as they are.
+      render: shell
+  - type: dropdown
+    id: how-often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Once
+    validations:
+      required: true
+  - type: dropdown
+    id: machine
+    attributes:
+      label: Where was it running?
+      options:
+        - GitHub Actions
+        - A Mac
+        - Linux
+        - Windows
+        - Not on a computer (the documentation, for example)
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: Its system and version
+      description: Such as ubuntu-24.04 for a GitHub Actions runner, or macOS 15.2. For a script, add the Node version.
+  - type: input
+    id: version
+    attributes:
+      label: Template version
+      description: The release tag or commit in use, such as v0.4.3.
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshots or videos
+      description: Drag screenshots or videos into this box, or paste a screenshot. They upload with the report.
