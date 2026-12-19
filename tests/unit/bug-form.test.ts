@@ -57,6 +57,11 @@ describe('the bug report form', () => {
     expect(question(id).attributes.options?.length).toBeGreaterThan(1);
   });
 
+  // GitHub selects a required list's first option by itself, so a skipped question would file a false answer.
+  it.each(['where', 'how-often', 'machine'])('starts the list for %s at "Not sure"', (id) => {
+    expect(question(id).attributes.options?.[0]).toBe('Not sure');
+  });
+
   it('lets a reporter name a part the list does not hold', () => {
     expect(question('where').attributes.options).toContain('Something else');
   });
