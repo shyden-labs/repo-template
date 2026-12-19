@@ -436,12 +436,16 @@ project where that matters calls `browsers.yml` twice, each call with a script n
     with:
       runner: macos-26-intel
       script: test:browsers:webkit
+      browsers: webkit
 ```
 
 ```json
 "test:browsers": "playwright test --project=chromium --project=chrome --project=firefox --project=msedge",
 "test:browsers:webkit": "playwright test --project=webkit"
 ```
+
+`browsers` names what the call installs, as `playwright install` takes it. Without it the call installs every browser the
+one config names, which took ShyDesk's WebKit call about 100 s more (shyden-labs/repo-template#444).
 
 For video, choose the Intel runner: on GitHub's Arm Macs Apple's virtual decoder failed 6 of 614 video shrinks, on Intel
 0 of 229 (measured by ShyDesk, shyden-labs/shydesk#420).

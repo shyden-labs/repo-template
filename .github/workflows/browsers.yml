@@ -4,7 +4,8 @@
 #   2. restores Playwright's browsers from an actions/cache entry keyed on the locked version and the runner,
 #      so a newer Playwright brings its own browsers and an unchanged one downloads nothing;
 #   3. installs Playwright's browsers with their system dependencies (`--with-deps`), and every branded channel
-#      (Chrome, Edge) the suite's Playwright config names, trying a failed download again (the download rule);
+#      (Chrome, Edge) the suite's Playwright config names, or only the caller's `browsers`, when it names some
+#      (shyden-labs/repo-template#444), trying a failed download again (the download rule);
 #   4. runs the caller's `setup-command`, when it gives one, for what its suite needs besides browsers, such as a
 #      display (shyden-labs/repo-template#421);
 #   5. runs `npm run test:browsers`, or the caller's `script`, on `ubuntu-26.04` or the caller's `runner`: WebKit on
@@ -39,6 +40,10 @@ on:
         description: The npm script to run. A project with two calls gives each a script naming its own browsers.
         type: string
         default: test:browsers
+      browsers:
+        description: The browsers to install, as Playwright names them, such as `webkit`; empty for every one the config can use.
+        type: string
+        default: ''
     outputs:
       cache-hit:
         description: "'true' when the browsers came from the cache, 'false' when they were downloaded."
@@ -112,7 +117,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
-          key: playwright-${{ inputs.runner }}-${{ steps.playwright.outputs.version }}${{ inputs.cache-key-suffix && format('-{0}', inputs.cache-key-suffix) || '' }}
+          key: playwright-${{ inputs.runner }}-${{ steps.playwright.outputs.version }}${{ inputs.browsers && format('-{0}', inputs.browsers) || '' }}${{ inputs.cache-key-suffix && format('-{0}', inputs.cache-key-suffix) || '' }}
       - name: Whether the cache held them
         id: hit
         env:
@@ -142,6 +147,7 @@ jobs:
         timeout-minutes: 20
         env:
           CHANNELS: ${{ steps.channels.outputs.channels }}
+          BROWSERS: ${{ inputs.browsers }}
         run: |
           # A failed download is tried again within this step, 30 s apart, and fails at the third (the download rule).
           try() {
@@ -157,6 +163,12 @@ jobs:
             echo "::error title=browsers::$what could not be installed in 3 tries"
             return 1
           }
+          if [ -n "$BROWSERS" ]; then
+            for browser in $BROWSERS; do
+              try "$browser" ./node_modules/.bin/playwright install --with-deps "$browser"
+            done
+            exit 0
+          fi
           try "Playwright's browsers" ./node_modules/.bin/playwright install --with-deps
           for channel in $CHANNELS; do
             try "the $channel channel" ./node_modules/.bin/playwright install --with-deps "$channel"
