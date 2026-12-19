@@ -50,7 +50,12 @@ There are three environments:
    takes the next version.
 10. **Rollback** deploys the previous release's build, which also waits for Shyden's approval. Every
     schema change is backward-compatible (expand and contract), so the previous build runs on the new
-    schema.
+    schema. **One kind of release has no way back:** Cloudflare refuses a rollback when a Durable Object class was
+    added, renamed, transferred or deleted between the two versions
+    ([Rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)). The first `cf`
+    release of a Worker that has one counts, because `exports` replaces `migrations`. Ship such a change in a
+    release of its own, with nothing else in it, say so when asking Shyden to approve PROD, and have a fault in it
+    fixed by a new release (shyden-labs/repo-template#436).
 11. **An urgent fix while `main` holds unreleased work** merges to `main` first and is cherry-picked to a
     short-lived `hotfix/vX.Y.Z` branch from the live tag, where a session tags the patch release; the
     branch is deleted after. Once the hotfix is live, the candidate it replaced on
