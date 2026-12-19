@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { type Result, type Run, USAGE, entries, main, problems } from '../../scripts/smoke-library.ts';
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it, vi } from 'vitest';
+import { type Result, type Run, USAGE, entries, main, problems, start } from '../../scripts/smoke-library.ts';
 
 /** The smoke test of a published library (shyden-labs/repo-template#440), with npm and node stood in. */
+vi.mock('node:child_process', () => ({ spawnSync: vi.fn() }));
 const NAME = '@shyden-labs/thing';
 const ok = (stdout = ''): Result => ({ status: 0, stdout, stderr: '' });
 const bad = (stderr: string): Result => ({ status: 1, stdout: '', stderr });
@@ -87,6 +89,21 @@ describe('the checks on an installed package', () => {
   });
 });
 
+describe('a command', () => {
+  const ended = { pid: 1, output: [], signal: null, status: 2, stdout: 'out', stderr: 'err' };
+
+  it('runs in the folder for at most a minute, and its result is passed on', () => {
+    vi.mocked(spawnSync).mockReturnValueOnce(ended);
+    expect(start('/bin/thing', ['--help'], '/empty')).toEqual({ status: 2, stdout: 'out', stderr: 'err' });
+    expect(spawnSync).toHaveBeenCalledWith('/bin/thing', ['--help'], { cwd: '/empty', encoding: 'utf8', timeout: 60_000 });
+  });
+
+  it('that never started, or ran out of time, says why', () => {
+    vi.mocked(spawnSync).mockReturnValueOnce({ ...ended, status: null, stderr: '', error: new Error('spawnSync ENOENT') });
+    expect(start('/bin/thing', [], '/empty')).toEqual({ status: null, stdout: 'out', stderr: 'spawnSync ENOENT' });
+  });
+});
+
 describe('the smoke test', () => {
   const shown = ok(JSON.stringify({ name: NAME, version: '1.2.3', exports: { '.': './index.js' }, bin: { thing: 'cli.js' } }));
 
@@ -126,6 +143,14 @@ describe('the smoke test', () => {
     ['too much', [NAME, '1.2.3', 'more']],
   ])('refuses %s', (_case, args) => {
     expect(() => main(args, stand().run)).toThrow(USAGE);
+  });
+
+  it('prints its one line for a package with no command', () => {
+    const { run } = stand({ ' view ': ok(JSON.stringify({ name: NAME, version: '1.2.3' })) });
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    expect(main([NAME, '1.2.3'], run)).toBe(0);
+    expect(stdout.mock.calls).toEqual([[`${NAME}@1.2.3 installs; entries imported: 1, commands answering --help: 0\n`]]);
+    stdout.mockRestore();
   });
 
   it('takes a pre-release version', () => {

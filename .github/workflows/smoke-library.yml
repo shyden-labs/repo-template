@@ -1,4 +1,9 @@
-# Checks a library as npm serves it, after Shyden approved its release (shyden-labs/repo-template#440).
+# Checks a library as npm serves it, after Shyden approved its release on npmjs.com: the smoke test of a publish
+# (shyden-labs/repo-template#440; scripts/smoke-library.ts says what it checks). npm tells GitHub nothing when he
+# approves, so a session starts it by hand with the version, and it waits for nothing. A library calls it from a
+# workflow of its own; docs/release-process.md, "A library's release", has that file.
+#
+# It installs a published package and runs its commands, so the job holds no secret and only reads the repository.
 name: smoke-library
 on:
   workflow_dispatch:
@@ -24,6 +29,11 @@ on:
 
 permissions: {}
 
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
 jobs:
   smoke:
     name: smoke
@@ -32,5 +42,33 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - name: Not written yet
-        run: exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - uses: $/.github/actions/template-root
+        id: template
+      - name: Smoke the published package
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+        run: node "$TEMPLATE_ROOT/scripts/smoke-library.ts" "$PACKAGE" "$VERSION"
