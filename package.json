@@ -15,7 +15,7 @@
     "format:check": "prettier --check .",
     "build": "tsc --noEmit -p .",
     "workflow-lint": "node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs",
-    "prepare": "husky"
+    "prepare": "husky || true"
   },
   "devDependencies": {
     "@actions/languageservice": "0.3.62",

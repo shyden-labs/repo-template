@@ -15,7 +15,9 @@ finding fails the build: CI's `checks / verify` job runs each one as a named ste
 `.husky/pre-commit` formats and lints the staged files only (husky and lint-staged; the config is
 `lint-staged` in `package.json`): Prettier writes every staged file and puts it back in the commit, then
 ESLint checks the staged code, and a finding stops the commit. `npm install` (or `npm ci`) installs it:
-the `prepare` script runs husky, which points git's `core.hooksPath` at `.husky/_`. No hook runs before a
+the `prepare` script runs husky, which points git's `core.hooksPath` at `.husky/_`. It ends with `|| true`, as
+[husky's guide](https://typicode.github.io/husky/how-to.html) has it, because installing `packages/eslint-config` alone
+runs it without husky there (shyden-labs/repo-template#391). No hook runs before a
 push, and no hook runs a test suite: run `npm run test:unit` by hand before each push, and leave every
 other suite to CI (shyden-labs/repo-template#292).
 
