@@ -285,10 +285,46 @@ jobs:
           fi
           exit "$status"
 
-  # The run's own browser cache is deleted once both calls have used it, so self-test runs do not fill the
+  # The same suite, told by its setup command to expect a heading the page does not have, so it fails only when what the
+  # setup wrote reached the tests, and a failed suite's results are there to keep (shyden-labs/repo-template#421).
+  browsers-setup-fail:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      setup-command: echo 'EXPECTED_HEADING=Set by the setup command' >> "$GITHUB_ENV"
+
+  assert-browsers-setup-fail:
+    needs: browsers-setup-fail
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: The setup reached the tests, and their results are kept for 7 days
+        env:
+          RESULT: ${{ needs.browsers-setup-fail.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test browsers-setup-fail::browsers.yml ended $RESULT, expected failure: the setup's variable did not reach the tests"; status=1
+          fi
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=browsers-results" \
+            --jq '[.artifacts[] | select(.size_in_bytes > 0) | ((.expires_at | fromdate) - (.created_at | fromdate)) / 86400 | round] | join(" ")')"
+          if [ "$kept" != 7 ]; then
+            echo "::error title=self-test browsers-setup-fail::browsers-results is kept for '$kept' days, expected one artifact kept for 7"; status=1
+          fi
+          exit "$status"
+
+  # The run's own browser cache is deleted once every call has used it, so self-test runs do not fill the
   # repository's cache space.
   browsers-cache-cleanup:
-    needs: [browsers-cold, browsers-warm]
+    needs: [browsers-cold, browsers-warm, browsers-setup-fail]
     if: ${{ always() }}
     permissions:
       actions: write
@@ -1670,6 +1706,7 @@ jobs:
     needs:
       - assert-browsers
       - assert-browsers-no-playwright
+      - assert-browsers-setup-fail
       - assert-build-release
       - assert-candidate-after
       - assert-deploy-test
