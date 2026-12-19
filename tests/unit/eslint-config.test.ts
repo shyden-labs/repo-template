@@ -81,6 +81,13 @@ describe("the package's manifest", () => {
     expect(Object.keys(manifest.peerDependencies)).toEqual(['eslint', 'prettier', 'typescript']);
   });
 
+  it('promises no TypeScript its typescript-eslint refuses', () => {
+    const rulesPackage = JSON.parse(readFileSync('node_modules/typescript-eslint/package.json', 'utf8')) as Manifest;
+    const newest = (range = '') => range.split(' ').find((part) => part.startsWith('<'));
+    expect(newest(rulesPackage.peerDependencies['typescript'])).toMatch(/^<\d/);
+    expect(newest(manifest.peerDependencies['typescript'])).toBe(newest(rulesPackage.peerDependencies['typescript']));
+  });
+
   it("is where repo-template's own rules come from: the root lists neither", () => {
     expect(Object.keys(root.devDependencies)).not.toContain('@eslint/js');
     expect(Object.keys(root.devDependencies)).not.toContain('typescript-eslint');
