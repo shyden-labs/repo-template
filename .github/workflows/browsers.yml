@@ -29,6 +29,14 @@ on:
         description: Prepares what the suite needs, such as a display, before it runs. What it writes to $GITHUB_ENV reaches the tests.
         type: string
         default: ''
+      runner:
+        description: The GitHub runner to use, such as `macos-26-intel` for WebKit on Apple's own system.
+        type: string
+        default: ubuntu-26.04
+      script:
+        description: The npm script to run. A project with two calls gives each a script naming its own browsers.
+        type: string
+        default: test:browsers
     outputs:
       cache-hit:
         description: "'true' when the browsers came from the cache, 'false' when they were downloaded."

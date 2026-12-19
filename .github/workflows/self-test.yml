@@ -321,10 +321,45 @@ jobs:
           fi
           exit "$status"
 
+  # WebKit alone on Apple's own system: the runner and the script are the caller's (shyden-labs/repo-template#442).
+  browsers-mac:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      runner: macos-26-intel
+      script: test:browsers:webkit
+
+  assert-browsers-mac:
+    needs: browsers-mac
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: browsers.yml ran on the Mac the caller named and ended success
+        env:
+          RESULT: ${{ needs.browsers-mac.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-mac::browsers.yml ended $RESULT, expected success"; status=1
+          fi
+          labels="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .labels | join(" ")')"
+          if [ "$labels" != macos-26-intel ]; then
+            echo "::error title=self-test browsers-mac::the suite ran on '$labels', expected macos-26-intel"; status=1
+          fi
+          exit "$status"
+
   # The run's own browser cache is deleted once every call has used it, so self-test runs do not fill the
   # repository's cache space.
   browsers-cache-cleanup:
-    needs: [browsers-cold, browsers-warm, browsers-setup-fail]
+    needs: [browsers-cold, browsers-warm, browsers-setup-fail, browsers-mac]
     if: ${{ always() }}
     permissions:
       actions: write
@@ -1988,6 +2023,7 @@ jobs:
   assert-all:
     needs:
       - assert-browsers
+      - assert-browsers-mac
       - assert-browsers-no-playwright
       - assert-browsers-setup-fail
       - assert-build-release

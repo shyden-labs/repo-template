@@ -7,7 +7,8 @@
     "node": "^24.16.0 || >=26.3.0"
   },
   "scripts": {
-    "test:browsers": "playwright test"
+    "test:browsers": "playwright test",
+    "test:browsers:webkit": "playwright test --project=webkit"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1"
