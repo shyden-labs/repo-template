@@ -24,6 +24,7 @@
   "promote-extension-rollback / deploy": ["Smoke"],
   "promote-gate-fail / gate": ["The PROD gate"],
   "promote-rollback / deploy": ["Smoke"],
+  "smoke-library-absent / smoke": ["Smoke the published package"],
   "sweep-no-preview / remove t999906": ["Delete the preview"],
   "title-fail / pr-title": ["The title ends with its ticket"],
   "visual-fail / visual": ["Compare with the baselines"],
