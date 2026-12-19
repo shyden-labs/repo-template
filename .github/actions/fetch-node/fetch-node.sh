@@ -10,7 +10,16 @@ pause="${NODE_DOWNLOAD_PAUSE:-15}"
 tries=3
 arch="$(tr '[:upper:]' '[:lower:]' <<< "$RUNNER_ARCH")"
 target="$RUNNER_TOOL_CACHE/node/$version/$arch"
-file="node-v$version-linux-$arch.tar.gz"
+# Each system's own build, and the checksum command it comes with (shyden-labs/repo-template#442).
+case "$RUNNER_OS" in
+  Linux) system=linux; checksum=(sha256sum) ;;
+  macOS) system=darwin; checksum=(shasum -a 256) ;;
+  *)
+    echo "::error title=fetch-node::No Node build for a $RUNNER_OS runner"
+    exit 1
+    ;;
+esac
+file="node-v$version-$system-$arch.tar.gz"
 work="$RUNNER_TEMP/fetch-node"
 
 if [ -f "$target.complete" ]; then
@@ -27,7 +36,7 @@ download() {
     --output "$work/$file" "$dist/v$version/$file" || return 1
   local expected got
   expected="$(awk -v file="$file" '$2 == file { print $1 }' "$work/sums")"
-  got="$(sha256sum "$work/$file" | cut -d' ' -f1)"
+  got="$("${checksum[@]}" "$work/$file" | cut -d' ' -f1)"
   if [ "$got" != "$expected" ]; then
     echo "$file has SHA-256 $got, which is not the published SHA-256 ${expected:-(none listed)}"
     return 1

@@ -28,12 +28,13 @@ interface Result {
   output: string;
 }
 
-function fetchNode(): Promise<Result> {
+function fetchNode(os = 'Linux'): Promise<Result> {
   const child = spawn('bash', ['.github/actions/fetch-node/fetch-node.sh', VERSION], {
     env: {
       PATH: process.env['PATH'],
       RUNNER_TOOL_CACHE: join(work, 'tools'),
       RUNNER_TEMP: work,
+      RUNNER_OS: os,
       RUNNER_ARCH: 'X64',
       NODE_DIST: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       NODE_DOWNLOAD_PAUSE: '0',
@@ -77,6 +78,20 @@ afterEach(async () => {
 });
 
 describe('fetch-node.sh', () => {
+  it("downloads Apple's build on a macOS runner (shyden-labs/repo-template#442)", async () => {
+    const { output } = await fetchNode('macOS');
+    expect(requests).toContain(`/v${VERSION}/node-v${VERSION}-darwin-x64.tar.gz`);
+    expect(requests).not.toContain(`/v${VERSION}/${FILE}`);
+    expect(output).not.toContain('command not found');
+  });
+
+  it('refuses a system it has no build for, by name', async () => {
+    const { code, output } = await fetchNode('Windows');
+    expect(code).toBe(1);
+    expect(output).toContain('::error title=fetch-node::No Node build for a Windows runner');
+    expect(requests).toEqual([]);
+  });
+
   it('names a failed download, tries again, and leaves Node where setup-node looks', async () => {
     refusals = 1;
     const { code, output } = await fetchNode();
