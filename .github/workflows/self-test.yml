@@ -285,10 +285,46 @@ jobs:
           fi
           exit "$status"
 
-  # The run's own browser cache is deleted once both calls have used it, so self-test runs do not fill the
+  # The same suite, told by its setup command to expect a heading the page does not have, so it fails only when what the
+  # setup wrote reached the tests, and a failed suite's results are there to keep (shyden-labs/repo-template#421).
+  browsers-setup-fail:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      setup-command: echo 'EXPECTED_HEADING=Set by the setup command' >> "$GITHUB_ENV"
+
+  assert-browsers-setup-fail:
+    needs: browsers-setup-fail
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: The setup reached the tests, and their results are kept for 7 days
+        env:
+          RESULT: ${{ needs.browsers-setup-fail.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test browsers-setup-fail::browsers.yml ended $RESULT, expected failure: the setup's variable did not reach the tests"; status=1
+          fi
+          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=browsers-results" \
+            --jq '[.artifacts[] | select(.size_in_bytes > 0) | ((.expires_at | fromdate) - (.created_at | fromdate)) / 86400 | round] | join(" ")')"
+          if [ "$kept" != 7 ]; then
+            echo "::error title=self-test browsers-setup-fail::browsers-results is kept for '$kept' days, expected one artifact kept for 7"; status=1
+          fi
+          exit "$status"
+
+  # The run's own browser cache is deleted once every call has used it, so self-test runs do not fill the
   # repository's cache space.
   browsers-cache-cleanup:
-    needs: [browsers-cold, browsers-warm]
+    needs: [browsers-cold, browsers-warm, browsers-setup-fail]
     if: ${{ always() }}
     permissions:
       actions: write
@@ -1670,6 +1706,7 @@ jobs:
     needs:
       - assert-browsers
       - assert-browsers-no-playwright
+      - assert-browsers-setup-fail
       - assert-build-release
       - assert-candidate-after
       - assert-deploy-test
@@ -1698,9 +1735,11 @@ jobs:
       - assert-visual-fail
       - assert-visual-pass
     if: ${{ always() }}
-    permissions: {}
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Every assert job succeeded
         env:
@@ -1711,3 +1750,35 @@ jobs:
             while read -r line; do echo "::error title=self-test assert-all::$line, expected success"; done <<<"$failed"
             exit 1
           fi
+      # "It failed" is no proof by itself: each case must have failed at its own step, and no other job may have
+      # failed (shyden-labs/repo-template#428).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+            tests/fixtures/ci
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Each case that must fail did so at its own step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/self-test-failures.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
