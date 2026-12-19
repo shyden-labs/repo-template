@@ -1,0 +1,36 @@
+# Checks a library as npm serves it, after Shyden approved its release (shyden-labs/repo-template#440).
+name: smoke-library
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: The package's name on npm.
+        type: string
+        required: true
+      version:
+        description: The exact version, such as 1.2.3.
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      package:
+        description: The package's name on npm.
+        type: string
+        required: true
+      version:
+        description: The exact version, such as 1.2.3.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  smoke:
+    name: smoke
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Not written yet
+        run: exit 1

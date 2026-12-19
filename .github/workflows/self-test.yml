@@ -1519,6 +1519,57 @@ jobs:
             exit 1
           fi
 
+  # A library as npm serves it, after its release is approved (shyden-labs/repo-template#440). `yaml` is a small
+  # published package with several entries and a command that answers --help; version 99.0.0 does not exist.
+  # The other three failures need a broken published package, so the integration suite packs one for each.
+  smoke-library-pass:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/smoke-library.yml
+    with:
+      package: yaml
+      version: 2.8.1
+
+  assert-smoke-library-pass:
+    needs: smoke-library-pass
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: smoke-library.yml on a published package ended success
+        env:
+          RESULT: ${{ needs.smoke-library-pass.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test smoke-library-pass::smoke-library.yml ended $RESULT, expected success"
+            exit 1
+          fi
+
+  smoke-library-absent:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/smoke-library.yml
+    with:
+      package: yaml
+      version: 99.0.0
+
+  assert-smoke-library-absent:
+    needs: smoke-library-absent
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: smoke-library.yml on a version npm does not have ended failure
+        env:
+          RESULT: ${{ needs.smoke-library-absent.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test smoke-library-absent::smoke-library.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+
   # The library release (shyden-labs/repo-template#318). PASS_SHA is main's 5346bba (PR
   # shyden-labs/repo-template#336): every required check passed on its pull request's head, and
   # repo-template's App posted the fixture sign-off on it once (`self-test / fixture-sign-off`, never the
@@ -2013,6 +2064,8 @@ jobs:
       - assert-previews
       - assert-promote-prod
       - assert-release-publish
+      - assert-smoke-library-absent
+      - assert-smoke-library-pass
       - assert-title-dependabot
       - assert-title-fail
       - assert-title-pass
