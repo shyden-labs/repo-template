@@ -193,7 +193,8 @@ jobs:
       # licence). The deprecated identifiers are listed too, because packages still declare them.
       # A package with an unknown or undeclared licence (GitHub's LicenseRef-github-NONE, NOASSERTION or none)
       # passes: only a licence known to clash is refused (Shyden, 2026-12-07: "innocent until proven guilty").
-      - uses: actions/dependency-review-action@v5.0.1
+      - name: New dependencies' licences and vulnerabilities
+        uses: actions/dependency-review-action@v5.0.1
         with:
           base-ref: ${{ inputs.dependency-base-ref || github.event.pull_request.base.sha }}
           head-ref: ${{ inputs.dependency-head-ref || github.event.pull_request.head.sha }}

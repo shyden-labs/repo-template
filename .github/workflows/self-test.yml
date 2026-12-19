@@ -1698,9 +1698,11 @@ jobs:
       - assert-visual-fail
       - assert-visual-pass
     if: ${{ always() }}
-    permissions: {}
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Every assert job succeeded
         env:
@@ -1711,3 +1713,35 @@ jobs:
             while read -r line; do echo "::error title=self-test assert-all::$line, expected success"; done <<<"$failed"
             exit 1
           fi
+      # "It failed" is no proof by itself: each case must have failed at its own step, and no other job may have
+      # failed (shyden-labs/repo-template#428).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docker/node
+            tests/fixtures/ci
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>' in docker/node/Dockerfile"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'true'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Each case that must fail did so at its own step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/self-test-failures.ts "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
