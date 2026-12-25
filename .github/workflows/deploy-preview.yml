@@ -186,6 +186,14 @@ jobs:
           package-manager-cache: false
       - uses: $/.github/actions/template-root
         id: template
+      - name: The image is the locked Playwright's
+        if: ${{ inputs.suites-command != '' }}
+        working-directory: .
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        run: node "$TEMPLATE_ROOT/scripts/playwright-image.ts" "$WORKING_DIRECTORY" "$PLAYWRIGHT_IMAGE"
       - name: Install
         timeout-minutes: 10
         env:
@@ -270,4 +278,12 @@ jobs:
           ACCESS_CLIENT_ID: ${{ secrets.ACCESS_CLIENT_ID }}
           ACCESS_CLIENT_SECRET: ${{ secrets.ACCESS_CLIENT_SECRET }}
           SUITES_COMMAND: ${{ inputs.suites-command }}
-        run: bash -c "$SUITES_COMMAND"
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+        # Only this step runs in visual.yml's image, one literal pinned by digest: it holds Chromium, Firefox and WebKit,
+        # the runner has no WebKit and a deploying job restores no cache, and the image has no GitHub CLI for the deploy
+        # (shyden-labs/repo-template#456). The workspace keeps its path, so the project's commands work unchanged.
+        run: |
+          docker run --rm --init --ipc=host \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$PWD" \
+            --env CI --env SUITES_COMMAND --env BASE_URL --env ACCESS_CLIENT_ID --env ACCESS_CLIENT_SECRET \
+            "$PLAYWRIGHT_IMAGE" bash -c "$SUITES_COMMAND"
