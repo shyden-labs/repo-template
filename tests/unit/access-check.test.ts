@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from 'jose';
+import { readFileSync } from 'node:fs';
+import { SignJWT, createLocalJWKSet, importJWK, type JWK, type JWTVerifyGetKey } from 'jose';
 
 /**
  * The DEV Worker's Access check (shyden-labs/repo-template#312; the v0.2.0 design, goal 5): a request is let
@@ -28,12 +29,29 @@ const AUD = 'aud-of-the-dev-application';
 let keys: JWTVerifyGetKey;
 let signingKey: CryptoKey;
 let otherKey: CryptoKey;
+let pssKey: CryptoKey;
+
+/** An RSA private key as a JWK, with the parts these tests read. */
+type RsaJwk = JWK & { kty: 'RSA'; n: string; e: string; alg: string };
+
+/**
+ * Throwaway keys made once and kept as a fixture: making an RSA key searches for primes, which took past the
+ * 1 s limit on a busy machine (shyden-labs/repo-template#460). They sign only these tests' tokens.
+ */
+const FIXED = JSON.parse(readFileSync('tests/fixtures/access-check/test-keys.json', 'utf8')) as Record<'signing' | 'other' | 'pss', RsaJwk>;
+
+/** A private JWK's public half, without its algorithm, as a key set may publish it. */
+function publicHalf({ kty, n, e }: RsaJwk): JWK {
+  return { kty, n, e };
+}
+
+async function privateKey(name: keyof typeof FIXED): Promise<CryptoKey> {
+  return importJWK(FIXED[name], FIXED[name].alg);
+}
 
 beforeAll(async () => {
-  const [mine, other] = await Promise.all([generateKeyPair('RS256'), generateKeyPair('RS256')]);
-  signingKey = mine.privateKey;
-  otherKey = other.privateKey;
-  const jwk = { ...(await exportJWK(mine.publicKey)), kid: 'k1', alg: 'RS256' };
+  [signingKey, otherKey, pssKey] = await Promise.all([privateKey('signing'), privateKey('other'), privateKey('pss')]);
+  const jwk = { ...publicHalf(FIXED.signing), kid: 'k1', alg: 'RS256' };
   keys = createLocalJWKSet({ keys: [jwk] });
   remote.keys = keys;
 });
@@ -97,14 +115,13 @@ describe('verifyAccess', () => {
   });
 
   it("refuses a PS256 token even when the key set's key does not name its algorithm", async () => {
-    const pss = await generateKeyPair('PS256');
-    const bare = createLocalJWKSet({ keys: [{ ...(await exportJWK(pss.publicKey)), kid: 'k2' }] });
+    const bare = createLocalJWKSet({ keys: [{ ...publicHalf(FIXED.pss), kid: 'k2' }] });
     const ps = await new SignJWT({ sub: 'user-1' })
       .setProtectedHeader({ alg: 'PS256', kid: 'k2' })
       .setAudience(AUD)
       .setIssuer(TEAM)
       .setExpirationTime('10m')
-      .sign(pss.privateKey);
+      .sign(pssKey);
     await expectRefused(verifyAccess(request('/', ps), { teamDomain: TEAM, aud: AUD, keys: bare }));
   });
 
