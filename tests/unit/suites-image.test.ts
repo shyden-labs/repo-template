@@ -38,11 +38,11 @@ describe.each(['deploy-test.yml', 'deploy-preview.yml'])('%s', (file) => {
     expect(job()?.container).toBeUndefined();
   });
 
-  it('checks that image against the locked Playwright before installing, when there are suites to run', () => {
+  it('checks that image against the locked Playwright before anything deploys, when there are suites to run', () => {
     const steps = job()?.steps ?? [];
     const check = steps.findIndex((step) => step.name === CHECK);
     expect(check).toBeGreaterThanOrEqual(0);
-    expect(check).toBeLessThan(steps.findIndex((step) => step.name === 'Install'));
+    expect(check).toBeLessThan(steps.findIndex((step) => step.name === 'Deploy'));
     expect(steps[check]?.if).toBe("${{ inputs.suites-command != '' }}");
     expect(steps[check]?.env?.['PLAYWRIGHT_IMAGE']).toBe(image);
     expect(steps[check]?.run).toBe('node "$TEMPLATE_ROOT/scripts/playwright-image.ts" "$WORKING_DIRECTORY" "$PLAYWRIGHT_IMAGE"');
