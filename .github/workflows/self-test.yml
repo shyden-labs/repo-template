@@ -998,8 +998,9 @@ jobs:
       migrate-command: ''
       restore-command: ''
       deploy-command: test -s "$BUILD"
-      # release-web.yml's own seed command, in a project with no db:seed script (shyden-labs/repo-template#455).
-      seed-command: npm run db:seed -- test
+      # release-web.yml's own seed command, in a project with no db:seed script: it seeds nothing and goes on
+      # (shyden-labs/repo-template#455).
+      seed-command: npm run db:seed --if-present -- test
       smoke-command: test -s "$BUILD"
 
   assert-deploy-test:
