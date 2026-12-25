@@ -1000,8 +1000,59 @@ jobs:
       deploy-command: test -s "$BUILD"
       smoke-command: test -s "$BUILD"
 
+  # The suites run in Chromium, Firefox and WebKit, and a failing suite fails the deploy job, so TEST's deployment
+  # record is no success for the PROD gate (shyden-labs/repo-template#456).
+  deploy-test-suites-pass:
+    needs: [build-release, deploy-test-no-data]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/browsers-pass
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+      suites-command: node_modules/.bin/playwright test --project=chromium --project=firefox --project=webkit
+
+  deploy-test-suites-fail:
+    needs: [build-release, deploy-test-suites-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/browsers-pass
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+      suites-command: node_modules/.bin/playwright test --project=webkit --grep no-such-test
+
   assert-deploy-test:
-    needs: [deploy-test-pass, deploy-test-fail-migrate, deploy-test-fail-smoke, deploy-test-wrong-sha, deploy-test-no-data]
+    needs:
+      [
+        deploy-test-pass,
+        deploy-test-fail-migrate,
+        deploy-test-fail-smoke,
+        deploy-test-wrong-sha,
+        deploy-test-no-data,
+        deploy-test-suites-pass,
+        deploy-test-suites-fail,
+      ]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -1014,6 +1065,8 @@ jobs:
           SMOKE: ${{ needs.deploy-test-fail-smoke.result }} deployed=${{ needs.deploy-test-fail-smoke.outputs.deployed }} restored=${{ needs.deploy-test-fail-smoke.outputs.restored }}
           WRONG_SHA: ${{ needs.deploy-test-wrong-sha.result }} deployed=${{ needs.deploy-test-wrong-sha.outputs.deployed }} restored=${{ needs.deploy-test-wrong-sha.outputs.restored }}
           NO_DATA: ${{ needs.deploy-test-no-data.result }} deployed=${{ needs.deploy-test-no-data.outputs.deployed }} restored=${{ needs.deploy-test-no-data.outputs.restored }}
+          SUITES_PASS: ${{ needs.deploy-test-suites-pass.result }} deployed=${{ needs.deploy-test-suites-pass.outputs.deployed }} restored=${{ needs.deploy-test-suites-pass.outputs.restored }}
+          SUITES_FAIL: ${{ needs.deploy-test-suites-fail.result }} deployed=${{ needs.deploy-test-suites-fail.outputs.deployed }} restored=${{ needs.deploy-test-suites-fail.outputs.restored }}
         run: |
           failed=0
           check() {
@@ -1027,6 +1080,8 @@ jobs:
           check deploy-test-fail-smoke "$SMOKE" 'failure deployed=true restored='
           check deploy-test-wrong-sha "$WRONG_SHA" 'failure deployed= restored='
           check deploy-test-no-data "$NO_DATA" 'success deployed=true restored='
+          check deploy-test-suites-pass "$SUITES_PASS" 'success deployed=true restored='
+          check deploy-test-suites-fail "$SUITES_FAIL" 'failure deployed=true restored='
           exit "$failed"
 
   # promote-prod.yml (shyden-labs/repo-template#319) as a dry run: the build comes from build-release, not a
@@ -1876,7 +1931,8 @@ jobs:
       seed-command: '[ "$DATABASE_NAME" = preview-pass-dev-t999901 ] && echo seeded'
       deploy-command: '[ "$PREVIEW_NAME" = t999901 ] && cd workers/front-door && ../../node_modules/.bin/cf previews deploy --preview-name "$PREVIEW_NAME" --dry-run'
       smoke-command: '[ "$BASE_URL" = https://999901-dev.example.com ]'
-      suites-command: '[ "$BASE_URL" = https://999901-dev.example.com ]'
+      # The suites have Chromium, Firefox and WebKit (shyden-labs/repo-template#456).
+      suites-command: '[ "$BASE_URL" = https://999901-dev.example.com ] && node_modules/.bin/playwright test -c tests/fixtures/ci/browsers-pass/playwright.config.mjs --project=chromium --project=firefox --project=webkit'
 
   # A later push: the preview's database is there, so it is used again, and a failing smoke fails the job.
   preview-fail-smoke:
