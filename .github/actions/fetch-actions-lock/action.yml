@@ -6,6 +6,9 @@ outputs:
   path:
     description: The program's full path.
     value: ${{ steps.release.outputs.path }}
+  version:
+    description: The release it is, such as v0.5.1.
+    value: ${{ steps.release.outputs.version }}
 runs:
   using: composite
   steps:
@@ -33,7 +36,6 @@ runs:
         VERSION: ${{ steps.release.outputs.version }}
         DIGEST: ${{ steps.release.outputs.digest }}
       run: bash "$GITHUB_ACTION_PATH/fetch-actions-lock.sh" download "$VERSION" "$DIGEST"
-    # The SHA-256 comes from the same place as the file, so GitHub's signed record is what proves who built it.
     - name: Prove GitHub's release workflow built it
       id: proof
       shell: bash
@@ -41,13 +43,4 @@ runs:
         GH_TOKEN: ${{ github.token }}
         LOCK: ${{ steps.release.outputs.path }}
         VERSION: ${{ steps.release.outputs.version }}
-      run: |
-        for attempt in 1 2 3; do
-          gh attestation verify "$LOCK" --repo github/gh-actions-lock \
-            --signer-workflow github/gh-actions-lock/.github/workflows/release.yml \
-            --source-ref "refs/tags/$VERSION" && exit 0
-          echo "::warning title=fetch-actions-lock::Proving gh-actions-lock $VERSION, try $attempt of 3, failed"
-          [ "$attempt" = 3 ] || sleep 15
-        done
-        echo "::error title=fetch-actions-lock::gh-actions-lock $VERSION could not be proven to be GitHub's own build in 3 tries"
-        exit 1
+      run: bash "$GITHUB_ACTION_PATH/fetch-actions-lock.sh" prove "$LOCK" "$VERSION"

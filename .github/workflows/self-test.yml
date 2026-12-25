@@ -2112,6 +2112,25 @@ jobs:
       - uses: $/.github/actions/fetch-actions-lock
         id: lock
         timeout-minutes: 8
+      # The proof must refuse a program GitHub's release workflow did not build: here, the real one with a byte added.
+      - name: A changed program is refused, by name
+        env:
+          LOCK: ${{ steps.lock.outputs.path }}
+          VERSION: ${{ steps.lock.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          LOCK_DOWNLOAD_PAUSE: '0'
+        run: |
+          changed="$RUNNER_TEMP/changed/gh-actions-lock"
+          mkdir -p "$(dirname "$changed")"
+          cp "$LOCK" "$changed"
+          printf x >> "$changed"
+          code=0
+          said="$(bash .github/actions/fetch-actions-lock/fetch-actions-lock.sh prove "$changed" "$VERSION" 2>&1)" || code=$?
+          echo "$said"
+          if [ "$code" = 0 ] || ! grep -q "could not be proven to be GitHub's own build" <<< "$said"; then
+            echo "::error title=self-test lockfile-mismatch::A changed program ended $code, expected a refusal by name"
+            exit 1
+          fi
       - name: A workflow the lockfile does not list fails the check, by name
         env:
           LOCK: ${{ steps.lock.outputs.path }}
