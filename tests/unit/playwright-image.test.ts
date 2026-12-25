@@ -21,8 +21,9 @@ describe('lockedVersion', () => {
     expect(lockedVersion(lock({ '': {}, 'node_modules/@playwright/test': { version: '1.65.2' } }))).toBe('1.65.2');
   });
 
-  it('refuses a lockfile without @playwright/test, naming it', () => {
-    expect(() => lockedVersion(lock({ '': {} }))).toThrow('no @playwright/test in package-lock.json');
+  it('refuses a lockfile without @playwright/test, naming it and what needs it', () => {
+    // The visual check and the TEST and preview suites (shyden-labs/repo-template#456) both run in the image.
+    expect(() => lockedVersion(lock({ '': {} }))).toThrow('no @playwright/test in package-lock.json; the Playwright image must match it');
   });
 
   it('refuses a lockfile with no packages map', () => {

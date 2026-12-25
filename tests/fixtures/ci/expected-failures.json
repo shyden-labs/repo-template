@@ -3,6 +3,7 @@
   "browsers-setup-fail / browsers": ["Real-browser tests"],
   "deploy-test-fail-migrate / deploy": ["Migrate, or restore the bookmark"],
   "deploy-test-fail-smoke / deploy": ["Smoke"],
+  "deploy-test-suites-fail / deploy": ["End-to-end and integration suites"],
   "deploy-test-wrong-sha / deploy": ["Check the build's SHA-256"],
   "expiry-soon / expiry": ["Read every *_EXPIRES date"],
   "extension-test-version-mismatch / deploy": ["Deploy"],
