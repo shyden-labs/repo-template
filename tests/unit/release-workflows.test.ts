@@ -49,12 +49,14 @@ const runs = (job: Job | undefined, needle: string): Step[] => (job?.steps ?? []
  * The project's commands, from the npm-script contract (docs/adopting.md). TEST and PROD run the same scripts,
  * each given its environment's name, so a script knows which Worker and database it acts on.
  */
+// A project with nothing to seed has no db:seed script; npm's --if-present then runs nothing and the release goes on
+// (shyden-labs/repo-template#455). The self-test's TEST deploy with no data runs this same command.
 const commandsFor = (environment: string, suites = true): Record<string, string> => ({
   'bookmark-command': `npm run db:bookmark -- ${environment}`,
   'migrate-command': `npm run db:migrate -- ${environment}`,
   'restore-command': `npm run db:restore -- ${environment}`,
   'deploy-command': `npm run deploy:release -- ${environment}`,
-  ...(suites ? { 'seed-command': `npm run db:seed -- ${environment}` } : {}),
+  ...(suites ? { 'seed-command': `npm run db:seed --if-present -- ${environment}` } : {}),
   'smoke-command': `npm run test:smoke -- ${environment}`,
   ...(suites ? { 'suites-command': `npm run test:suites -- ${environment}` } : {}),
 });
@@ -708,5 +710,12 @@ describe('a web project command is told which tag it deploys', () => {
   ])('%s, step %s', (file, name, tag) => {
     const step = read(`.github/workflows/${file}`).jobs.deploy?.steps?.find((s) => s.name === name);
     expect(step?.env?.['RELEASE_TAG']).toBe(tag);
+  });
+});
+
+describe('a project with nothing to seed (shyden-labs/repo-template#455)', () => {
+  it("is proven by the self-test's TEST deploy with no data, running release-web's own seed command", () => {
+    const selfTest = parse(readFileSync('.github/workflows/self-test.yml', 'utf8')) as Workflow;
+    expect(selfTest.jobs['deploy-test-no-data']?.with?.['seed-command']).toBe('npm run db:seed --if-present -- test');
   });
 });
