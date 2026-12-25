@@ -55,9 +55,10 @@ describe('the fetch-actions-lock action', () => {
   });
 
   it("accepts only a program GitHub's own release workflow built from that version's tag", () => {
-    const proof = actionSteps()[3]?.run ?? '';
-    expect(proof).toContain('gh attestation verify "$LOCK" --repo github/gh-actions-lock');
-    expect(proof).toContain('--signer-workflow github/gh-actions-lock/.github/workflows/release.yml');
-    expect(proof).toContain('--source-ref "refs/tags/$VERSION"');
+    expect(actionSteps()[3]?.run).toBe('bash "$GITHUB_ACTION_PATH/fetch-actions-lock.sh" prove "$LOCK" "$VERSION"');
+    const script = readFileSync('.github/actions/fetch-actions-lock/fetch-actions-lock.sh', 'utf8');
+    expect(script).toContain('gh attestation verify "$program" --repo github/gh-actions-lock');
+    expect(script).toContain('--signer-workflow github/gh-actions-lock/.github/workflows/release.yml');
+    expect(script).toContain('--source-ref "refs/tags/$version"');
   });
 });
