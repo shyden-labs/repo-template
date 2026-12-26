@@ -7,12 +7,13 @@
  *   npm run workflow-lint -- <file or folder>...
  *
  * A folder is read for every .yml and .yaml file in it, its subfolders included. A `$/` or `./` reusable workflow
- * or action is read from the repository; a remote one from raw.githubusercontent.com, where a failed read fails
- * the run naming it. Known gap (measured 2026-12-07): the checker does not flag `matrix.*` in a job with no matrix.
+ * or action is read from the repository; a remote one from raw.githubusercontent.com, once per run, where a failed
+ * read is tried again up to 3 times, 15 s apart, and then fails the run naming it. Known gap (measured 2026-12-07): the checker does not flag `matrix.*` in a job with no matrix.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { validate, type ActionsMetadataProvider } from '@actions/languageservice';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { isMap, isScalar, isSeq, LineCounter, parse, parseDocument, Scalar, type YAMLMap } from 'yaml';
@@ -26,29 +27,67 @@ export function placeholdExpressions(script: string): string {
   return script.replace(/\$\{\{[\s\S]*?\}\}/g, (expression) => `GHA_EXPR${'\n'.repeat(expression.split('\n').length - 1)}`);
 }
 
-/** The text at a URL, undefined on a 404; any other failed answer throws, naming the URL. */
-async function fetchText(url: string): Promise<string | undefined> {
-  const answer = await fetch(url);
-  if (answer.ok) return answer.text();
-  if (answer.status === 404) return undefined;
-  throw new Error(`reading ${url} answered HTTP ${answer.status}`);
+/** Reads the text at a URL: undefined on a 404. */
+type Read = (url: string) => Promise<string | undefined>;
+
+const TRIES = 3;
+const PAUSE_MS = 15_000;
+
+/** One read of a URL: its text, undefined on a 404, or why it failed. */
+async function readOnce(url: string): Promise<{ text?: string | undefined; failed?: string }> {
+  try {
+    const answer = await fetch(url);
+    if (answer.ok) return { text: await answer.text() };
+    if (answer.status === 404) return {};
+    return { failed: `answered HTTP ${answer.status}` };
+  } catch (error) {
+    return { failed: `failed: ${(error as Error).message}` };
+  }
+}
+
+/**
+ * A reader for one run. A failed read is a failed download, so it is tried again, up to 3 times, 15 s apart, each
+ * failed try named as a warning, and throws naming the URL at the third (Shyden, 2026-12-13); a 404 is an answer, not
+ * tried again. Each URL is read once and its answer reused (shyden-labs/repo-template#471).
+ */
+function reader(pause: (ms: number) => Promise<unknown>): Read {
+  const answers = new Map<string, Promise<string | undefined>>();
+  const tryRead = async (url: string): Promise<string | undefined> => {
+    let failed = '';
+    for (let attempt = 1; attempt <= TRIES; attempt++) {
+      if (attempt > 1) await pause(PAUSE_MS);
+      const result = await readOnce(url);
+      if (result.failed === undefined) return result.text;
+      failed = result.failed;
+      if (attempt < TRIES) process.stdout.write(`::warning::reading ${url} ${failed}, try ${attempt} of ${TRIES}\n`);
+    }
+    throw new Error(`reading ${url} ${failed} in ${TRIES} tries`);
+  };
+  return (url) => {
+    let answer = answers.get(url);
+    if (answer === undefined) {
+      answer = tryRead(url);
+      answers.set(url, answer);
+    }
+    return answer;
+  };
 }
 
 /** The first of action.yml and action.yaml found in a folder at a URL. */
-async function fetchActionFile(folder: string): Promise<string | undefined> {
-  return (await fetchText(`${folder}/action.yml`)) ?? fetchText(`${folder}/action.yaml`);
+async function fetchActionFile(read: Read, folder: string): Promise<string | undefined> {
+  return (await read(`${folder}/action.yml`)) ?? read(`${folder}/action.yaml`);
 }
 
 /**
  * Reads a remote action's action.yml. The checker swallows an error thrown here and checks nothing, so a failed
  * read is kept in `failures`, which fail the file (measured 2026-12-08: an HTTP 503 otherwise passed).
  */
-function actionsMetadataProvider(failures: string[]): ActionsMetadataProvider {
+function actionsMetadataProvider(read: Read, failures: string[]): ActionsMetadataProvider {
   return {
     async fetchActionMetadata(action) {
       const folder = [RAW, action.owner, action.name, action.ref, ...(action.path === undefined ? [] : [action.path])].join('/');
       try {
-        const text = await fetchActionFile(folder);
+        const text = await fetchActionFile(read, folder);
         return text === undefined ? undefined : (parse(text) as Awaited<ReturnType<ActionsMetadataProvider['fetchActionMetadata']>>);
       } catch (error) {
         failures.push((error as Error).message);
@@ -59,15 +98,15 @@ function actionsMetadataProvider(failures: string[]): ActionsMetadataProvider {
 }
 
 /** Reads a `./` or `$/` file from the repository, and a remote one from its repository on GitHub. */
-const fileProvider = {
+const fileProvider = (read: Read) => ({
   async getFileContent(ref: { path: string } | { owner: string; repository: string; path: string; version: string }) {
     if (!('repository' in ref)) return { name: ref.path, content: readFileSync(ref.path, 'utf8') };
     const url = [RAW, ref.owner, ref.repository, ref.version, ref.path].join('/');
-    const content = await fetchText(url);
+    const content = await read(url);
     if (content === undefined) throw new Error(`no file at ${url}`);
     return { name: url, content };
   },
-};
+});
 
 interface RunStep {
   /** Where the finding is reported: `job build, step 2` or `action, step go`. */
@@ -146,12 +185,12 @@ function messageText(message: string | { kind: string; value: string }): string 
 }
 
 /** Every finding in one file. */
-async function lintFile(file: string): Promise<string[]> {
+async function lintFile(read: Read, file: string): Promise<string[]> {
   const text = readFileSync(file, 'utf8');
   const failures: string[] = [];
   const diagnostics = await validate(TextDocument.create(file, 'yaml', 1, text), {
-    fileProvider,
-    actionsMetadataProvider: actionsMetadataProvider(failures),
+    fileProvider: fileProvider(read),
+    actionsMetadataProvider: actionsMetadataProvider(read, failures),
   });
   const findings = [
     ...failures.map((failure) => `${file}: ${failure}`),
@@ -190,11 +229,11 @@ function filesOf(path: string): string[] {
 }
 
 /** Every finding in the files, in their order; a file whose check throws is one finding naming the error. */
-async function lintFiles(files: string[]): Promise<string[]> {
+async function lintFiles(read: Read, files: string[]): Promise<string[]> {
   const results = await Promise.all(
     files.map(async (file) => {
       try {
-        return await lintFile(file);
+        return await lintFile(read, file);
       } catch (error) {
         return [`${file}: ${(error as Error).message}`];
       }
@@ -205,7 +244,7 @@ async function lintFiles(files: string[]): Promise<string[]> {
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-export async function main(args: string[]): Promise<number> {
+export async function main(args: string[], pause: (ms: number) => Promise<unknown> = sleep): Promise<number> {
   const say = (line: string) => process.stdout.write(`${line}\n`);
   if (args.length === 0) {
     say('usage: npm run workflow-lint -- <file or folder>...');
@@ -225,7 +264,7 @@ export async function main(args: string[]): Promise<number> {
     }
     files.push(...found);
   }
-  const findings = [...missing, ...(await lintFiles(files))];
+  const findings = [...missing, ...(await lintFiles(reader(pause), files))];
   findings.forEach(say);
   say(
     findings.length === 0 ? `workflow-lint: ${plural(files.length, 'file')} clean` : `workflow-lint: ${plural(findings.length, 'finding')}`,
