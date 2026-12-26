@@ -827,7 +827,9 @@ jobs:
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
       # The fixture environment's CWS_SIGNING_KEY is a throwaway test key: the deploy first checks the build is a
-      # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads).
+      # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads). The same key is
+      # also a Dependabot secret of that name, since Dependabot's runs get no environment or Actions secrets;
+      # a new pair replaces both at once (shyden-labs/repo-template#438).
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
         [ "$RELEASE_TAG" = "$GITHUB_REF_NAME" ] &&
