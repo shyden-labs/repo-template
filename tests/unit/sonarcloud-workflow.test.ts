@@ -11,14 +11,15 @@ import { parse } from 'yaml';
  */
 interface Step {
   name?: string;
-  with?: { args?: string };
+  uses?: string;
+  with?: { args?: string; path?: string; key?: string; 'restore-keys'?: string; scannerVersion?: string };
   env?: Record<string, string>;
   run?: string;
 }
 
 const workflow = parse(readFileSync('.github/workflows/sonarcloud.yml', 'utf8')) as {
   on: { workflow_call: { inputs: Record<string, { type?: string; default?: string; required?: boolean }> } };
-  jobs: Record<string, { steps?: Step[] }>;
+  jobs: Record<string, { env?: Record<string, string>; steps?: Step[] }>;
 };
 const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
 const scan = steps.find((step) => step.name === 'Scan');
@@ -57,5 +58,72 @@ describe('the coverage artifact the scan reads', () => {
     const download = steps.find((step) => step.name === 'Download the coverage report');
     expect(download?.env?.COVERAGE_ARTIFACT).toBe('${{ inputs.coverage-artifact }}');
     expect(download?.run).toContain('gh run download "$RUN_ID" --name "$COVERAGE_ARTIFACT" --dir "$COVERAGE_DIR"');
+  });
+});
+
+/**
+ * The scan action looks for its scanner only in the runner's tool cache (`@actions/tool-cache`'s `find`, under
+ * `sonar-scanner-cli/<version as SemVer>/<flavor>` with a `.complete` marker), which starts empty on every hosted job,
+ * and calls no `@actions/cache`. It checks the GPG signature only of a scanner it downloads; one already in the tool
+ * cache runs unchecked (read at its source, v9.0.0, shyden-labs/repo-template#469). So only the scanner zip is
+ * cached, checked against the SHA-256 SonarSource publishes for it before it is put where the action looks, and
+ * downloaded fresh on a mismatch; `~/.sonar/cache` is not restored (Shyden, 2026-12-26: "Cache + SHA-256 check").
+ */
+describe('the Sonar scan restores only its scanner, checked by SHA-256', () => {
+  const env = Object.values(workflow.jobs).find((job) => job.steps?.includes(scan as Step))?.env ?? {};
+  const index = (name: string) => steps.findIndex((step) => step.name === name);
+  const cache = steps[index('Restore the Sonar scanner')];
+  const check = steps[index('Check the Sonar scanner and put it where the scan finds it')];
+
+  it('pins the scanner version and its SHA-256 from SonarSource', () => {
+    expect(env.SONAR_SCANNER_VERSION).toBe('8.5.0.16571');
+    expect(env.SONAR_SCANNER_SHA256).toBe('62a200079f5ed38682e59ce5fb507f75b7a3c8dd672cfaf647be15a2406422cd');
+  });
+
+  it('caches only the scanner zip, under a key naming its version and platform', () => {
+    expect(cache?.uses).toBe('actions/cache@v6.1.0');
+    expect(cache?.with?.path?.trim()).toBe(
+      '${{ runner.temp }}/sonar-scanner/sonar-scanner-cli-${{ env.SONAR_SCANNER_VERSION }}-linux-x64.zip',
+    );
+    expect(cache?.with?.key).toBe('sonar-scanner-cli-${{ env.SONAR_SCANNER_VERSION }}-linux-x64');
+    expect(cache?.with?.['restore-keys']).toBeUndefined();
+  });
+
+  it('restores nothing from ~/.sonar/cache or the tool cache', () => {
+    const paths = steps.map((step) => step.with?.path ?? '').join('\n');
+    expect(paths).not.toContain('.sonar/cache');
+    expect(paths).not.toContain('tool_cache');
+  });
+
+  it('checks the zip after the restore and before the scan', () => {
+    expect(index('Restore the Sonar scanner')).toBeGreaterThan(-1);
+    expect(index('Check the Sonar scanner and put it where the scan finds it')).toBeGreaterThan(index('Restore the Sonar scanner'));
+    expect(index('Scan')).toBeGreaterThan(index('Check the Sonar scanner and put it where the scan finds it'));
+  });
+
+  it('deletes a cached zip that fails the check and downloads it fresh, tried again on a failed download', () => {
+    const run = check?.run ?? '';
+    expect(run).toContain('echo "$SONAR_SCANNER_SHA256  $zip" | sha256sum --check --status');
+    expect(run).toContain('rm -f "$zip"');
+    expect(run).toContain('for attempt in 1 2 3; do');
+    expect(run).toContain('curl --proto \'=https\' --fail --silent --show-error --location --output "$zip" "$url" && break');
+    expect(run).toContain('sleep 15');
+  });
+
+  it('fails naming both hashes when a fresh download fails the check', () => {
+    expect(check?.run ?? '').toContain("The downloaded Sonar scanner's SHA-256 is $actual, not the pinned $SONAR_SCANNER_SHA256");
+  });
+
+  it('puts only a checked scanner where the action looks for it', () => {
+    const run = check?.run ?? '';
+    expect(run).toContain(
+      'tool="$RUNNER_TOOL_CACHE/sonar-scanner-cli/${SONAR_SCANNER_VERSION%.*}-build.${SONAR_SCANNER_VERSION##*.}/linux-x64"',
+    );
+    expect(run).toContain('touch "$tool.complete"');
+    expect(run.indexOf('touch "$tool.complete"')).toBeGreaterThan(run.lastIndexOf('sha256sum'));
+  });
+
+  it('runs the scan with the pinned scanner version', () => {
+    expect(scan?.with?.scannerVersion).toBe('${{ env.SONAR_SCANNER_VERSION }}');
   });
 });
