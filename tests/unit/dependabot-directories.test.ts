@@ -19,8 +19,13 @@ const withPlaywright = readdirSync(FIXTURES, { recursive: true, encoding: 'utf8'
   .map((file) => `/${FIXTURES}/${file.replace(/\/package\.json$/, '')}`);
 
 describe('the stand-in projects that lock Playwright', () => {
-  it('are the two visual ones and the browsers one', () => {
-    expect(withPlaywright.sort()).toEqual([`/${FIXTURES}/browsers-pass`, `/${FIXTURES}/visual-fail`, `/${FIXTURES}/visual-pass`]);
+  it('are the two visual ones and the two browsers ones', () => {
+    expect(withPlaywright.sort()).toEqual([
+      `/${FIXTURES}/browsers-config-named`,
+      `/${FIXTURES}/browsers-pass`,
+      `/${FIXTURES}/visual-fail`,
+      `/${FIXTURES}/visual-pass`,
+    ]);
   });
 
   it.each(withPlaywright)('%s is in a folder Dependabot updates', (folder) => {

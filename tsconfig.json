@@ -32,6 +32,7 @@
     "scripts/workflow-lint/dist",
     "tests/fixtures/ci/visual-*",
     "tests/fixtures/ci/browsers-pass",
+    "tests/fixtures/ci/browsers-config-named",
     "workers/front-door/cloudflare.config.ts",
     "workers/front-door/vite.config.ts",
     "**/.cloudflare"
