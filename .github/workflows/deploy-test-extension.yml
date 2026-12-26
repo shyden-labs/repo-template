@@ -216,7 +216,7 @@ jobs:
             --source-digest "$SOURCE" --deny-self-hosted-runners
       # A short-lived token for the service account linked in the store's dashboard, with the store's scope
       # (developer.chrome.com/docs/webstore/service-accounts); no key file is written.
-      - uses: google-github-actions/auth@v3.0.0
+      - uses: google-github-actions/auth@v3.1.0
         id: google
         if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
         with:
