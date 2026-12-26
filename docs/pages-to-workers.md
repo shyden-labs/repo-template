@@ -144,6 +144,17 @@ branch previews: each pull request gets a Workers Preview at `<ticket>-dev.<doma
 Access. A project moves to Workers before it adopts those workflows, in its live web app switch order
 (`docs/adopting.md`, step 7).
 
+## 7. Two traps after the move
+
+Both were found in Yawelo Idle's move to `cf` (reported 2026-12-19, shyden-labs/repo-template#445):
+
+- `cf workers deployments create` and `cf workers deployments list` print the email address of the account that
+  made each deployment. A public repository's CI logs are public, so no workflow runs either; the template's
+  workflows and scripts run neither (searched 2026-12-19 and 2026-12-26).
+- `cf d1 migrations apply` reads `cloudflare.config.ts` like a deploy does, so when the config depends on the mode it
+  needs `--mode <env>` too, the same mode as the environment's `cf deploy --mode <env>` (`cf`'s help: "Mode used to
+  evaluate project configuration"); without it the config is read with no mode, not that environment's.
+
 ## Which projects move
 
 Measured on 2026-12-08 by each project's own session. Shyden Labs' projects and what each needs is
