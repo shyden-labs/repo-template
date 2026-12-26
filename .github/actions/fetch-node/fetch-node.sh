@@ -30,9 +30,9 @@ fi
 # Downloads the file and checks it; each failure says why on its own line.
 download() {
   rm -rf "$work" && mkdir -p "$work" || return 1
-  curl --fail --silent --show-error --location --connect-timeout 10 --max-time 20 \
+  curl --proto '=https' --fail --silent --show-error --location --connect-timeout 10 --max-time 20 \
     --output "$work/sums" "$dist/v$version/SHASUMS256.txt" || return 1
-  curl --fail --silent --show-error --location --connect-timeout 10 --max-time 60 \
+  curl --proto '=https' --fail --silent --show-error --location --connect-timeout 10 --max-time 60 \
     --output "$work/$file" "$dist/v$version/$file" || return 1
   local expected got
   expected="$(awk -v file="$file" '$2 == file { print $1 }' "$work/sums")"
