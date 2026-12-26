@@ -11,7 +11,8 @@ import { parse } from 'yaml';
  */
 interface Step {
   name?: string;
-  with?: { args?: string };
+  uses?: string;
+  with?: { args?: string; path?: string; key?: string; 'restore-keys'?: string };
   env?: Record<string, string>;
   run?: string;
 }
@@ -57,5 +58,33 @@ describe('the coverage artifact the scan reads', () => {
     const download = steps.find((step) => step.name === 'Download the coverage report');
     expect(download?.env?.COVERAGE_ARTIFACT).toBe('${{ inputs.coverage-artifact }}');
     expect(download?.run).toContain('gh run download "$RUN_ID" --name "$COVERAGE_ARTIFACT" --dir "$COVERAGE_DIR"');
+  });
+});
+
+/**
+ * The scan action looks for its scanner only in the runner's tool cache (`@actions/tool-cache`, `find` then
+ * `cacheDir`, under `sonar-scanner-cli`), which starts empty on every hosted job, and calls no `@actions/cache`;
+ * read at its source, v8.5.1 and v9.0.0 (shyden-labs/repo-template#469). So the job keeps the scanner and
+ * `~/.sonar/cache` (the JRE and plugins the scanner fetches) in an actions/cache entry of its own: restored by
+ * prefix, the newest first, and saved per run, so a newer scanner, JRE or plugin is still taken (Shyden,
+ * 2026-12-13: "always use the cache if it's available"; the scan publishes nothing).
+ */
+describe('the Sonar scan restores its scanner and cache', () => {
+  const index = steps.findIndex((step) => step.name === 'Restore the Sonar scanner and its cache');
+  const cache = steps[index];
+
+  it('restores them before the scan', () => {
+    expect(index).toBeGreaterThan(-1);
+    expect(index).toBeLessThan(steps.findIndex((step) => step.name === 'Scan'));
+    expect(cache?.uses).toBe('actions/cache@v6.1.0');
+  });
+
+  it("keeps the scanner from the runner's tool cache and the scanner's own cache", () => {
+    expect(cache?.with?.path?.trim().split('\n')).toEqual(['${{ runner.tool_cache }}/sonar-scanner-cli', '~/.sonar/cache']);
+  });
+
+  it('saves each run under its own key and restores the newest by prefix', () => {
+    expect(cache?.with?.key).toBe('sonar-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}');
+    expect(cache?.with?.['restore-keys']?.trim()).toBe('sonar-${{ runner.os }}-${{ runner.arch }}-');
   });
 });
