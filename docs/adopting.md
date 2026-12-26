@@ -101,6 +101,30 @@ with the devDependencies only they used (`@actions/languageservice`, `vscode-lan
 The only scripts a project still copies are the ones a session runs by hand on the laptop: `repo-setup.ts`
 (step 5) and the [session tools](#session-tools), with the `cli.ts` and `tools.ts` they import.
 
+### An advisory with no usable fix
+
+`checks / verify` audits the whole installed tree and fails on every advisory of level low or above. When an
+advisory has no fix the project can take (its only fix breaks another package, say), it may be let through for a
+while by `audit-exceptions.json` in the project's folder (shyden-labs/repo-template#464):
+
+```json
+{
+  "exceptions": [
+    {
+      "advisory": "GHSA-xxxx-xxxx-xxxx",
+      "package": "domutils",
+      "expires": "2027-02-01",
+      "ticket": "owner/repo#N",
+      "why": "Development only; its one fix breaks cheerio-select 2.1.0, the newest."
+    }
+  ]
+}
+```
+
+Shyden approves each exception, and its ticket records that and the reason. An exception covers that advisory in
+that package only, and only before `expires`, the first day it no longer holds: from then the audit fails, naming
+it and its ticket. An exception that matches no advisory any more fails too, so it is removed once the fix lands.
+
 Two things the first switch tripped on (playwright-devices, 2026-12-18):
 
 - `pr-title` fails a pull request whose title has no Conventional Commits prefix (`feat:`, `fix:`, `docs:`, …).
@@ -431,6 +455,9 @@ project where that matters calls `browsers.yml` twice, each call with a script n
 
 `browsers` names what the call installs, as `playwright install` takes it. Without it the call installs every browser the
 one config names, which took ShyDesk's WebKit call about 100 s more (shyden-labs/repo-template#444).
+
+A suite whose Playwright config is not named `playwright.config.*` gives its file as `config`, so a call without
+`browsers` can read its channels; a call with `browsers` reads no config (shyden-labs/repo-template#467).
 
 For video, choose the Intel runner: on GitHub's Arm Macs Apple's virtual decoder failed 6 of 614 video shrinks, on Intel
 0 of 229 (measured by ShyDesk, shyden-labs/shydesk#420).

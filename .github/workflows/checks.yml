@@ -104,9 +104,14 @@ jobs:
           TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: node "$TEMPLATE_ROOT/scripts/npm-ci.ts"
       # The whole installed tree, every scope: dependency review sees only what a pull request changes, so a
-      # vulnerability already in the lockfile is caught here (shyden-labs/repo-template#394).
+      # vulnerability already in the lockfile is caught here (shyden-labs/repo-template#394). An advisory the
+      # project's audit-exceptions.json excepts, with Shyden's approval, passes until the date it expires
+      # (shyden-labs/repo-template#464).
       - name: Audit every dependency
-        run: npm audit --audit-level=low
+        timeout-minutes: 5
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/npm-audit.ts"
       - name: Build
         run: npm run build
       - name: Format
