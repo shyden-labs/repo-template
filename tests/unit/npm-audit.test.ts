@@ -1,15 +1,21 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { readFileSync } from 'node:fs';
-import { audit, findings, judge, parseExceptions, type Exception } from '../../scripts/npm-audit.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { audit, findings, judge, main, parseExceptions, type Exception } from '../../scripts/npm-audit.ts';
 import { withoutYamlComments } from './source-text.ts';
 
 // npm is stood in: a unit test starts no process.
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../../scripts/tools.ts', () => ({ toolPath: (name: string) => `/fixed/${name}` }));
+// The project's audit-exceptions.json is stood in; every other file is read as it is.
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, existsSync: vi.fn(fs.existsSync), readFileSync: vi.fn(fs.readFileSync) };
+});
 const started = vi.mocked(spawn);
+const real = await vi.importActual<typeof import('node:fs')>('node:fs');
 
 /**
  * The dependency audit honours a dated exception the project owns (issue shyden-labs/repo-template#464).
@@ -149,17 +155,22 @@ class FakeNpm extends EventEmitter {
   readonly stderr = new PassThrough();
 }
 
-/** Runs the audit against a fake npm that prints `output` and exits with `status`. */
-function run(output: string, status: number, exceptions?: string): Promise<number> {
+/** Starts a fake npm that prints `output` and closes with `status`, or with `signal` when it is killed. */
+function fakeNpm(output: string, status: number | null, signal: string | null = null): void {
   started.mockImplementation((() => {
     const npm = new FakeNpm();
     setImmediate(() => {
       npm.stdout.end(output);
       npm.stderr.end();
-      npm.emit('close', status, null);
+      npm.emit('close', status, signal);
     });
     return npm;
   }) as never);
+}
+
+/** Runs the audit against a fake npm that prints `output` and exits with `status`. */
+function run(output: string, status: number, exceptions?: string): Promise<number> {
+  fakeNpm(output, status);
   return audit({ exceptions, today: '2026-12-26' });
 }
 
@@ -192,6 +203,48 @@ describe('audit', () => {
   it('fails closed when npm prints no report', async () => {
     await expect(run('', 1)).rejects.toThrow(/npm audit printed no report \(exit 1\)/);
   });
+
+  it('fails closed, naming the signal, when npm is killed', async () => {
+    fakeNpm('', null, 'SIGKILL');
+    await expect(audit({ today: '2026-12-26' })).rejects.toThrow(/npm audit printed no report \(exit SIGKILL\)/);
+  });
+
+  it('fails closed, naming why, when npm cannot start', async () => {
+    started.mockImplementation((() => {
+      const npm = new FakeNpm();
+      setImmediate(() => npm.emit('error', new Error('spawn /fixed/npm ENOENT')));
+      return npm;
+    }) as never);
+    await expect(audit({ today: '2026-12-26' })).rejects.toThrow(/npm audit did not run: spawn \/fixed\/npm ENOENT/);
+  });
+});
+
+describe('main', () => {
+  beforeEach(() => {
+    started.mockReset();
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.mocked(existsSync).mockImplementation(real.existsSync);
+    vi.mocked(readFileSync).mockImplementation(real.readFileSync);
+  });
+
+  it('excepts nothing when the project has no audit-exceptions.json', async () => {
+    vi.mocked(existsSync).mockImplementation((path) => path !== 'audit-exceptions.json');
+    fakeNpm(JSON.stringify(report({ domutils: [advisory(DOMUTILS, 'domutils')] })), 1);
+    await expect(main()).rejects.toThrow(new RegExp(`${DOMUTILS} in domutils`));
+  });
+
+  it("reads the project's audit-exceptions.json from its folder", async () => {
+    vi.mocked(existsSync).mockImplementation((path) => path === 'audit-exceptions.json');
+    vi.mocked(readFileSync).mockImplementation(((path: string) => {
+      if (path !== 'audit-exceptions.json') throw new Error(`read ${path}`);
+      return file(exception());
+    }) as never);
+    fakeNpm(JSON.stringify(report({ domutils: [advisory(DOMUTILS, 'domutils')] })), 1);
+    await expect(main()).resolves.toBe(0);
+  });
 });
 
 describe('checks.yml', () => {
@@ -200,5 +253,14 @@ describe('checks.yml', () => {
   it('audits through the template’s script, from the template root', () => {
     expect(workflow).toContain('run: node "$TEMPLATE_ROOT/scripts/npm-audit.ts"');
     expect(workflow).not.toContain('npm audit --audit-level');
+  });
+});
+
+describe('docs/adopting.md', () => {
+  it('says how a project excepts an advisory: Shyden’s approval, its ticket and an expiry date', () => {
+    const guide = readFileSync('docs/adopting.md', 'utf8');
+    expect(guide).toContain('### An advisory with no usable fix');
+    expect(guide).toContain('`audit-exceptions.json`');
+    expect(guide).toContain('Shyden approves each exception');
   });
 });
