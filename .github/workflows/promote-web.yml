@@ -158,7 +158,7 @@ jobs:
       migrate-command: npm run db:migrate -- test
       restore-command: npm run db:restore -- test
       deploy-command: npm run deploy:release -- test
-      seed-command: npm run db:seed -- test
+      seed-command: npm run db:seed --if-present -- test
       smoke-command: npm run test:smoke -- test
       suites-command: npm run test:suites -- test
     secrets:

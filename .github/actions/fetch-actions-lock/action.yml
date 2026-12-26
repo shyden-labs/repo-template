@@ -1,0 +1,46 @@
+# GitHub's lockfile checker, from the cache or downloaded in at most three tries (shyden-labs/repo-template#449).
+# Dependabot cannot track a binary, so the latest release is read from GitHub's API each run, as shellcheck's is.
+name: fetch-actions-lock
+description: Puts GitHub's workflow lockfile checker on a Linux runner, proven to be GitHub's own build.
+outputs:
+  path:
+    description: The program's full path.
+    value: ${{ steps.release.outputs.path }}
+  version:
+    description: The release it is, such as v0.5.1.
+    value: ${{ steps.release.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - name: Find the latest release
+      id: release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        bash "$GITHUB_ACTION_PATH/fetch-actions-lock.sh" find
+        version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT")"
+        echo "path=$RUNNER_TOOL_CACHE/gh-actions-lock/$version/gh-actions-lock" >> "$GITHUB_OUTPUT"
+    - name: Restore the program from the cache
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1' # a stalled restore counts as a miss after a minute, not ten
+      with:
+        path: ${{ steps.release.outputs.path }}
+        key: gh-actions-lock-${{ steps.release.outputs.version }}-${{ steps.release.outputs.digest }}
+    - name: Download the program unless it is there
+      id: download
+      shell: bash
+      env:
+        VERSION: ${{ steps.release.outputs.version }}
+        DIGEST: ${{ steps.release.outputs.digest }}
+      run: bash "$GITHUB_ACTION_PATH/fetch-actions-lock.sh" download "$VERSION" "$DIGEST"
+    - name: Prove GitHub's release workflow built it
+      id: proof
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        LOCK: ${{ steps.release.outputs.path }}
+        VERSION: ${{ steps.release.outputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/fetch-actions-lock.sh" prove "$LOCK" "$VERSION"
