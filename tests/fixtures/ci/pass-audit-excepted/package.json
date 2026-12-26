@@ -1,0 +1,20 @@
+{
+  "name": "ci-fixture-pass-audit-excepted",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A stand-in project for the self-test: its one locked devDependency has a known advisory (minimist 1.2.5, GHSA-xvch-5gv4-984h), which audit-exceptions.json excepts until a date not yet passed, so every check passes.",
+  "engines": {
+    "node": "^24.16.0 || >=26.3.0"
+  },
+  "scripts": {
+    "build": "node -e \"process.exit(0)\"",
+    "format:check": "node -e \"process.exit(0)\"",
+    "lint": "node -e \"process.exit(0)\"",
+    "typecheck": "node -e \"process.exit(0)\"",
+    "test:coverage": "node -e \"process.exit(0)\"",
+    "test:integration": "node -e \"process.exit(0)\""
+  },
+  "devDependencies": {
+    "minimist": "1.2.5"
+  }
+}
