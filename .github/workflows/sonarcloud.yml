@@ -85,6 +85,21 @@ jobs:
             fi
             sleep 15
           done
+      # The scan action looks for its scanner only in the runner's tool cache, which starts empty on every hosted job,
+      # and caches nothing itself (read at its source, v8.5.1 and v9.0.0). So the scanner and ~/.sonar/cache, the
+      # JRE and plugins it fetches, are kept here: each run saves its own entry and the newest is restored by
+      # prefix, so a newer scanner, JRE or plugin is still taken (shyden-labs/repo-template#469). The scan
+      # publishes nothing, so it uses the cache like every other such job.
+      - name: Restore the Sonar scanner and its cache
+        uses: actions/cache@v6.1.0
+        timeout-minutes: 5
+        with:
+          path: |
+            ${{ runner.tool_cache }}/sonar-scanner-cli
+            ~/.sonar/cache
+          key: sonar-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            sonar-${{ runner.os }}-${{ runner.arch }}-
       # SonarScanner CLI's automatic configuration (open beta, opted into per project) ignores sonar.sources and
       # sonar.tests. SonarSource advises keeping it off where the scope is set, and a command-line value overrides the
       # project's setting (SonarQube Cloud docs, SonarScanner CLI), so every project keeps this scope
