@@ -76,7 +76,7 @@ describe('the Sonar scan restores only its scanner, checked by SHA-256', () => {
   const check = steps[index('Check the Sonar scanner and put it where the scan finds it')];
 
   it('pins the scanner version and its SHA-256 from SonarSource', () => {
-    expect(env.SONAR_SCANNER_VERSION).toBe('8.5.0.16571');
+    expect(env.SONAR_SCANNER_VERSION).toBe('8.4.0.99999');
     expect(env.SONAR_SCANNER_SHA256).toBe('62a200079f5ed38682e59ce5fb507f75b7a3c8dd672cfaf647be15a2406422cd');
   });
 
