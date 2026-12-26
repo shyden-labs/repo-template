@@ -256,8 +256,20 @@ jobs:
       working-directory: tests/fixtures/ci/browsers-pass
       cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # A suite whose Playwright config is not named playwright.config.*, called with the browsers it needs: the
+  # config is not read, so it runs (shyden-labs/repo-template#467).
+  browsers-config-named:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-config-named
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      browsers: chromium
+
   assert-browsers:
-    needs: [browsers-cold, browsers-warm]
+    needs: [browsers-cold, browsers-warm, browsers-config-named]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -284,6 +296,15 @@ jobs:
             echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
           fi
           exit "$status"
+      - name: browsers.yml ran a suite whose config has another name
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.browsers-config-named.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-config-named::browsers.yml ended $RESULT, expected success"
+            exit 1
+          fi
 
   # The same suite, told by its setup command to expect a heading the page does not have, so it fails only when what the
   # setup wrote reached the tests, and a failed suite's results are there to keep (shyden-labs/repo-template#421).

@@ -44,6 +44,10 @@ on:
         description: The browsers to install, as Playwright names them, such as `webkit`; empty for every one the config can use.
         type: string
         default: ''
+      config:
+        description: The suite's Playwright config file, when it is not named `playwright.config.*`; empty to find that one.
+        type: string
+        default: ''
     outputs:
       cache-hit:
         description: "'true' when the browsers came from the cache, 'false' when they were downloaded."
@@ -124,16 +128,28 @@ jobs:
           HIT: ${{ steps.cache.outputs.cache-hit == 'true' }}
         run: echo "cache-hit=$HIT" >> "$GITHUB_OUTPUT"
       # The branded channels the suite names: the config's top-level `use.channel` and each project's.
+      # A call naming its browsers installs only those, so it reads no config (shyden-labs/repo-template#467).
       - name: The channels the suite names
         id: channels
+        if: ${{ inputs.browsers == '' }}
+        env:
+          CONFIG: ${{ inputs.config }}
         run: |
-          config=""
-          for name in playwright.config.ts playwright.config.mts playwright.config.js playwright.config.mjs playwright.config.cjs; do
-            if [ -f "$name" ]; then config="$name"; break; fi
-          done
-          if [ -z "$config" ]; then
-            echo "::error title=browsers::No playwright.config.{ts,mts,js,mjs,cjs} in ${PWD}"
-            exit 1
+          if [ -n "$CONFIG" ]; then
+            if [ ! -f "$CONFIG" ]; then
+              echo "::error title=browsers::No $CONFIG in ${PWD}"
+              exit 1
+            fi
+            config="$CONFIG"
+          else
+            config=""
+            for name in playwright.config.ts playwright.config.mts playwright.config.js playwright.config.mjs playwright.config.cjs; do
+              if [ -f "$name" ]; then config="$name"; break; fi
+            done
+            if [ -z "$config" ]; then
+              echo "::error title=browsers::No playwright.config.{ts,mts,js,mjs,cjs} in ${PWD}"
+              exit 1
+            fi
           fi
           channels="$(CONFIG="$PWD/$config" node --input-type=module -e '
             const { pathToFileURL } = await import("node:url");
