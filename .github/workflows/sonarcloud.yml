@@ -56,7 +56,7 @@ jobs:
     # SonarSource/sonarqube-scan-action names them in its sonar-scanner-version file (v9.0.0), and as the zip's own
     # .sha256 on binaries.sonarsource.com gives it. When the action moves, these move with it.
     env:
-      SONAR_SCANNER_VERSION: 8.5.0.16571
+      SONAR_SCANNER_VERSION: 8.4.0.99999
       SONAR_SCANNER_SHA256: 62a200079f5ed38682e59ce5fb507f75b7a3c8dd672cfaf647be15a2406422cd
     steps:
       - name: The SonarCloud token is set
