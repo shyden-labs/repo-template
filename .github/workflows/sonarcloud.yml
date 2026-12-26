@@ -90,7 +90,7 @@ jobs:
       # project's setting (SonarQube Cloud docs, SonarScanner CLI), so every project keeps this scope
       # (shyden-labs/repo-template#402).
       - name: Scan
-        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        uses: SonarSource/sonarqube-scan-action@v9.0.0
         timeout-minutes: 15
         env:
           SONAR_TOKEN: ${{ secrets.sonar-token }}
