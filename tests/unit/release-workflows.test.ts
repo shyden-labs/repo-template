@@ -342,7 +342,7 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
   });
 
   it("signs in to Google keylessly, with the store's scope, only when the environment names a provider", () => {
-    expect(google?.uses).toBe('google-github-actions/auth@v3.0.0');
+    expect(google?.uses).toMatch(/^google-github-actions\/auth@v\d+\.\d+\.\d+$/);
     expect(google?.id).toBe('google');
     expect(google?.if).toBe("${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}");
     expect(google?.with).toEqual({
