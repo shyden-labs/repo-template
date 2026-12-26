@@ -1,8 +1,8 @@
 /**
- * Checks the Playwright image the visual check runs in (shyden-labs/repo-template#333). visual.yml names one
- * literal image pinned by digest, as gh-actions-lock asks ("Use a literal image pinned by digest"), and its
- * version must be the project's locked `@playwright/test`, or Playwright cannot find the image's browsers
- * (Playwright's Docker docs). Its first step runs:
+ * Checks the Playwright image the visual check runs in (shyden-labs/repo-template#333), and the TEST and preview
+ * suites too (shyden-labs/repo-template#456). Each workflow names one literal image pinned by digest, as
+ * gh-actions-lock asks ("Use a literal image pinned by digest"), and its version must be the project's locked
+ * `@playwright/test`, or Playwright cannot find the image's browsers (Playwright's Docker docs). Its first step runs:
  *
  *   node scripts/playwright-image.ts <project folder> <image>
  *
@@ -18,7 +18,7 @@ export const USAGE = 'usage: node scripts/playwright-image.ts <project folder> <
 export function lockedVersion(lockText: string): string {
   const lock = JSON.parse(lockText) as { packages?: Record<string, { version?: string }> };
   const version = lock.packages?.['node_modules/@playwright/test']?.version;
-  if (version === undefined) throw new Error('no @playwright/test in package-lock.json; the visual check needs it');
+  if (version === undefined) throw new Error('no @playwright/test in package-lock.json; the Playwright image must match it');
   if (!/^\d+\.\d+\.\d+$/.test(version)) {
     throw new Error(`package-lock.json locks @playwright/test at ${JSON.stringify(version)}, which names no published image`);
   }

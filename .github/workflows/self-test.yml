@@ -911,7 +911,6 @@ jobs:
       deploy-command: test -s "$BUILD" && test -n "$CLOUDFLARE_ACCOUNT_ID"
       seed-command: echo seeded
       smoke-command: test -s "$BUILD"
-      suites-command: echo suites passed
     # The fixture environment holds one secret, the extension's throwaway signing key; passed here by name under
     # the declared Cloudflare name, it proves a passed environment secret reaches the project's command.
     secrets:
@@ -998,10 +997,64 @@ jobs:
       migrate-command: ''
       restore-command: ''
       deploy-command: test -s "$BUILD"
+      # release-web.yml's own seed command, in a project with no db:seed script: it seeds nothing and goes on
+      # (shyden-labs/repo-template#455).
+      seed-command: npm run db:seed --if-present -- test
       smoke-command: test -s "$BUILD"
 
+  # The suites run in Chromium, Firefox and WebKit, and a failing suite fails the deploy job, so TEST's deployment
+  # record is no success for the PROD gate (shyden-labs/repo-template#456).
+  deploy-test-suites-pass:
+    needs: [build-release, deploy-test-no-data]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/browsers-pass
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+      suites-command: node_modules/.bin/playwright test --project=chromium --project=firefox --project=webkit
+
+  deploy-test-suites-fail:
+    needs: [build-release, deploy-test-suites-pass]
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    uses: $/.github/workflows/deploy-test.yml
+    with:
+      artifact-id: ${{ needs.build-release.outputs.artifact-id }}
+      sha256: ${{ needs.build-release.outputs.sha256 }}
+      environment: self-test-fixture-test
+      working-directory: tests/fixtures/ci/browsers-pass
+      bookmark-command: ''
+      migrate-command: ''
+      restore-command: ''
+      deploy-command: test -s "$BUILD"
+      smoke-command: test -s "$BUILD"
+      suites-command: node_modules/.bin/playwright test --project=webkit --grep no-such-test
+
   assert-deploy-test:
-    needs: [deploy-test-pass, deploy-test-fail-migrate, deploy-test-fail-smoke, deploy-test-wrong-sha, deploy-test-no-data]
+    needs:
+      [
+        deploy-test-pass,
+        deploy-test-fail-migrate,
+        deploy-test-fail-smoke,
+        deploy-test-wrong-sha,
+        deploy-test-no-data,
+        deploy-test-suites-pass,
+        deploy-test-suites-fail,
+      ]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -1014,6 +1067,8 @@ jobs:
           SMOKE: ${{ needs.deploy-test-fail-smoke.result }} deployed=${{ needs.deploy-test-fail-smoke.outputs.deployed }} restored=${{ needs.deploy-test-fail-smoke.outputs.restored }}
           WRONG_SHA: ${{ needs.deploy-test-wrong-sha.result }} deployed=${{ needs.deploy-test-wrong-sha.outputs.deployed }} restored=${{ needs.deploy-test-wrong-sha.outputs.restored }}
           NO_DATA: ${{ needs.deploy-test-no-data.result }} deployed=${{ needs.deploy-test-no-data.outputs.deployed }} restored=${{ needs.deploy-test-no-data.outputs.restored }}
+          SUITES_PASS: ${{ needs.deploy-test-suites-pass.result }} deployed=${{ needs.deploy-test-suites-pass.outputs.deployed }} restored=${{ needs.deploy-test-suites-pass.outputs.restored }}
+          SUITES_FAIL: ${{ needs.deploy-test-suites-fail.result }} deployed=${{ needs.deploy-test-suites-fail.outputs.deployed }} restored=${{ needs.deploy-test-suites-fail.outputs.restored }}
         run: |
           failed=0
           check() {
@@ -1027,6 +1082,8 @@ jobs:
           check deploy-test-fail-smoke "$SMOKE" 'failure deployed=true restored='
           check deploy-test-wrong-sha "$WRONG_SHA" 'failure deployed= restored='
           check deploy-test-no-data "$NO_DATA" 'success deployed=true restored='
+          check deploy-test-suites-pass "$SUITES_PASS" 'success deployed=true restored='
+          check deploy-test-suites-fail "$SUITES_FAIL" 'failure deployed=true restored='
           exit "$failed"
 
   # promote-prod.yml (shyden-labs/repo-template#319) as a dry run: the build comes from build-release, not a
@@ -1931,7 +1988,8 @@ jobs:
       seed-command: '[ "$DATABASE_NAME" = preview-pass-dev-t999901 ] && echo seeded'
       deploy-command: '[ "$PREVIEW_NAME" = t999901 ] && cd workers/front-door && ../../node_modules/.bin/cf previews deploy --preview-name "$PREVIEW_NAME" --dry-run'
       smoke-command: '[ "$BASE_URL" = https://999901-dev.example.com ]'
-      suites-command: '[ "$BASE_URL" = https://999901-dev.example.com ]'
+      # The suites have Chromium, Firefox and WebKit (shyden-labs/repo-template#456).
+      suites-command: '[ "$BASE_URL" = https://999901-dev.example.com ] && node_modules/.bin/playwright test -c tests/fixtures/ci/browsers-pass/playwright.config.mjs --project=chromium --project=firefox --project=webkit'
 
   # A later push: the preview's database is there, so it is used again, and a failing smoke fails the job.
   preview-fail-smoke:
@@ -2150,6 +2208,57 @@ jobs:
           expect_step "sweep-no-preview / remove t999906" 'Delete the database' success
           exit "$failed"
 
+  # A workflow the lockfile does not list must stop the check, with the program the template fetches itself
+  # (shyden-labs/repo-template#449).
+  assert-lockfile-mismatch:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/fetch-actions-lock
+        id: lock
+        timeout-minutes: 8
+      # The proof must refuse a program GitHub's release workflow did not build: here, the real one with a byte added.
+      - name: A changed program is refused, by name
+        env:
+          LOCK: ${{ steps.lock.outputs.path }}
+          VERSION: ${{ steps.lock.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          LOCK_DOWNLOAD_PAUSE: '0'
+        run: |
+          changed="$RUNNER_TEMP/changed/gh-actions-lock"
+          mkdir -p "$(dirname "$changed")"
+          cp "$LOCK" "$changed"
+          printf x >> "$changed"
+          code=0
+          said="$(bash .github/actions/fetch-actions-lock/fetch-actions-lock.sh prove "$changed" "$VERSION" 2>&1)" || code=$?
+          echo "$said"
+          if [ "$code" = 0 ] || ! grep -q "could not be proven to be GitHub's own build" <<< "$said"; then
+            echo "::error title=self-test lockfile-mismatch::A changed program ended $code, expected a refusal by name"
+            exit 1
+          fi
+      - name: A workflow the lockfile does not list fails the check, by name
+        env:
+          LOCK: ${{ steps.lock.outputs.path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="$RUNNER_TEMP/unlisted"
+          mkdir -p "$repo/.github/workflows"
+          cp tests/fixtures/ci/workflows-good/*.yml "$repo/.github/workflows/"
+          git init --quiet "$repo"
+          cd "$repo" || exit 1
+          code=0
+          said="$("$LOCK" --verify --fail-on-warning 2>&1)" || code=$?
+          echo "$said"
+          if [ "$code" = 0 ] || ! grep -q 'not-pinned' <<< "$said"; then
+            echo "::error title=self-test lockfile-mismatch::The check ended $code, expected a failure naming not-pinned"
+            exit 1
+          fi
+
   # The one self-test check `main` requires: a ruleset blocks a merge only on the checks it lists, so every assert
   # job is needed here and a red one stops the merge through this job (shyden-labs/repo-template#408).
   # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out.
@@ -2178,6 +2287,7 @@ jobs:
       - assert-library-pass
       - assert-lint-fail
       - assert-lint-pass
+      - assert-lockfile-mismatch
       - assert-pass
       - assert-pass-licence-unknown
       - assert-previews

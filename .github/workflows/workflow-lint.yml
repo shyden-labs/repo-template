@@ -155,8 +155,13 @@ jobs:
           inputs: ${{ steps.files.outputs.files }}
           advanced-security: false
           annotations: true
-      - name: The workflow lockfile matches every workflow
+      - uses: $/.github/actions/fetch-actions-lock
+        id: lock
         if: ${{ !cancelled() && steps.files.outcome == 'success' }}
-        uses: github/gh-actions-lock@verify/v0.5.1
-        with:
-          args: --verify --fail-on-warning
+        timeout-minutes: 8
+      - name: The workflow lockfile matches every workflow
+        if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOCK: ${{ steps.lock.outputs.path }}
+        run: '"$LOCK" --verify --fail-on-warning'
