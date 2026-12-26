@@ -256,8 +256,32 @@ jobs:
       working-directory: tests/fixtures/ci/browsers-pass
       cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # A suite whose Playwright config is not named playwright.config.*, called with the browsers it needs: the
+  # config is not read, so it runs (shyden-labs/repo-template#467).
+  browsers-config-named:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-config-named
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      browsers: chromium
+
+  # The same suite called with its config's name and no browsers: browsers.yml reads that config for its channels,
+  # so it runs (shyden-labs/repo-template#467).
+  browsers-config-input:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-config-named
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      config: playwright.desktop.config.mjs
+
   assert-browsers:
-    needs: [browsers-cold, browsers-warm]
+    needs: [browsers-cold, browsers-warm, browsers-config-named, browsers-config-input]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -284,6 +308,24 @@ jobs:
             echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
           fi
           exit "$status"
+      - name: browsers.yml ran a suite whose config has another name
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.browsers-config-named.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-config-named::browsers.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: browsers.yml read the config the call named
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.browsers-config-input.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-config-input::browsers.yml ended $RESULT, expected success"
+            exit 1
+          fi
 
   # The same suite, told by its setup command to expect a heading the page does not have, so it fails only when what the
   # setup wrote reached the tests, and a failed suite's results are there to keep (shyden-labs/repo-template#421).
@@ -442,7 +484,7 @@ jobs:
   # It also asserts the two vulnerability cases (shyden-labs/repo-template#394), so the repository's required
   # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
-    needs: [fail-licence, fail-vuln-dev, fail-audit]
+    needs: [fail-licence, fail-vuln-dev, fail-audit, pass-audit-excepted, fail-audit-expired]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -474,6 +516,24 @@ jobs:
             echo "::error title=self-test fail-audit::checks.yml ended $RESULT, expected failure"
             exit 1
           fi
+      - name: checks.yml on pass-audit-excepted ended success
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.pass-audit-excepted.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test pass-audit-excepted::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: checks.yml on fail-audit-expired ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-audit-expired.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-audit-expired::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
 
   # The head adds minimist 1.2.5 as a devDependency, MIT-licensed, with a known advisory (GHSA-xvch-5gv4-984h).
   # Dependency review must refuse a vulnerable package in every scope, not only runtime (shyden-labs/repo-template#394).
@@ -499,6 +559,29 @@ jobs:
     uses: $/.github/workflows/checks.yml
     with:
       working-directory: tests/fixtures/ci/fail-audit
+      upload-coverage: false
+
+  # The same locked advisory, excepted in the project's audit-exceptions.json until a date not yet passed:
+  # the audit honours an exception Shyden approved, so every check passes (shyden-labs/repo-template#464).
+  pass-audit-excepted:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass-audit-excepted
+      upload-coverage: false
+
+  # The same exception, expired: the audit must fail at its own step (shyden-labs/repo-template#464).
+  fail-audit-expired:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-audit-expired
       upload-coverage: false
 
   # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:
@@ -781,12 +864,15 @@ jobs:
       id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
     uses: $/.github/workflows/deploy-test-extension.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
       working-directory: tests/fixtures/ci/extension
       # The fixture environment's CWS_SIGNING_KEY is a throwaway test key: the deploy first checks the build is a
-      # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads).
+      # CRX carrying its committed public half (shyden-labs/repo-template#318, verified uploads). The same key is
+      # also a Dependabot secret of that name, since Dependabot's runs get no environment or Actions secrets;
+      # a new pair replaces both at once (shyden-labs/repo-template#438).
       deploy-command: >-
         bash "$GITHUB_WORKSPACE/tests/fixtures/ci/extension/crx-carries-key.sh" &&
         [ "$RELEASE_TAG" = "$GITHUB_REF_NAME" ] &&
@@ -809,6 +895,7 @@ jobs:
       id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
     uses: $/.github/workflows/deploy-test-extension.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -899,6 +986,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -926,6 +1014,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -946,6 +1035,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -966,6 +1056,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: '0000000000000000000000000000000000000000000000000000000000000000'
       environment: self-test-fixture-test
@@ -989,6 +1080,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1013,6 +1105,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1033,6 +1126,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -2034,6 +2128,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/deploy-worker.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       environment: ''
       migrate-command: node_modules/.bin/cf d1 migrations apply uuid --dry-run
       deploy-command: cd workers/front-door && ../../node_modules/.bin/cf deploy --dry-run
@@ -2046,6 +2141,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/deploy-worker.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       environment: ''
       deploy-command: echo deployed
       smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
