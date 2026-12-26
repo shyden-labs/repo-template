@@ -463,7 +463,7 @@ jobs:
   # It also asserts the two vulnerability cases (shyden-labs/repo-template#394), so the repository's required
   # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
-    needs: [fail-licence, fail-vuln-dev, fail-audit]
+    needs: [fail-licence, fail-vuln-dev, fail-audit, pass-audit-excepted, fail-audit-expired]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -495,6 +495,24 @@ jobs:
             echo "::error title=self-test fail-audit::checks.yml ended $RESULT, expected failure"
             exit 1
           fi
+      - name: checks.yml on pass-audit-excepted ended success
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.pass-audit-excepted.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test pass-audit-excepted::checks.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: checks.yml on fail-audit-expired ended failure
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.fail-audit-expired.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test fail-audit-expired::checks.yml ended $RESULT, expected failure"
+            exit 1
+          fi
 
   # The head adds minimist 1.2.5 as a devDependency, MIT-licensed, with a known advisory (GHSA-xvch-5gv4-984h).
   # Dependency review must refuse a vulnerable package in every scope, not only runtime (shyden-labs/repo-template#394).
@@ -520,6 +538,29 @@ jobs:
     uses: $/.github/workflows/checks.yml
     with:
       working-directory: tests/fixtures/ci/fail-audit
+      upload-coverage: false
+
+  # The same locked advisory, excepted in the project's audit-exceptions.json until a date not yet passed:
+  # the audit honours an exception Shyden approved, so every check passes (shyden-labs/repo-template#464).
+  pass-audit-excepted:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/pass-audit-excepted
+      upload-coverage: false
+
+  # The same exception, expired: the audit must fail at its own step (shyden-labs/repo-template#464).
+  fail-audit-expired:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: $/.github/workflows/checks.yml
+    with:
+      working-directory: tests/fixtures/ci/fail-audit-expired
       upload-coverage: false
 
   # The head adds abc 0.6.1, which declares no licence. An unknown licence is allowed (Shyden, 2026-12-07:

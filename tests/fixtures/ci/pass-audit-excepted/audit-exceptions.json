@@ -1,0 +1,11 @@
+{
+  "exceptions": [
+    {
+      "advisory": "GHSA-xvch-5gv4-984h",
+      "package": "minimist",
+      "expires": "2099-12-31",
+      "ticket": "shyden-labs/repo-template#464",
+      "why": "A self-test fixture: the advisory is known and kept on purpose."
+    }
+  ]
+}

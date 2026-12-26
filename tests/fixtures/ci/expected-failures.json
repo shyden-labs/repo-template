@@ -8,6 +8,7 @@
   "expiry-soon / expiry": ["Read every *_EXPIRES date"],
   "extension-test-version-mismatch / deploy": ["Deploy"],
   "fail-audit / verify": ["Audit every dependency"],
+  "fail-audit-expired / verify": ["Audit every dependency"],
   "fail-format / verify": ["Format"],
   "fail-integration / integration": ["Integration tests"],
   "fail-licence / dependency-review": ["New dependencies' licences and vulnerabilities"],

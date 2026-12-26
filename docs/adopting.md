@@ -101,6 +101,30 @@ with the devDependencies only they used (`@actions/languageservice`, `vscode-lan
 The only scripts a project still copies are the ones a session runs by hand on the laptop: `repo-setup.ts`
 (step 5) and the [session tools](#session-tools), with the `cli.ts` and `tools.ts` they import.
 
+### An advisory with no usable fix
+
+`checks / verify` audits the whole installed tree and fails on every advisory of level low or above. When an
+advisory has no fix the project can take (its only fix breaks another package, say), it may be let through for a
+while by `audit-exceptions.json` in the project's folder (shyden-labs/repo-template#464):
+
+```json
+{
+  "exceptions": [
+    {
+      "advisory": "GHSA-xxxx-xxxx-xxxx",
+      "package": "domutils",
+      "expires": "2027-02-01",
+      "ticket": "owner/repo#N",
+      "why": "Development only; its one fix breaks cheerio-select 2.1.0, the newest."
+    }
+  ]
+}
+```
+
+Shyden approves each exception, and its ticket records that and the reason. An exception covers that advisory in
+that package only, and only before `expires`, the first day it no longer holds: from then the audit fails, naming
+it and its ticket. An exception that matches no advisory any more fails too, so it is removed once the fix lands.
+
 Two things the first switch tripped on (playwright-devices, 2026-12-18):
 
 - `pr-title` fails a pull request whose title has no Conventional Commits prefix (`feat:`, `fix:`, `docs:`, …).
