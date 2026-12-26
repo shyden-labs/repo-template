@@ -133,7 +133,7 @@ jobs:
         id: channels
         if: ${{ inputs.browsers == '' }}
         env:
-          CONFIG: ${{ inputs.config }}
+          CONFIG: '' # MUTANT (shyden-labs/repo-template#467): the call's config ignored; restored in the next commit
         run: |
           if [ -n "$CONFIG" ]; then
             if [ ! -f "$CONFIG" ]; then

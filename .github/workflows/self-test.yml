@@ -268,8 +268,20 @@ jobs:
       cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
       browsers: chromium
 
+  # The same suite called with its config's name and no browsers: browsers.yml reads that config for its channels,
+  # so it runs (shyden-labs/repo-template#467).
+  browsers-config-input:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-config-named
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      config: playwright.desktop.config.mjs
+
   assert-browsers:
-    needs: [browsers-cold, browsers-warm, browsers-config-named]
+    needs: [browsers-cold, browsers-warm, browsers-config-named, browsers-config-input]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -303,6 +315,15 @@ jobs:
         run: |
           if [ "$RESULT" != success ]; then
             echo "::error title=self-test browsers-config-named::browsers.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: browsers.yml read the config the call named
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.browsers-config-input.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-config-input::browsers.yml ended $RESULT, expected success"
             exit 1
           fi
 
