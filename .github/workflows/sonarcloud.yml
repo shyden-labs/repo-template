@@ -117,7 +117,7 @@ jobs:
           if [ ! -f "$zip" ]; then
             mkdir -p "$ZIP_DIR"
             for attempt in 1 2 3; do
-              curl --fail --silent --show-error --location --output "$zip" "$url" && break
+              curl --proto '=https' --fail --silent --show-error --location --output "$zip" "$url" && break
               echo "::warning::Downloading the Sonar scanner, try $attempt of 3, failed"
               if [ "$attempt" = 3 ]; then
                 echo "::error title=sonarcloud::The Sonar scanner could not be downloaded from $url in 3 tries"
