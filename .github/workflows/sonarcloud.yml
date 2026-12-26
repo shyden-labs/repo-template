@@ -52,6 +52,12 @@ jobs:
       actions: read # the GitHub CLI reads this run's coverage artifact
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    # The scanner the scan runs and the SHA-256 SonarSource publishes for its linux-x64 zip, as the pinned
+    # SonarSource/sonarqube-scan-action names them in its sonar-scanner-version file (v9.0.0), and as the zip's own
+    # .sha256 on binaries.sonarsource.com gives it. When the action moves, these move with it.
+    env:
+      SONAR_SCANNER_VERSION: 8.5.0.16571
+      SONAR_SCANNER_SHA256: 62a200079f5ed38682e59ce5fb507f75b7a3c8dd672cfaf647be15a2406422cd
     steps:
       - name: The SonarCloud token is set
         env:
@@ -86,20 +92,53 @@ jobs:
             sleep 15
           done
       # The scan action looks for its scanner only in the runner's tool cache, which starts empty on every hosted job,
-      # and caches nothing itself (read at its source, v8.5.1 and v9.0.0). So the scanner and ~/.sonar/cache, the
-      # JRE and plugins it fetches, are kept here: each run saves its own entry and the newest is restored by
-      # prefix, so a newer scanner, JRE or plugin is still taken (shyden-labs/repo-template#469). The scan
-      # publishes nothing, so it uses the cache like every other such job.
-      - name: Restore the Sonar scanner and its cache
+      # caches nothing itself, and checks the GPG signature only of a scanner it downloads: one already in the tool
+      # cache runs unchecked (read at its source, v9.0.0). So only the scanner zip is cached, and the next step checks
+      # it against the SHA-256 SonarSource publishes before putting it where the action looks; a zip that fails is
+      # downloaded fresh. ~/.sonar/cache is not restored (Shyden, 2026-12-26; shyden-labs/repo-template#469).
+      - name: Restore the Sonar scanner
         uses: actions/cache@v6.1.0
         timeout-minutes: 5
         with:
-          path: |
-            ${{ runner.tool_cache }}/sonar-scanner-cli
-            ~/.sonar/cache
-          key: sonar-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            sonar-${{ runner.os }}-${{ runner.arch }}-
+          path: ${{ runner.temp }}/sonar-scanner/sonar-scanner-cli-${{ env.SONAR_SCANNER_VERSION }}-linux-x64.zip
+          key: sonar-scanner-cli-${{ env.SONAR_SCANNER_VERSION }}-linux-x64
+      - name: Check the Sonar scanner and put it where the scan finds it
+        timeout-minutes: 5
+        env:
+          ZIP_DIR: ${{ runner.temp }}/sonar-scanner
+        run: |
+          set -euo pipefail
+          zip="$ZIP_DIR/sonar-scanner-cli-$SONAR_SCANNER_VERSION-linux-x64.zip"
+          url="https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-$SONAR_SCANNER_VERSION-linux-x64.zip"
+          if [ -f "$zip" ] && ! echo "$SONAR_SCANNER_SHA256  $zip" | sha256sum --check --status; then
+            echo "::warning::The cached Sonar scanner failed its SHA-256 check, so it is downloaded fresh"
+            rm -f "$zip"
+          fi
+          if [ ! -f "$zip" ]; then
+            mkdir -p "$ZIP_DIR"
+            for attempt in 1 2 3; do
+              curl --fail --silent --show-error --location --output "$zip" "$url" && break
+              echo "::warning::Downloading the Sonar scanner, try $attempt of 3, failed"
+              if [ "$attempt" = 3 ]; then
+                echo "::error title=sonarcloud::The Sonar scanner could not be downloaded from $url in 3 tries"
+                exit 1
+              fi
+              sleep 15
+            done
+            actual="$(sha256sum "$zip" | cut -d ' ' -f 1)"
+            if [ "$actual" != "$SONAR_SCANNER_SHA256" ]; then
+              rm -f "$zip"
+              echo "::error title=sonarcloud::The downloaded Sonar scanner's SHA-256 is $actual, not the pinned $SONAR_SCANNER_SHA256"
+              exit 1
+            fi
+          fi
+          # The action's own layout: sonar-scanner-cli/<version as SemVer>/<flavor>, with a .complete marker beside it.
+          tool="$RUNNER_TOOL_CACHE/sonar-scanner-cli/${SONAR_SCANNER_VERSION%.*}-build.${SONAR_SCANNER_VERSION##*.}/linux-x64"
+          rm -rf "$tool" "$tool.complete" "$ZIP_DIR/unpacked"
+          unzip -q "$zip" -d "$ZIP_DIR/unpacked"
+          mkdir -p "$tool"
+          cp -R "$ZIP_DIR/unpacked/sonar-scanner-$SONAR_SCANNER_VERSION-linux-x64/." "$tool"
+          touch "$tool.complete"
       # SonarScanner CLI's automatic configuration (open beta, opted into per project) ignores sonar.sources and
       # sonar.tests. SonarSource advises keeping it off where the scope is set, and a command-line value overrides the
       # project's setting (SonarQube Cloud docs, SonarScanner CLI), so every project keeps this scope
@@ -111,6 +150,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.sonar-token }}
         with:
           projectBaseDir: ${{ inputs.working-directory }}
+          scannerVersion: ${{ env.SONAR_SCANNER_VERSION }}
           args: >
             -Dsonar.host.url=https://sonarcloud.io
             -Dsonar.organization=${{ inputs.sonar-organization }}
