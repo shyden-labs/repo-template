@@ -5,6 +5,7 @@ import { parse } from 'yaml';
 /** The runner and the script of the real-browser check are the caller's (shyden-labs/repo-template#442). */
 interface Step {
   name?: string;
+  if?: string;
   id?: string;
   run?: string;
   env?: Record<string, string>;

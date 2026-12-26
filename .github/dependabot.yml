@@ -13,14 +13,7 @@ updates:
   # name too: GitHub's docs say an entry reads its listed directories, and are silent on workspaces
   # (shyden-labs/repo-template#359).
   - package-ecosystem: 'npm'
-    directories:
-      [
-        '/',
-        '/tests/fixtures/ci/visual-*',
-        '/tests/fixtures/ci/browsers-pass',
-        '/tests/fixtures/ci/browsers-config-named',
-        '/workers/front-door',
-      ]
+    directories: ['/', '/tests/fixtures/ci/visual-*', '/tests/fixtures/ci/browsers-*', '/workers/front-door']
     schedule:
       interval: 'weekly'
     # No typescript-eslint release accepts these yet, and trying one fails the whole run. Remove this
