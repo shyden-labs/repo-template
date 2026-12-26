@@ -106,7 +106,7 @@ describe('the Sonar scan restores only its scanner, checked by SHA-256', () => {
     expect(run).toContain('echo "$SONAR_SCANNER_SHA256  $zip" | sha256sum --check --status');
     expect(run).toContain('rm -f "$zip"');
     expect(run).toContain('for attempt in 1 2 3; do');
-    expect(run).toContain('curl --fail --silent --show-error --location --output "$zip" "$url" && break');
+    expect(run).toContain('curl --proto \'=https\' --fail --silent --show-error --location --output "$zip" "$url" && break');
     expect(run).toContain('sleep 15');
   });
 
