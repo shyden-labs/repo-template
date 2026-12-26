@@ -38,6 +38,12 @@ const isDir = (path: string) => Object.keys(files).some((file) => file.startsWit
 
 let out: string[] = [];
 let fetched: string[] = [];
+/** The pauses between tries of a failed read, recorded instead of waited for. */
+let pauses: number[] = [];
+const pause = (ms: number) => {
+  pauses.push(ms);
+  return Promise.resolve();
+};
 /** URL -> the text served for it; any other URL answers 404. */
 let served: Record<string, string> = {};
 
@@ -45,6 +51,7 @@ beforeEach(() => {
   files = {};
   out = [];
   fetched = [];
+  pauses = [];
   served = {};
   vi.mocked(existsSync).mockImplementation((path) => String(path) in files || isDir(String(path)));
   vi.mocked(statSync).mockImplementation((path) => ({ isDirectory: () => isDir(String(path)) }) as ReturnType<typeof statSync>);
@@ -170,18 +177,58 @@ describe('the workflow checker', () => {
   });
 
   // The checker swallows an error its action reader throws and checks nothing (measured 2026-12-08: a 503 passed).
-  it('fails naming the URL and the answer when reading an action.yml errs, never skipping it', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve('') })),
-    );
+  // A failed read is a failed download, tried again 3 times, 15 s apart (Shyden, 2026-12-13; shyden-labs/repo-template#471).
+  it('fails naming the URL and the answer when every try of reading an action.yml errs, never skipping it', async () => {
+    const tries = vi.fn((url: string) => Promise.resolve({ ok: false, status: 503, url, text: () => Promise.resolve('') }));
+    vi.stubGlobal('fetch', tries);
     files = { '.github/workflows/ci.yml': CLEAN };
     checker.mockImplementation(async (_document, config) => {
       expect(await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' })).toBeUndefined();
       return [];
     });
-    expect(await main(['.github/workflows/ci.yml'])).toBe(1);
-    expect(out[0]).toBe('.github/workflows/ci.yml: reading https://raw.githubusercontent.com/acme/thing/v1/action.yml answered HTTP 503\n');
+    expect(await main(['.github/workflows/ci.yml'], pause)).toBe(1);
+    const url = 'https://raw.githubusercontent.com/acme/thing/v1/action.yml';
+    expect(tries.mock.calls.map(([called]) => called)).toEqual([url, url, url]);
+    expect(pauses).toEqual([15_000, 15_000]);
+    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 1 of 3\n`);
+    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 2 of 3\n`);
+    expect(out).toContain(`.github/workflows/ci.yml: reading ${url} answered HTTP 503 in 3 tries\n`);
+  });
+
+  it('passes when a later try of a failed read succeeds, and tries a read that never answered again too', async () => {
+    const url = 'https://raw.githubusercontent.com/acme/thing/v1/action.yml';
+    const answers = [
+      () => Promise.reject(new TypeError('fetch failed')),
+      () => Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve('') }),
+      () => Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('name: t\ndescription: d\n') }),
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => (answers.shift() ?? (() => Promise.reject(new Error('read too often'))))()),
+    );
+    files = { '.github/workflows/ci.yml': CLEAN };
+    checker.mockImplementation(async (_document, config) => {
+      expect(await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' })).toEqual({
+        name: 't',
+        description: 'd',
+      });
+      return [];
+    });
+    expect(await main(['.github/workflows/ci.yml'], pause)).toBe(0);
+    expect(out).toContain(`::warning::reading ${url} failed: fetch failed, try 1 of 3\n`);
+    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 2 of 3\n`);
+  });
+
+  it('reads each URL once in a run, however many files and steps use it (shyden-labs/repo-template#471)', async () => {
+    served = { 'https://raw.githubusercontent.com/acme/thing/v1/action.yml': 'name: t\ndescription: d\n' };
+    files = { '.github/workflows/a.yml': CLEAN, '.github/workflows/b.yml': CLEAN };
+    checker.mockImplementation(async (_document, config) => {
+      await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' });
+      await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' });
+      return [];
+    });
+    expect(await main(['.github/workflows'], pause)).toBe(0);
+    expect(fetched).toEqual(['https://raw.githubusercontent.com/acme/thing/v1/action.yml']);
   });
 
   it('sends each bash run: script to shellcheck, with every ${{ }} replaced by a placeholder, and maps a finding to its line in the file', async () => {
