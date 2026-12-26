@@ -15,12 +15,12 @@
     "format:check": "prettier --check .",
     "build": "tsc --noEmit -p .",
     "workflow-lint": "node scripts/workflow-lint/build.ts && node scripts/workflow-lint/dist/lint.mjs",
-    "prepare": "husky"
+    "prepare": "husky || true"
   },
   "devDependencies": {
     "@actions/languageservice": "0.3.62",
-    "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
+    "@shyden-labs/eslint-config": "*",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
@@ -30,7 +30,6 @@
     "lint-staged": "17.7.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0",
     "vitest": "5.1.2",
     "vscode-languageserver-textdocument": "1.0.16",
     "yaml": "2.9.1"
@@ -40,11 +39,13 @@
     "fsevents": false,
     "workerd": false
   },
+  "prettier": "@shyden-labs/eslint-config/prettier",
   "lint-staged": {
     "*": "prettier --write --ignore-unknown",
     "*.{ts,mts,cts,js,mjs,cjs}": "eslint --max-warnings 0"
   },
   "workspaces": [
+    "packages/eslint-config",
     "workers/front-door"
   ]
 }
