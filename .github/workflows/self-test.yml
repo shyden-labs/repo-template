@@ -781,6 +781,7 @@ jobs:
       id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
     uses: $/.github/workflows/deploy-test-extension.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -811,6 +812,7 @@ jobs:
       id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
     uses: $/.github/workflows/deploy-test-extension.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -901,6 +903,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -928,6 +931,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -948,6 +952,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -968,6 +973,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: '0000000000000000000000000000000000000000000000000000000000000000'
       environment: self-test-fixture-test
@@ -991,6 +997,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1015,6 +1022,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1035,6 +1043,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -2036,6 +2045,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/deploy-worker.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       environment: ''
       migrate-command: node_modules/.bin/cf d1 migrations apply uuid --dry-run
       deploy-command: cd workers/front-door && ../../node_modules/.bin/cf deploy --dry-run
@@ -2048,6 +2058,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/deploy-worker.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       environment: ''
       deploy-command: echo deployed
       smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'
