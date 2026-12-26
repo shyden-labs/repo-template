@@ -127,3 +127,33 @@ describe('the Sonar scan restores only its scanner, checked by SHA-256', () => {
     expect(scan?.with?.scannerVersion).toBe('${{ env.SONAR_SCANNER_VERSION }}');
   });
 });
+
+// Dependabot moves the scan action's tag but not the scanner pinned above, so the job compares the pin with the
+// action's own sonar-scanner-version file, on the runner since the job started (shyden-labs/repo-template#479).
+describe("the pinned Sonar scanner matches the scan action's own", () => {
+  const name = "The pinned Sonar scanner matches the scan action's own";
+  const index = (step: string) => steps.findIndex((s) => s.name === step);
+  const run = steps[index(name)]?.run ?? '';
+
+  it('is checked before the scanner is restored', () => {
+    expect(index(name)).toBeGreaterThan(-1);
+    expect(index(name)).toBeLessThan(index('Restore the Sonar scanner'));
+  });
+
+  it("reads exactly one copy of the action's sonar-scanner-version file on the runner", () => {
+    expect(run).toContain('files=("$GITHUB_WORKSPACE"/../../_actions/SonarSource/sonarqube-scan-action/*/sonar-scanner-version)');
+    expect(run).toContain('if [ "${#files[@]}" != 1 ]; then');
+  });
+
+  it('takes the version and the linux-x64 SHA-256 from that file', () => {
+    expect(run).toContain('version="$(sed -n \'s/^sonar-scanner-version=//p\' "${files[0]}")"');
+    expect(run).toContain('sha="$(sed -n \'s/^sonar-scanner-sha-linux-x64=//p\' "${files[0]}")"');
+  });
+
+  it('fails naming both versions and both SHA-256 values when either differs', () => {
+    expect(run).toContain('if [ "$version" != "$SONAR_SCANNER_VERSION" ] || [ "$sha" != "$SONAR_SCANNER_SHA256" ]; then');
+    expect(run).toContain(
+      'The pinned Sonar scanner is $SONAR_SCANNER_VERSION (SHA-256 $SONAR_SCANNER_SHA256), but the scan action names $version (SHA-256 $sha)',
+    );
+  });
+});
