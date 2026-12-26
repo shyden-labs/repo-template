@@ -71,8 +71,10 @@ exit 1
 `;
 
 describe('every download in CI is tried again within its step', () => {
-  it('finds no download without the retry form in any workflow or action', () => {
-    expect(files.flatMap((f) => unretried(f, stepsOf(readFileSync(f, 'utf8'))))).toEqual([]);
+  // One test per file, so each stays under the 1 s limit and a failure names its file
+  // (shyden-labs/repo-template#459).
+  it.each(files)('finds no download without the retry form in %s', (file) => {
+    expect(unretried(file, stepsOf(readFileSync(file, 'utf8')))).toEqual([]);
   });
 
   it.each([
