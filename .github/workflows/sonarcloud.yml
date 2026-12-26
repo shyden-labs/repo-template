@@ -96,6 +96,26 @@ jobs:
       # cache runs unchecked (read at its source, v9.0.0). So only the scanner zip is cached, and the next step checks
       # it against the SHA-256 SonarSource publishes before putting it where the action looks; a zip that fails is
       # downloaded fresh. ~/.sonar/cache is not restored (Shyden, 2026-12-26; shyden-labs/repo-template#469).
+      # Dependabot moves the scan action's tag but not the two values above. The runner downloads every action the
+      # job uses before its first step, so the action's own sonar-scanner-version file is there to compare them with
+      # (shyden-labs/repo-template#479).
+      - name: The pinned Sonar scanner matches the scan action's own
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$GITHUB_WORKSPACE"/../../_actions/SonarSource/sonarqube-scan-action/*/sonar-scanner-version)
+          if [ "${#files[@]}" != 1 ]; then
+            echo "::error title=sonarcloud::Expected one copy of the scan action's sonar-scanner-version file on the runner, found ${#files[@]}"
+            exit 1
+          fi
+          version="$(sed -n 's/^sonar-scanner-version=//p' "${files[0]}")"
+          sha="$(sed -n 's/^sonar-scanner-sha-linux-x64=//p' "${files[0]}")"
+          if [ "$version" != "$SONAR_SCANNER_VERSION" ] || [ "$sha" != "$SONAR_SCANNER_SHA256" ]; then
+            echo "::error title=sonarcloud::The pinned Sonar scanner is $SONAR_SCANNER_VERSION (SHA-256 $SONAR_SCANNER_SHA256), but the scan action names $version (SHA-256 $sha): set SONAR_SCANNER_VERSION and SONAR_SCANNER_SHA256 to the action's"
+            exit 1
+          fi
+          echo "The pinned Sonar scanner $version matches the scan action's own"
       - name: Restore the Sonar scanner
         uses: actions/cache@v6.1.0
         timeout-minutes: 5
