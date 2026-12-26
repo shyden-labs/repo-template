@@ -1,15 +1,17 @@
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server } from 'node:http';
+import type { Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { httpsStandIn } from './https-stand-in.ts';
 
 /**
- * The template's Node download (shyden-labs/repo-template#415): the real script, downloading over real HTTP from
- * a local server standing in for nodejs.org. A failed download is tried again inside its own step, a pause apart,
+ * The template's Node download (shyden-labs/repo-template#415): the real script, downloading over real HTTPS from
+ * a local server standing in for nodejs.org, and refusing a redirect to plain HTTP (shyden-labs/repo-template#480). A failed download is tried again inside its own step, a pause apart,
  * each failure named, and fails at a stated limit (Shyden, 2026-12-13).
  */
 const VERSION = '26.15.1';
@@ -18,8 +20,14 @@ const FILE = `node-v${VERSION}-linux-x64.tar.gz`;
 let work: string;
 let tarball: Buffer;
 let sums: string;
-let server: Server;
+let server: HttpsServer;
+let certificate: string;
 let requests: string[];
+/** A plain-HTTP server serving the same files, and what it was asked for. */
+let plain: Server;
+let plainRequests: string[];
+/** When set, the HTTPS server redirects every request to this address. */
+let redirectTo: string | null;
 /** How many tarball requests are refused before one is served. */
 let refusals: number;
 
@@ -36,7 +44,8 @@ function fetchNode(os = 'Linux'): Promise<Result> {
       RUNNER_TEMP: work,
       RUNNER_OS: os,
       RUNNER_ARCH: 'X64',
-      NODE_DIST: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      NODE_DIST: `https://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      CURL_CA_BUNDLE: certificate,
       NODE_DOWNLOAD_PAUSE: '0',
     },
   });
@@ -62,18 +71,29 @@ beforeEach(async () => {
   tarball = readFileSync(join(work, FILE));
   sums = `${'0'.repeat(64)}  node-v${VERSION}.pkg\n${createHash('sha256').update(tarball).digest('hex')}  ${FILE}\n`;
   requests = [];
+  plainRequests = [];
   refusals = 0;
-  server = createServer((request, response) => {
-    requests.push(request.url ?? '');
+  redirectTo = null;
+  const files: RequestListener = (request, response) => {
     if (request.url === `/v${VERSION}/SHASUMS256.txt`) response.end(sums);
     else if (request.url === `/v${VERSION}/${FILE}` && refusals-- <= 0) response.end(tarball);
     else response.writeHead(503).end();
+  };
+  ({ server, certificate } = await httpsStandIn(work, (request, response) => {
+    requests.push(request.url ?? '');
+    if (redirectTo === null) files(request, response);
+    else response.writeHead(302, { location: `${redirectTo}${request.url ?? ''}` }).end();
+  }));
+  plain = createServer((request, response) => {
+    plainRequests.push(request.url ?? '');
+    files(request, response);
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve));
 });
 
 afterEach(async () => {
   await new Promise((resolve) => server.close(resolve));
+  await new Promise((resolve) => plain.close(resolve));
   rmSync(work, { recursive: true, force: true });
 });
 
@@ -126,5 +146,14 @@ describe('fetch-node.sh', () => {
     expect(output).toContain(`Node ${VERSION} is already in the tool cache`);
     expect(code).toBe(0);
     expect(requests).toEqual([]);
+  });
+
+  it('refuses a redirect to plain HTTP and installs nothing', async () => {
+    redirectTo = `http://127.0.0.1:${(plain.address() as AddressInfo).port}`;
+    const { code, output } = await fetchNode();
+    expect(code).toBe(1);
+    expect(output).toContain(`::error title=fetch-node::Node ${VERSION} could not be downloaded in 3 tries`);
+    expect(plainRequests).toEqual([]);
+    expect(existsSync(`${installed()}.complete`)).toBe(false);
   });
 });
