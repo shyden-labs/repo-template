@@ -49,4 +49,22 @@ describe('browsers.yml', () => {
     expect(step?.run).toContain('name=browsers-results-$RUNNER_LABEL-${SCRIPT//:/-}"');
     expect(named("The failed tests' results")?.with?.['name']).toBe('${{ steps.results.outputs.name }}');
   });
+
+  it('reads no Playwright config when the call names its browsers, which are then all it installs (shyden-labs/repo-template#467)', () => {
+    expect(named('The channels the suite names')?.if).toBe("${{ inputs.browsers == '' }}");
+  });
+
+  it('reads the config the call names, and playwright.config.* when it names none (shyden-labs/repo-template#467)', () => {
+    expect(inputs['config']?.default).toBe('');
+    const step = named('The channels the suite names');
+    expect(step?.env).toMatchObject({ CONFIG: '${{ inputs.config }}' });
+    expect(step?.run).toContain('if [ -n "$CONFIG" ]; then');
+    expect(step?.run).toContain('No $CONFIG in ${PWD}');
+    expect(step?.run).toContain('No playwright.config.{ts,mts,js,mjs,cjs} in ${PWD}');
+  });
+
+  it('is told in the adopting guide how a suite with another config name runs (shyden-labs/repo-template#467)', () => {
+    const guide = readFileSync('docs/adopting.md', 'utf8');
+    expect(guide).toContain('A suite whose Playwright config is not named `playwright.config.*` gives its file as `config`');
+  });
 });
