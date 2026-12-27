@@ -159,36 +159,15 @@ jobs:
           ')"
           echo "channels=$channels" >> "$GITHUB_OUTPUT"
           echo "Branded channels: ${channels:-none}"
+      # Each try of each install has its own limit, so a stalled download is named and tried again; three tries of
+      # one install fit well inside the step's limit (scripts/install-browsers.sh, shyden-labs/repo-template#492).
       - name: Install the browsers
         timeout-minutes: 20
         env:
           CHANNELS: ${{ steps.channels.outputs.channels }}
           BROWSERS: ${{ inputs.browsers }}
-        run: |
-          # A failed download is tried again within this step, 30 s apart, and fails at the third (the download rule).
-          try() {
-            local what="$1"; shift
-            for attempt in 1 2 3; do
-              if out="$("$@" 2>&1)"; then echo "$out"; return 0; fi
-              echo "$out"
-              # A branded channel already on the runner is not reinstalled: Playwright refuses without --force.
-              if grep -q "is already installed on the system" <<<"$out"; then echo "$what is already installed"; return 0; fi
-              echo "::warning::Installing $what, try $attempt of 3, failed"
-              [ "$attempt" = 3 ] || sleep 30
-            done
-            echo "::error title=browsers::$what could not be installed in 3 tries"
-            return 1
-          }
-          if [ -n "$BROWSERS" ]; then
-            for browser in $BROWSERS; do
-              try "$browser" ./node_modules/.bin/playwright install --with-deps "$browser"
-            done
-            exit 0
-          fi
-          try "Playwright's browsers" ./node_modules/.bin/playwright install --with-deps
-          for channel in $CHANNELS; do
-            try "the $channel channel" ./node_modules/.bin/playwright install --with-deps "$channel"
-          done
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: bash "$TEMPLATE_ROOT/scripts/install-browsers.sh"
       - name: Set up what the suite needs
         if: ${{ inputs.setup-command != '' }}
         env:
