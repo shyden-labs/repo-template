@@ -7,8 +7,9 @@
  *   npm run workflow-lint -- <file or folder>...
  *
  * A folder is read for every .yml and .yaml file in it, its subfolders included. A `$/` or `./` reusable workflow
- * or action is read from the repository; a remote one from raw.githubusercontent.com, once per run, where a failed
- * read is tried again up to 3 times, 15 s apart, and then fails the run naming it. Known gap (measured 2026-12-07): the checker does not flag `matrix.*` in a job with no matrix.
+ * or action is read from the repository; a remote one once per run, through the authenticated contents API when
+ * GITHUB_TOKEN is set and from raw.githubusercontent.com when not, where a failed read is tried 5 times with
+ * exponential backoff and jitter (about 5 minutes) and then fails the run naming it. Known gap (measured 2026-12-07): the checker does not flag `matrix.*` in a job with no matrix.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -21,61 +22,97 @@ import { runIfEntry } from '../cli.ts';
 import { toolPath } from '../tools.ts';
 
 const RAW = 'https://raw.githubusercontent.com';
+const API = 'https://api.github.com';
+
+/** A file in a repository on GitHub at a ref. */
+interface Remote {
+  owner: string;
+  repo: string;
+  ref: string;
+  path: string;
+}
+
+/**
+ * Where a remote file is read, and how. With the job's token, through the authenticated contents API, whose rate
+ * limit is higher than an unauthenticated download's ("Rate limits for the REST API"); the raw media type answers
+ * the file itself. With none, from raw.githubusercontent.com (shyden-labs/repo-template#486).
+ */
+function locate(file: Remote): { url: string; init?: RequestInit } {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return { url: [RAW, file.owner, file.repo, file.ref, file.path].join('/') };
+  return {
+    url: `${API}/repos/${file.owner}/${file.repo}/contents/${file.path}?ref=${file.ref}`,
+    init: {
+      headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+    },
+  };
+}
 
 /** Replaces each `${{ }}` with a plain word shellcheck reads as text, keeping every line where it was. */
 export function placeholdExpressions(script: string): string {
   return script.replace(/\$\{\{[\s\S]*?\}\}/g, (expression) => `GHA_EXPR${'\n'.repeat(expression.split('\n').length - 1)}`);
 }
 
-/** Reads the text at a URL: undefined on a 404. */
-type Read = (url: string) => Promise<string | undefined>;
+/** Reads a remote file: its URL and text, the text undefined on a 404. */
+type Read = (file: Remote) => Promise<{ url: string; text: string | undefined }>;
 
-const TRIES = 3;
-const PAUSE_MS = 15_000;
+const TRIES = 5;
+/** The first pause; each next one doubles: 20, 40, 80 and 160 s, so an outage of 5 minutes passes. */
+const FIRST_PAUSE_MS = 20_000;
+/** The most added to a pause at random, as a share of it. */
+const JITTER = 0.25;
 
-/** One read of a URL: its text, undefined on a 404, or why it failed. */
-async function readOnce(url: string): Promise<{ text?: string | undefined; failed?: string }> {
+/** One read: the text, undefined on a 404, or why it failed, as `HTTP 503` or the error's message. */
+async function readOnce(url: string, init: RequestInit | undefined): Promise<{ text?: string | undefined; failed?: string }> {
   try {
-    const answer = await fetch(url);
+    const answer = await (init === undefined ? fetch(url) : fetch(url, init));
     if (answer.ok) return { text: await answer.text() };
     if (answer.status === 404) return {};
-    return { failed: `answered HTTP ${answer.status}` };
+    return { failed: `HTTP ${answer.status}` };
   } catch (error) {
-    return { failed: `failed: ${(error as Error).message}` };
+    return { failed: (error as Error).message };
   }
 }
 
 /**
- * A reader for one run. A failed read is a failed download, so it is tried again, up to 3 times, 15 s apart, each
- * failed try named as a warning, and throws naming the URL at the third (Shyden, 2026-12-13); a 404 is an answer, not
- * tried again. Each URL is read once and its answer reused (shyden-labs/repo-template#471).
+ * A reader for one run. A failed read is a failed download, so it is tried again (Shyden, 2026-12-13), 5 times with
+ * exponential backoff and jitter (AWS Builders' Library, "Timeouts, retries, and backoff with jitter";
+ * shyden-labs/repo-template#486), each failed try named as a warning, and throws naming the URL, the cause and the
+ * tries after the last; a 404 is an answer, not tried again. Each URL is read once and its answer reused
+ * (shyden-labs/repo-template#471).
  */
-function reader(pause: (ms: number) => Promise<unknown>): Read {
+function reader(pause: (ms: number) => Promise<unknown>, random: () => number): Read {
   const answers = new Map<string, Promise<string | undefined>>();
-  const tryRead = async (url: string): Promise<string | undefined> => {
+  const tryRead = async (url: string, init: RequestInit | undefined): Promise<string | undefined> => {
     let failed = '';
     for (let attempt = 1; attempt <= TRIES; attempt++) {
-      if (attempt > 1) await pause(PAUSE_MS);
-      const result = await readOnce(url);
+      if (attempt > 1) {
+        const base = FIRST_PAUSE_MS * 2 ** (attempt - 2);
+        await pause(base + Math.round(base * JITTER * random()));
+      }
+      const result = await readOnce(url, init);
       if (result.failed === undefined) return result.text;
       failed = result.failed;
-      if (attempt < TRIES) process.stdout.write(`::warning::reading ${url} ${failed}, try ${attempt} of ${TRIES}\n`);
+      const answered = failed.startsWith('HTTP ') ? `answered ${failed}` : `failed: ${failed}`;
+      process.stdout.write(`::warning::reading ${url} ${answered}, try ${attempt} of ${TRIES}\n`);
     }
-    throw new Error(`reading ${url} ${failed} in ${TRIES} tries`);
+    throw new Error(`${url} could not be read (${failed} after ${TRIES} tries)`);
   };
-  return (url) => {
+  return async (file) => {
+    const { url, init } = locate(file);
     let answer = answers.get(url);
     if (answer === undefined) {
-      answer = tryRead(url);
+      answer = tryRead(url, init);
       answers.set(url, answer);
     }
-    return answer;
+    return { url, text: await answer };
   };
 }
 
-/** The first of action.yml and action.yaml found in a folder at a URL. */
-async function fetchActionFile(read: Read, folder: string): Promise<string | undefined> {
-  return (await read(`${folder}/action.yml`)) ?? read(`${folder}/action.yaml`);
+/** The first of action.yml and action.yaml found in a remote folder. */
+async function fetchActionFile(read: Read, folder: Omit<Remote, 'path'> & { path?: string }): Promise<string | undefined> {
+  const at = (name: string) => ({ ...folder, path: folder.path === undefined ? name : `${folder.path}/${name}` });
+  return (await read(at('action.yml'))).text ?? (await read(at('action.yaml'))).text;
 }
 
 /**
@@ -85,7 +122,12 @@ async function fetchActionFile(read: Read, folder: string): Promise<string | und
 function actionsMetadataProvider(read: Read, failures: string[]): ActionsMetadataProvider {
   return {
     async fetchActionMetadata(action) {
-      const folder = [RAW, action.owner, action.name, action.ref, ...(action.path === undefined ? [] : [action.path])].join('/');
+      const folder = {
+        owner: action.owner,
+        repo: action.name,
+        ref: action.ref,
+        ...(action.path === undefined ? {} : { path: action.path }),
+      };
       try {
         const text = await fetchActionFile(read, folder);
         return text === undefined ? undefined : (parse(text) as Awaited<ReturnType<ActionsMetadataProvider['fetchActionMetadata']>>);
@@ -97,14 +139,23 @@ function actionsMetadataProvider(read: Read, failures: string[]): ActionsMetadat
   };
 }
 
-/** Reads a `./` or `$/` file from the repository, and a remote one from its repository on GitHub. */
-const fileProvider = (read: Read) => ({
+/**
+ * Reads a `./` or `$/` file from the repository, and a remote one from its repository on GitHub. The checker turns a
+ * throw here into "Unable to find reusable workflow", so a failed read is also kept in `failures`, which name the cause
+ * (shyden-labs/repo-template#486).
+ */
+const fileProvider = (read: Read, failures: string[]) => ({
   async getFileContent(ref: { path: string } | { owner: string; repository: string; path: string; version: string }) {
     if (!('repository' in ref)) return { name: ref.path, content: readFileSync(ref.path, 'utf8') };
-    const url = [RAW, ref.owner, ref.repository, ref.version, ref.path].join('/');
-    const content = await read(url);
-    if (content === undefined) throw new Error(`no file at ${url}`);
-    return { name: url, content };
+    let answer: Awaited<ReturnType<Read>>;
+    try {
+      answer = await read({ owner: ref.owner, repo: ref.repository, ref: ref.version, path: ref.path });
+    } catch (error) {
+      failures.push((error as Error).message);
+      throw error;
+    }
+    if (answer.text === undefined) throw new Error(`no file at ${answer.url}`);
+    return { name: answer.url, content: answer.text };
   },
 });
 
@@ -189,12 +240,15 @@ async function lintFile(read: Read, file: string): Promise<string[]> {
   const text = readFileSync(file, 'utf8');
   const failures: string[] = [];
   const diagnostics = await validate(TextDocument.create(file, 'yaml', 1, text), {
-    fileProvider: fileProvider(read),
+    fileProvider: fileProvider(read, failures),
     actionsMetadataProvider: actionsMetadataProvider(read, failures),
   });
+  // A failed read already names why the checker could not find the reusable workflow.
+  const shown =
+    failures.length === 0 ? diagnostics : diagnostics.filter((d) => !messageText(d.message).startsWith('Unable to find reusable workflow'));
   const findings = [
     ...failures.map((failure) => `${file}: ${failure}`),
-    ...diagnostics.map((d) => `${file}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${messageText(d.message)}`),
+    ...shown.map((d) => `${file}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${messageText(d.message)}`),
   ];
   for (const step of runSteps(text)) {
     findings.push(...shellcheckStep(file, step));
@@ -244,7 +298,11 @@ async function lintFiles(read: Read, files: string[]): Promise<string[]> {
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-export async function main(args: string[], pause: (ms: number) => Promise<unknown> = sleep): Promise<number> {
+export async function main(
+  args: string[],
+  pause: (ms: number) => Promise<unknown> = sleep,
+  random: () => number = Math.random,
+): Promise<number> {
   const say = (line: string) => process.stdout.write(`${line}\n`);
   if (args.length === 0) {
     say('usage: npm run workflow-lint -- <file or folder>...');
@@ -264,7 +322,7 @@ export async function main(args: string[], pause: (ms: number) => Promise<unknow
     }
     files.push(...found);
   }
-  const findings = [...missing, ...(await lintFiles(reader(pause), files))];
+  const findings = [...missing, ...(await lintFiles(reader(pause, random), files))];
   findings.forEach(say);
   say(
     findings.length === 0 ? `workflow-lint: ${plural(files.length, 'file')} clean` : `workflow-lint: ${plural(findings.length, 'finding')}`,

@@ -76,6 +76,8 @@ beforeEach(() => {
       );
     }),
   );
+  // No token by default: reads go to raw.githubusercontent.com unless a case sets one.
+  vi.stubEnv('GITHUB_TOKEN', '');
   shellcheck.mockReturnValue({ status: 0, stdout: '{"comments":[]}', stderr: '' } as ReturnType<typeof spawnSync>);
   checker.mockReset();
   checker.mockResolvedValue([]);
@@ -86,6 +88,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -177,8 +180,10 @@ describe('the workflow checker', () => {
   });
 
   // The checker swallows an error its action reader throws and checks nothing (measured 2026-12-08: a 503 passed).
-  // A failed read is a failed download, tried again 3 times, 15 s apart (Shyden, 2026-12-13; shyden-labs/repo-template#471).
-  it('fails naming the URL and the answer when every try of reading an action.yml errs, never skipping it', async () => {
+  // A failed read is a failed download, tried again (Shyden, 2026-12-13; shyden-labs/repo-template#471): 5 tries,
+  // with exponential backoff and jitter (AWS Builders' Library, "Timeouts, retries, and backoff with jitter"), so an
+  // outage of 5 minutes passes (shyden-labs/repo-template#486: a 503 outlasted 3 tries 15 s apart).
+  it('fails naming the URL, the answer and the tries when every try of reading an action.yml errs, logging each try', async () => {
     const tries = vi.fn((url: string) => Promise.resolve({ ok: false, status: 503, url, text: () => Promise.resolve('') }));
     vi.stubGlobal('fetch', tries);
     files = { '.github/workflows/ci.yml': CLEAN };
@@ -186,13 +191,92 @@ describe('the workflow checker', () => {
       expect(await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' })).toBeUndefined();
       return [];
     });
-    expect(await main(['.github/workflows/ci.yml'], pause)).toBe(1);
+    expect(await main(['.github/workflows/ci.yml'], pause, () => 0)).toBe(1);
     const url = 'https://raw.githubusercontent.com/acme/thing/v1/action.yml';
-    expect(tries.mock.calls.map(([called]) => called)).toEqual([url, url, url]);
-    expect(pauses).toEqual([15_000, 15_000]);
-    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 1 of 3\n`);
-    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 2 of 3\n`);
-    expect(out).toContain(`.github/workflows/ci.yml: reading ${url} answered HTTP 503 in 3 tries\n`);
+    expect(tries.mock.calls.map(([called]) => called)).toEqual([url, url, url, url, url]);
+    expect(pauses).toEqual([20_000, 40_000, 80_000, 160_000]);
+    for (const attempt of [1, 2, 3, 4, 5]) {
+      expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try ${attempt} of 5\n`);
+    }
+    expect(out).toContain(`.github/workflows/ci.yml: ${url} could not be read (HTTP 503 after 5 tries)\n`);
+  });
+
+  it('adds up to a quarter of each pause at random, so many runs do not try again at the same moment', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve('') })),
+    );
+    files = { '.github/workflows/ci.yml': CLEAN };
+    checker.mockImplementation(async (_document, config) => {
+      await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' });
+      return [];
+    });
+    expect(await main(['.github/workflows/ci.yml'], pause, () => 1)).toBe(1);
+    expect(pauses).toEqual([25_000, 50_000, 100_000, 200_000]);
+  });
+
+  it('names a read that never answered by its error once every try has failed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('fetch failed'))),
+    );
+    files = { '.github/workflows/ci.yml': CLEAN };
+    checker.mockImplementation(async (_document, config) => {
+      await config?.actionsMetadataProvider?.fetchActionMetadata({ owner: 'acme', name: 'thing', ref: 'v1' });
+      return [];
+    });
+    expect(await main(['.github/workflows/ci.yml'], pause, () => 0)).toBe(1);
+    expect(out).toContain(
+      '.github/workflows/ci.yml: https://raw.githubusercontent.com/acme/thing/v1/action.yml could not be read (fetch failed after 5 tries)\n',
+    );
+  });
+
+  // GitHub documents authenticated REST reads for higher rate limits than unauthenticated downloads ("Rate limits for
+  // the REST API"); the raw media type answers the file itself ("REST API endpoints for repository contents").
+  it('reads through the authenticated contents API when the job has a token', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'ghs_test');
+    const calls: [string, RequestInit | undefined][] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        calls.push([url, init]);
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve('on: workflow_call\n') });
+      }),
+    );
+    const { files: reader } = await readers();
+    expect(await reader.getFileContent({ owner: 'acme', repository: 'ci', version: 'v1', path: '.github/workflows/r.yml' })).toEqual({
+      name: 'https://api.github.com/repos/acme/ci/contents/.github/workflows/r.yml?ref=v1',
+      content: 'on: workflow_call\n',
+    });
+    expect(calls).toEqual([
+      [
+        'https://api.github.com/repos/acme/ci/contents/.github/workflows/r.yml?ref=v1',
+        { headers: { Accept: 'application/vnd.github.raw+json', Authorization: 'Bearer ghs_test', 'X-GitHub-Api-Version': '2022-11-28' } },
+      ],
+    ]);
+  });
+
+  // Measured 2026-12-27 (shyden-labs/playwright-devices#232): after a 503 the checker reported "Unable to find
+  // reusable workflow", hiding the cause.
+  it('names a remote reusable workflow it could not read, in place of the checker\'s "Unable to find reusable workflow"', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve('') })),
+    );
+    files = { '.github/workflows/ci.yml': CLEAN };
+    checker.mockImplementation(async (_document, config) => {
+      await config?.fileProvider
+        ?.getFileContent({ owner: 'acme', repository: 'ci', version: 'v1', path: '.github/workflows/r.yml' })
+        .catch(() => undefined);
+      return [diagnostic(23, 10, 'Unable to find reusable workflow'), diagnostic(4, 4, "Unexpected value 'bogus'")];
+    });
+    expect(await main(['.github/workflows/ci.yml'], pause, () => 0)).toBe(1);
+    const text = out.join('');
+    expect(text).toContain(
+      '.github/workflows/ci.yml: https://raw.githubusercontent.com/acme/ci/v1/.github/workflows/r.yml could not be read (HTTP 503 after 5 tries)\n',
+    );
+    expect(text).toContain(".github/workflows/ci.yml:5:5: Unexpected value 'bogus'\n");
+    expect(text).not.toContain('Unable to find reusable workflow');
   });
 
   it('passes when a later try of a failed read succeeds, and tries a read that never answered again too', async () => {
@@ -214,9 +298,10 @@ describe('the workflow checker', () => {
       });
       return [];
     });
-    expect(await main(['.github/workflows/ci.yml'], pause)).toBe(0);
-    expect(out).toContain(`::warning::reading ${url} failed: fetch failed, try 1 of 3\n`);
-    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 2 of 3\n`);
+    expect(await main(['.github/workflows/ci.yml'], pause, () => 0)).toBe(0);
+    expect(out).toContain(`::warning::reading ${url} failed: fetch failed, try 1 of 5\n`);
+    expect(out).toContain(`::warning::reading ${url} answered HTTP 503, try 2 of 5\n`);
+    expect(pauses).toEqual([20_000, 40_000]);
   });
 
   it('reads each URL once in a run, however many files and steps use it (shyden-labs/repo-template#471)', async () => {
