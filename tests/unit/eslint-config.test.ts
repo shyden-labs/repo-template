@@ -13,6 +13,7 @@ interface Manifest {
   dependencies: Record<string, string>;
   peerDependencies: Record<string, string>;
   files: string[];
+  publishConfig?: Record<string, string>;
 }
 const manifest = JSON.parse(readFileSync('packages/eslint-config/package.json', 'utf8')) as Manifest;
 const root = JSON.parse(readFileSync('package.json', 'utf8')) as { prettier?: unknown; devDependencies: Record<string, string> };
@@ -91,6 +92,12 @@ describe("the package's manifest", () => {
   it("is where repo-template's own rules come from: the root lists neither", () => {
     expect(Object.keys(root.devDependencies)).not.toContain('@eslint/js');
     expect(Object.keys(root.devDependencies)).not.toContain('typescript-eslint');
+  });
+
+  // A scoped package is private unless its manifest says otherwise, and a private one needs a paid npm plan
+  // (measured 2026-12-27: E402; shyden-labs/repo-template#488).
+  it('is published public, whoever publishes it', () => {
+    expect(manifest.publishConfig).toEqual({ access: 'public' });
   });
 
   it("carries the repository's licence", () => {
