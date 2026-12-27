@@ -228,7 +228,7 @@ Around all environments:
   point-in-time recovery; 7 days on the free plan, per Cloudflare's docs);
   migrations run before the new build goes live (expand-and-contract), and a failed one is restored from
   that bookmark.
-- One deploy at a time per environment (GitHub concurrency groups with `queue: max`, never cancelling a running or waiting deploy; shyden-labs/repo-template#389).
+- One deploy at a time per environment (GitHub concurrency groups with `queue: max`, never cancelling a running or waiting deploy; shyden-labs/repo-template#389). The self-test's fixture environment, which deploys nothing real, queues per run instead, through the TEST-side workflows' `concurrency-group` input; PROD's group cannot be changed (shyden-labs/repo-template#473).
 
 ### Releases
 

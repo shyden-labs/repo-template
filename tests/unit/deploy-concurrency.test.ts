@@ -15,19 +15,18 @@ interface Job {
   concurrency?: { group?: string; 'cancel-in-progress'?: boolean; queue?: string };
 }
 interface Workflow {
-  jobs: Record<string, Job>;
+  on?: { workflow_call?: { inputs?: Record<string, { type?: string; default?: string }> } };
+  jobs: Record<string, Job & { uses?: string; with?: Record<string, string> }>;
 }
 
 const jobsOf = (file: string): Record<string, Job> => (parse(readFileSync(file, 'utf8')) as Workflow).jobs;
 
+// PROD's queue is never overridable: these take no concurrency-group (shyden-labs/repo-template#473).
 describe.each([
-  ['.github/workflows/deploy-test.yml', 'deploy', '${{ inputs.environment }}'],
   ['.github/workflows/promote-prod.yml', 'deploy', '${{ inputs.prod-environment }}'],
   ['.github/workflows/promote-prod.yml', 'rollback', '${{ inputs.prod-environment }}'],
-  ['.github/workflows/deploy-test-extension.yml', 'deploy', '${{ inputs.environment }}'],
   ['.github/workflows/promote-extension-prod.yml', 'deploy', '${{ inputs.prod-environment }}'],
   ['.github/workflows/promote-extension-prod.yml', 'rollback', '${{ inputs.prod-environment }}'],
-  ['.github/workflows/deploy-worker.yml', 'deploy', '${{ inputs.environment }}'],
 ])('%s, job %s', (file, name, environment) => {
   const job = jobsOf(file)[name];
 
@@ -38,6 +37,51 @@ describe.each([
   it('queues behind every deploy to that environment, never cancelling a running or waiting one', () => {
     expect(job?.concurrency).toEqual({ group: `deploy-${environment}`, 'cancel-in-progress': false, queue: 'max' });
   });
+});
+
+// A TEST-side deploy queues on its environment unless the call names another group: the self-test's fixture
+// cases deploy nothing real, so each run queues on its own and pull requests no longer wait for each other
+// (shyden-labs/repo-template#473; GitHub Docs: a job's concurrency may read `inputs`).
+const testSide = [
+  '.github/workflows/deploy-test.yml',
+  '.github/workflows/deploy-test-extension.yml',
+  '.github/workflows/deploy-worker.yml',
+];
+
+describe.each(testSide)('%s, job deploy', (file) => {
+  const workflow = parse(readFileSync(file, 'utf8')) as Workflow;
+  const job = workflow.jobs['deploy'];
+
+  it('deploys in its environment', () => {
+    expect(job?.environment).toBe('${{ inputs.environment }}');
+  });
+
+  it('queues behind every deploy to that environment unless the call names a group, cancelling none (shyden-labs/repo-template#473)', () => {
+    expect(workflow.on?.workflow_call?.inputs?.['concurrency-group']).toMatchObject({ type: 'string', default: '' });
+    expect(job?.concurrency).toEqual({
+      group: "${{ inputs.concurrency-group || format('deploy-{0}', inputs.environment) }}",
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
+  });
+});
+
+describe('self-test.yml', () => {
+  const calls = Object.entries((parse(readFileSync('.github/workflows/self-test.yml', 'utf8')) as Workflow).jobs).filter(([, job]) =>
+    testSide.some((file) => job.uses === `$/${file}`),
+  );
+
+  it('calls the TEST-side deploy workflows', () => {
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
+  it.each(calls.map(([name]) => name))(
+    'queues %s on its own run, never on another pull request (shyden-labs/repo-template#473)',
+    (name) => {
+      const job = calls.find(([n]) => n === name)?.[1];
+      expect(job?.with?.['concurrency-group']).toBe('self-test-${{ github.run_id }}');
+    },
+  );
 });
 
 // A preview's deploy and its removal never overlap, and different previews never wait for each other

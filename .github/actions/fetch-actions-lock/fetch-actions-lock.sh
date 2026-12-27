@@ -10,7 +10,7 @@ set -uo pipefail
 asset=linux-amd64
 pause="${LOCK_DOWNLOAD_PAUSE:-15}"
 tries=3
-request=(curl --fail --silent --show-error --location --connect-timeout 10 --max-time 60)
+request=(curl --proto '=https' --fail --silent --show-error --location --connect-timeout 10 --max-time 60)
 
 # Runs a command at most three times: again <what it does> <the error after the last try> <command>...
 again() {

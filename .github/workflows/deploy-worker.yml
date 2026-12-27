@@ -5,6 +5,10 @@ name: deploy-worker
 on:
   workflow_call:
     inputs:
+      concurrency-group:
+        description: The deploy's concurrency group; empty for `deploy-<environment>`, one deploy at a time. Only the self-test names one, for its fixture environment, which deploys nothing real (shyden-labs/repo-template#473).
+        type: string
+        default: ''
       environment:
         description: The GitHub environment deployed to.
         type: string
@@ -55,7 +59,7 @@ jobs:
     name: deploy
     environment: ${{ inputs.environment }}
     concurrency:
-      group: deploy-${{ inputs.environment }}
+      group: ${{ inputs.concurrency-group || format('deploy-{0}', inputs.environment) }}
       cancel-in-progress: false
       queue: max
     permissions:

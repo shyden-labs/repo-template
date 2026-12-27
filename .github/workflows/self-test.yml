@@ -256,8 +256,32 @@ jobs:
       working-directory: tests/fixtures/ci/browsers-pass
       cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # A suite whose Playwright config is not named playwright.config.*, called with the browsers it needs: the
+  # config is not read, so it runs (shyden-labs/repo-template#467).
+  browsers-config-named:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-config-named
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      browsers: chromium
+
+  # The same suite called with its config's name and no browsers: browsers.yml reads that config for its channels,
+  # so it runs (shyden-labs/repo-template#467).
+  browsers-config-input:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-config-named
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      config: playwright.desktop.config.mjs
+
   assert-browsers:
-    needs: [browsers-cold, browsers-warm]
+    needs: [browsers-cold, browsers-warm, browsers-config-named, browsers-config-input]
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -284,6 +308,24 @@ jobs:
             echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
           fi
           exit "$status"
+      - name: browsers.yml ran a suite whose config has another name
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.browsers-config-named.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-config-named::browsers.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: browsers.yml read the config the call named
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ needs.browsers-config-input.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test browsers-config-input::browsers.yml ended $RESULT, expected success"
+            exit 1
+          fi
 
   # The same suite, told by its setup command to expect a heading the page does not have, so it fails only when what the
   # setup wrote reached the tests, and a failed suite's results are there to keep (shyden-labs/repo-template#421).
@@ -363,7 +405,7 @@ jobs:
           id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .id')"
           for attempt in 1 2 3; do
-            curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
+            curl --proto '=https' --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
               --output "$RUNNER_TEMP/browsers-mac.log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" && exit 0
             echo "::warning::Downloading job $id's log, try $attempt of 3, failed"
             [ "$attempt" = 3 ] || sleep 15
@@ -822,6 +864,7 @@ jobs:
       id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
     uses: $/.github/workflows/deploy-test-extension.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -852,6 +895,7 @@ jobs:
       id-token: write # the Google sign-in, skipped here: the fixture environment names no provider
     uses: $/.github/workflows/deploy-test-extension.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.extension-build-b.outputs.artifact-id }}
       sha256: ${{ needs.extension-build-b.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -942,6 +986,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -969,6 +1014,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -989,6 +1035,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1009,6 +1056,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: '0000000000000000000000000000000000000000000000000000000000000000'
       environment: self-test-fixture-test
@@ -1032,6 +1080,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1056,6 +1105,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -1076,6 +1126,7 @@ jobs:
       attestations: read
     uses: $/.github/workflows/deploy-test.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       artifact-id: ${{ needs.build-release.outputs.artifact-id }}
       sha256: ${{ needs.build-release.outputs.sha256 }}
       environment: self-test-fixture-test
@@ -2132,6 +2183,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/deploy-worker.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       environment: ''
       migrate-command: node_modules/.bin/cf d1 migrations apply uuid --dry-run
       deploy-command: cd workers/front-door && ../../node_modules/.bin/cf deploy --dry-run
@@ -2144,6 +2196,7 @@ jobs:
       contents: read
     uses: $/.github/workflows/deploy-worker.yml
     with:
+      concurrency-group: self-test-${{ github.run_id }}
       environment: ''
       deploy-command: echo deployed
       smoke-command: 'echo "::error title=fixture::smoke failed"; exit 1'

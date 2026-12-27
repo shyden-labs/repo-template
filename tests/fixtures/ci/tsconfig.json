@@ -4,6 +4,6 @@
   "compilerOptions": {
     "lib": ["es2024", "dom"]
   },
-  "include": ["visual-*/**/*.mjs", "browsers-pass/**/*.mjs"],
-  "exclude": ["visual-*/node_modules", "browsers-pass/node_modules"]
+  "include": ["visual-*/**/*.mjs", "browsers-pass/**/*.mjs", "browsers-config-named/**/*.mjs"],
+  "exclude": ["visual-*/node_modules", "browsers-pass/node_modules", "browsers-config-named/node_modules"]
 }

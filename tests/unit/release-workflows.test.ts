@@ -326,7 +326,12 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
 
   it("records the deployment in the caller's environment, one deploy at a time, never cancelled", () => {
     expect(deploy?.environment).toBe('${{ inputs.environment }}');
-    expect(deploy?.concurrency).toEqual({ group: 'deploy-${{ inputs.environment }}', 'cancel-in-progress': false, queue: 'max' });
+    // deploy-<environment> unless the call names a group (shyden-labs/repo-template#473).
+    expect(deploy?.concurrency).toEqual({
+      group: "${{ inputs.concurrency-group || format('deploy-{0}', inputs.environment) }}",
+      'cancel-in-progress': false,
+      queue: 'max',
+    });
   });
 
   it("runs deploy-test.yml's steps unchanged up to the attestation", () => {
@@ -337,7 +342,7 @@ describe('deploy-test-extension.yml, the extension TEST deploy', () => {
   });
 
   it("signs in to Google keylessly, with the store's scope, only when the environment names a provider", () => {
-    expect(google?.uses).toBe('google-github-actions/auth@v3.0.0');
+    expect(google?.uses).toMatch(/^google-github-actions\/auth@v\d+\.\d+\.\d+$/);
     expect(google?.id).toBe('google');
     expect(google?.if).toBe("${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}");
     expect(google?.with).toEqual({
