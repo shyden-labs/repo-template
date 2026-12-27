@@ -425,10 +425,66 @@ jobs:
           fi
           exit "$status"
 
+  # A browser that cannot be installed fails the call by name, after 3 tries (shyden-labs/repo-template#490). Playwright
+  # names no browser `no-such-browser`, so each try fails at once; the case costs the 2 pauses of 30 s between tries.
+  browsers-install-fail:
+    needs: browsers-cold
+    permissions:
+      contents: read
+    uses: $/.github/workflows/browsers.yml
+    with:
+      working-directory: tests/fixtures/ci/browsers-pass
+      cache-key-suffix: self-test-${{ github.run_id }}-${{ github.run_attempt }}
+      browsers: no-such-browser
+
+  assert-browsers-install-fail:
+    needs: browsers-install-fail
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: browsers.yml on browsers-install-fail ended failure
+        env:
+          RESULT: ${{ needs.browsers-install-fail.result }}
+        run: |
+          if [ "$RESULT" != failure ]; then
+            echo "::error title=self-test browsers-install-fail::browsers.yml ended $RESULT, expected failure"
+            exit 1
+          fi
+      - name: Take the call's log
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | endswith("browsers-install-fail / browsers")) | .id')"
+          for attempt in 1 2 3; do
+            curl --proto '=https' --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
+              --output "$RUNNER_TEMP/browsers-install-fail.log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" && exit 0
+            echo "::warning::Downloading job $id's log, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=self-test browsers-install-fail::job $id's log could not be downloaded in 3 tries"
+          exit 1
+      - name: Each try was warned, and the error names the browser
+        run: |
+          status=0
+          for attempt in 1 2 3; do
+            if ! grep -q "::warning::Installing no-such-browser, try $attempt of 3, failed" "$RUNNER_TEMP/browsers-install-fail.log"; then
+              echo "::error title=self-test browsers-install-fail::no warning for try $attempt of 3"; status=1
+            fi
+          done
+          # `[b]` keeps this file's own error titles free of another workflow's name (tests/unit/workflow-names.test.ts).
+          if ! grep -q '::error title=[b]rowsers::no-such-browser could not be installed in 3 tries' "$RUNNER_TEMP/browsers-install-fail.log"; then
+            echo "::error title=self-test browsers-install-fail::the error does not name no-such-browser"; status=1
+          fi
+          exit "$status"
+
   # The run's own browser cache is deleted once every call has used it, so self-test runs do not fill the
   # repository's cache space.
   browsers-cache-cleanup:
-    needs: [browsers-cold, browsers-warm, browsers-setup-fail, browsers-mac]
+    needs: [browsers-cold, browsers-warm, browsers-setup-fail, browsers-mac, browsers-install-fail]
     if: ${{ always() }}
     permissions:
       actions: write
@@ -2363,6 +2419,7 @@ jobs:
       - assert-browsers
       - assert-browsers-mac
       - assert-browsers-no-playwright
+      - assert-browsers-install-fail
       - assert-browsers-setup-fail
       - assert-build-release
       - assert-candidate-after
