@@ -142,6 +142,9 @@ jobs:
         env:
           TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
           EXISTING_PATHS: ${{ steps.files.outputs.found }}
+          # Remote workflows and actions are read through the authenticated contents API, whose rate limit is higher
+          # than an unauthenticated download's (shyden-labs/repo-template#486).
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           ~/.local/bin/shellcheck --version
           read -ra paths <<< "$EXISTING_PATHS"
