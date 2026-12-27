@@ -20,7 +20,8 @@ describe("the guide's loop that makes a project's entry files", () => {
   const guide = readFileSync('docs/adopting.md', 'utf8');
   const looped = /^for f in (.+); do$/m.exec(guide)?.[1]?.split(' ') ?? [];
   // An entry file starts runs by itself. A library writes its own, since the template's is also called (the guide says so).
-  const entries = files.filter((file) => !/^ {2}workflow_call:/m.test(read(file)));
+  // release-template.yml is the template's own release, which no project copies.
+  const entries = files.filter((file) => !/^ {2}workflow_call:/m.test(read(file)) && file !== 'release-template.yml');
 
   it.each(entries)('makes %s', (file) => {
     expect(looped).toContain(file);

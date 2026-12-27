@@ -1,0 +1,47 @@
+{
+  "name": "@shyden-labs/eslint-config",
+  "version": "0.6.0",
+  "description": "Shyden Labs' ESLint and Prettier settings, the same in every project.",
+  "keywords": [
+    "eslint",
+    "eslintconfig",
+    "prettier",
+    "prettier-config"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shyden-labs/repo-template.git",
+    "directory": "packages/eslint-config"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./prettier": {
+      "types": "./prettier.d.ts",
+      "default": "./prettier.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "prettier.js",
+    "prettier.d.ts",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": "^24.16.0 || >=26.3.0"
+  },
+  "dependencies": {
+    "@eslint/js": "10.0.1",
+    "typescript-eslint": "8.76.0"
+  },
+  "peerDependencies": {
+    "eslint": ">=10.0.0",
+    "prettier": ">=3.0.0",
+    "typescript": ">=5.9.0 <6.1.0"
+  }
+}

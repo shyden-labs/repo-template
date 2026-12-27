@@ -42,6 +42,12 @@ on:
         description: The login of the App whose sign-off counts; empty means the `RELEASE_APP_LOGIN` variable.
         type: string
         default: ''
+      device-signoff:
+        description: >-
+          Whether the gate asks for the device sign-off. False is for a package that runs on no device, such as the
+          template's own lint settings.
+        type: boolean
+        default: true
       required-checks:
         description: Comma-separated required checks; empty means the ones `main`'s ruleset names.
         type: string
@@ -61,8 +67,9 @@ env:
 jobs:
   gate:
     name: gate
-    # A release tag on the template itself releases no library (shyden-labs/repo-template#340).
-    if: ${{ github.event_name != 'push' || !github.event.repository.is_template }}
+    # A release tag on the template itself starts no library release here (shyden-labs/repo-template#340): there
+    # release-template.yml calls this file, and only a call has a working directory (shyden-labs/repo-template#391).
+    if: ${{ inputs.working-directory != '' || !github.event.repository.is_template }}
     permissions:
       contents: read # checkout, and the compare and rules reads
       checks: read # the required check runs
@@ -104,11 +111,14 @@ jobs:
           SIGNOFF_CONTEXT: ${{ inputs.signoff-context || 'release / device-sign-off' }}
           SIGNOFF_APP: ${{ inputs.signoff-app || vars.RELEASE_APP_LOGIN }}
           REQUIRED_CHECKS: ${{ inputs.required-checks }}
+          # Empty when a tag starts this workflow itself, so the sign-off is asked for.
+          DEVICE_SIGNOFF: ${{ inputs.device-signoff }}
         run: |
+          signoff=(--signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP")
+          if [ "$DEVICE_SIGNOFF" = false ]; then signoff=(--entry); fi
           extra=()
           if [ -n "$REQUIRED_CHECKS" ]; then extra=(--required-checks "$REQUIRED_CHECKS"); fi
-          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" \
-            --signoff-context "$SIGNOFF_CONTEXT" --signoff-app "$SIGNOFF_APP" "${extra[@]}"
+          node "$TEMPLATE_ROOT/scripts/release-gate.ts" "$GITHUB_REPOSITORY" "$SHA" "${signoff[@]}" "${extra[@]}"
 
   build:
     needs: gate

@@ -1,0 +1,74 @@
+# The template's own release of its lint package (shyden-labs/repo-template#391). Shyden, 2026-12-19: "maybe the library
+# release shouldn't skip the template. it should be part of it". A `v*` tag releases the template, and the package
+# with the same version when it changed since the release before (Lerna's fixed mode: lerna.js.org, "Version and
+# Publish"). An unchanged package is not published.
+#
+# npm matches its trusted publisher to the workflow a run started from, so for `@shyden-labs/eslint-config` that is this
+# file. It stages the version, and nothing is public until Shyden approves it on npm with 2FA. Projects do not copy
+# this file: theirs is `release-library.yml`.
+name: release-template
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+# A stalled fetch gives up after 30 s, so checkout's own three tries fit in the job (shyden-labs/repo-template#422).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '30'
+
+jobs:
+  changed:
+    name: changed
+    if: ${{ github.event.repository.is_template }}
+    permissions:
+      contents: read # checkout
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      # Every tag, to find the release before this one.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the exact Node version
+        id: node
+        run: |
+          version="$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)"
+          if [ -z "$version" ]; then
+            echo "::error file=docker/node/Dockerfile::No line 'FROM node:<major>.<minor>.<patch>'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: $/.github/actions/fetch-node
+        timeout-minutes: 6
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'false'
+      - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          package-manager-cache: false
+      - name: Compare the package with the release before
+        id: compare
+        run: node scripts/package-changed.ts packages/eslint-config "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: changed
+    if: ${{ needs.changed.outputs.changed == 'true' }}
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      attestations: write # the build's attestation
+      checks: read # the gate reads the required check runs
+      contents: read # checkout
+      id-token: write # the attestation, and npm's trusted publishing
+      pull-requests: read # the gate reads the pull request the commit came from
+      statuses: read # the gate reads the required statuses
+    uses: $/.github/workflows/release-library.yml
+    with:
+      working-directory: packages/eslint-config
+      device-signoff: false
