@@ -240,7 +240,9 @@ jobs:
         run: |
           flags=()
           if [ "$DRY_RUN" = true ]; then flags=(--dry-run); fi
-          out="$(npm stage publish ./release/package.tgz "${flags[@]}" 2>&1)" || { echo "$out"; exit 1; }
+          # A scoped package is staged private unless asked, and npm refuses a private one without a paid plan
+          # (shyden-labs/repo-template#488; npm's "Creating and publishing scoped public packages").
+          out="$(npm stage publish ./release/package.tgz --access public "${flags[@]}" 2>&1)" || { echo "$out"; exit 1; }
           echo "$out"
           staged="$(sed -nE 's/^\+ (.+) \(staged\)$/\1/p' <<<"$out")"
           if [ -z "$staged" ]; then

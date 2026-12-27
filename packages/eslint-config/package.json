@@ -9,6 +9,9 @@
     "prettier-config"
   ],
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shyden-labs/repo-template.git",

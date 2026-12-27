@@ -704,6 +704,17 @@ describe('release-library.yml refuses a tarball without the files its package.js
   });
 });
 
+// A scoped package is staged private unless asked otherwise, and npm refuses a private one without a paid plan
+// (measured 2026-12-27: E402 "You must sign up for private packages"; shyden-labs/repo-template#488). npm's
+// "Creating and publishing scoped public packages": publish with --access public.
+describe('release-library.yml stages a public package', () => {
+  const steps = read('.github/workflows/release-library.yml').jobs.stage?.steps ?? [];
+
+  it('passes --access public to npm stage publish', () => {
+    expect(steps.find((s) => s.run?.includes('npm stage publish'))?.run).toMatch(/npm stage publish [^\n]*--access public/);
+  });
+});
+
 // A project's commands check the version they deploy and find against the tag, which is not the run's own when a
 // promotion puts a newer candidate back on TEST (shyden-labs/repo-template#416).
 describe('a web project command is told which tag it deploys', () => {
