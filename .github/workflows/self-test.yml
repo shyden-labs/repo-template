@@ -344,9 +344,16 @@ jobs:
     if: ${{ always() }}
     permissions:
       actions: read
+      contents: read # scripts/gh-api-read.sh
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/gh-api-read.sh
+          sparse-checkout-cone-mode: false
       - name: The setup reached the tests, and their results are kept for 7 days
         env:
           RESULT: ${{ needs.browsers-setup-fail.result }}
@@ -356,7 +363,7 @@ jobs:
           if [ "$RESULT" != failure ]; then
             echo "::error title=self-test browsers-setup-fail::browsers.yml ended $RESULT, expected failure: the setup's variable did not reach the tests"; status=1
           fi
-          kept="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=browsers-results" \
+          kept="$(bash scripts/gh-api-read.sh "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=browsers-results" \
             --jq '[.artifacts[] | select(.size_in_bytes > 0) | ((.expires_at | fromdate) - (.created_at | fromdate)) / 86400 | round] | join(" ")')"
           if [ "$kept" != 7 ]; then
             echo "::error title=self-test browsers-setup-fail::browsers-results is kept for '$kept' days, expected one artifact kept for 7"; status=1
@@ -380,9 +387,16 @@ jobs:
     if: ${{ always() }}
     permissions:
       actions: read
+      contents: read # scripts/gh-api-read.sh
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/gh-api-read.sh
+          sparse-checkout-cone-mode: false
       - name: browsers.yml ran on the Mac the caller named and ended success
         env:
           RESULT: ${{ needs.browsers-mac.result }}
@@ -392,7 +406,7 @@ jobs:
           if [ "$RESULT" != success ]; then
             echo "::error title=self-test browsers-mac::browsers.yml ended $RESULT, expected success"; status=1
           fi
-          labels="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+          labels="$(bash scripts/gh-api-read.sh --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .labels | join(" ")')"
           if [ "$labels" != macos-26-intel ]; then
             echo "::error title=self-test browsers-mac::the suite ran on '$labels', expected macos-26-intel"; status=1
@@ -402,7 +416,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+          id="$(bash scripts/gh-api-read.sh --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | endswith("browsers-mac / browsers")) | .id')"
           for attempt in 1 2 3; do
             curl --proto '=https' --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
@@ -442,9 +456,16 @@ jobs:
     if: ${{ always() }}
     permissions:
       actions: read
+      contents: read # scripts/gh-api-read.sh
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
+      # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/gh-api-read.sh
+          sparse-checkout-cone-mode: false
       - name: browsers.yml on browsers-install-fail ended failure
         env:
           RESULT: ${{ needs.browsers-install-fail.result }}
@@ -457,7 +478,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+          id="$(bash scripts/gh-api-read.sh --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | endswith("browsers-install-fail / browsers")) | .id')"
           for attempt in 1 2 3; do
             curl --proto '=https' --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" \
@@ -2068,7 +2089,7 @@ jobs:
           expect "library-no-build / stage" failure
           # The stage fails by name: its annotations name each file the tarball lacks (a job's ID is its check run's).
           stage_id="$(jq -r 'select(.name | endswith("library-no-build / stage")) | .id' <<<"$jobs")"
-          messages="$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$stage_id/annotations" --jq '.[].message')"
+          messages="$(bash scripts/gh-api-read.sh "repos/$GITHUB_REPOSITORY/check-runs/$stage_id/annotations" --jq '.[].message')"
           for missing in "dist/index.js, which package.json names in main" "dist/cli.js, which package.json names in bin.ci-fixture-no-build"; do
             grep -qF "The tarball has no $missing" <<<"$messages" ||
               { echo "::error title=self-test library-no-build::the stage never said: The tarball has no $missing"; failed=1; }
