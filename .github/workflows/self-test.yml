@@ -825,7 +825,7 @@ jobs:
     uses: $/.github/workflows/build-release.yml
     with:
       working-directory: packages/eslint-config
-      build-command: ': > package.tgz'
+      build-command: mkdir -p "$RUNNER_TEMP/pack" && npm pack --pack-destination "$RUNNER_TEMP/pack" && mv "$RUNNER_TEMP"/pack/*.tgz package.tgz
       artifact-path: package.tgz
 
   assert-build-lint-package:
@@ -1961,26 +1961,10 @@ jobs:
             exit 1
           fi
 
-  # The same commit with no sign-off named: a package that runs on no device is released without one. It packs the
-  # template's real lint package, at its own version, so its build in an npm workspace folder is proven too
-  # (shyden-labs/repo-template#391).
-  lint-package-version:
-    permissions:
-      contents: read # checkout
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.read.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Read the lint package's version
-        id: read
-        run: echo "version=$(jq -er .version packages/eslint-config/package.json)" >> "$GITHUB_OUTPUT"
-
+  # The same commit with no sign-off named: a package that runs on no device is released without one. It stages
+  # the fixture library, which npm has never published, because npm's dry run refuses a version it already holds
+  # (shyden-labs/repo-template#508); build-lint-package proves the real lint package's pack.
   library-no-device:
-    needs: lint-package-version
     permissions:
       actions: read # the called workflow downloads this run's artifact
       contents: read
@@ -1993,13 +1977,13 @@ jobs:
     with:
       dry-run: true
       sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
-      tag: v${{ needs.lint-package-version.outputs.version }}
-      working-directory: packages/eslint-config
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library
       device-signoff: false
       required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
 
   assert-library-no-device:
-    needs: [lint-package-version, library-no-device]
+    needs: library-no-device
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
