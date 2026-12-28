@@ -1962,8 +1962,9 @@ jobs:
           fi
 
   # The same commit with no sign-off named: a package that runs on no device is released without one. It stages
-  # the fixture library, which npm has never published, because npm's dry run refuses a version it already holds
-  # (shyden-labs/repo-template#508); build-lint-package proves the real lint package's pack.
+  # its own fixture library, which npm has never published, because npm's dry run refuses a version it already holds
+  # (shyden-labs/repo-template#508); build-lint-package proves the real lint package's pack. Its own, because a build
+  # with the same bytes as library-pass's shares its artifact name and the later upload deletes the earlier one.
   library-no-device:
     permissions:
       actions: read # the called workflow downloads this run's artifact
@@ -1978,7 +1979,7 @@ jobs:
       dry-run: true
       sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
       tag: v0.0.0
-      working-directory: tests/fixtures/ci/library
+      working-directory: tests/fixtures/ci/library-no-device
       device-signoff: false
       required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
 
@@ -1993,7 +1994,7 @@ jobs:
         env:
           RESULT: ${{ needs.library-no-device.result }}
           STAGED: ${{ needs.library-no-device.outputs.staged }}
-          EXPECTED: '@shyden-labs/ci-fixture-library@0.0.0'
+          EXPECTED: '@shyden-labs/ci-fixture-library-no-device@0.0.0'
         run: |
           if [ "$RESULT" != success ] || [ "$STAGED" != "$EXPECTED" ]; then
             echo "::error title=self-test library-no-device::release-library.yml ended $RESULT staging '$STAGED', expected success staging $EXPECTED"
