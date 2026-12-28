@@ -341,6 +341,41 @@ unnecessary, and following it removes the guard. A project with many type errors
 own first. A framework's strict preset (Astro's `astro/tsconfigs/strictest`, for one) counts only for the options it
 sets: check each one against this list.
 
+### A Worker's types with skipLibCheck off
+
+A Worker's generated types (`.cloudflare/types/index.d.ts`, written by `cf workers types`) and Node's types
+(`@types/node`) both declare the web globals, such as `Request`, `Response` and `fetch`. With `skipLibCheck` off, a
+project that loads both fails with duplicate declarations (TS2300, TS2451, TS6200). Keep `skipLibCheck` off and keep
+the two apart, as below.
+
+**Worker code that uses only standard fetch types, tested in Node.** The Worker declares its own `Env` interface
+instead of using the generated one. Its code and its Node tests share a project with Node types and no generated
+Workers types; that project leaves out `**/.cloudflare`. A second project, with `types: []`, is the only one that
+includes `.cloudflare/types/index.d.ts`, and it checks only the config. The template's front door is the worked
+example: `workers/front-door/front-door.ts` declares `FrontDoorEnv`, and the root `tsconfig.json` (`types: ["node"]`)
+checks it with `tests/unit/front-door.test.ts`, which imports it; `workers/front-door/tsconfig.worker.json` checks
+`cloudflare.config.ts` against the generated types; `tsconfig.json` in that folder references it and
+`tsconfig.node.json` (for `vite.config.ts`), as Vite's own template does.
+
+**Worker code that needs Workers-only types** (`DurableObjectNamespace`, `ExecutionContext`, `D1Database` and other
+bindings): Node's types cannot describe it, so its tests do not run in Node. Cloudflare's documented route is its
+Vitest plugin, `@cloudflare/vitest-plugin`, under which "your Worker code runs in the same context as the test
+runner". The tests'
+folder has its own `tsconfig.json` whose `types` lists only `@cloudflare/vitest-plugin/types` and whose `include` adds the
+generated types, with no `node` entry
+([Cloudflare: Write your first test](https://developers.cloudflare.com/workers/testing/vitest-integration/write-your-first-test/)).
+A Node test that only names such a type can instead import it: `@cloudflare/workers-types` provides "importable
+versions of its types, which are usable with no additional `tsconfig.json` setup", as in
+`import type { ExecutionContext } from "@cloudflare/workers-types"` (the package's README, "Importable Types").
+
+**A Node test that reads a cf config.** Cloudflare documents no way to read the resolved config from a Node script
+or test: no `cf` command prints it and no function returns it
+([Cloudflare: Programmatic configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/), read
+2026-12-29). Importing `cloudflare.config.ts` or `cf/config` from Node pulls in `@cloudflare/config`'s types, which
+need the Workers globals. The template's own Node tests read config files as text instead (for one,
+`tests/unit/cloudflare-cli.test.ts`), and only the `types: []` project type-checks a config. The template has no
+tested pattern for a Node harness that must import `cf/config`.
+
 ### The lint and format settings
 
 `eslint.config.js` starts from the package and adds the project's own folders to ignore:
