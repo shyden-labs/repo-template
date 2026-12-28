@@ -111,13 +111,12 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         id: upload
         with:
-          # Named by its contents: the download action sees only the newest of several uploads that share a name.
-          name: release-build-${{ steps.digest.outputs.sha256 }}
+          # Named by its contents and this job's own check run, so two builds of the same bytes in one run (the
+          # reproducible-zip self-test) each keep their artifact: a shared name would delete the earlier one
+          # (shyden-labs/repo-template#513).
+          name: release-build-${{ steps.digest.outputs.sha256 }}-${{ job.check_run_id }}
           path: ${{ inputs.working-directory }}/${{ inputs.artifact-path }}
           if-no-files-found: error
-          # One name means one SHA-256, so a second upload under it holds the same bytes. The reproducible-zip
-          # self-test builds one commit twice in one run, and without this its second upload is refused.
-          overwrite: true
           # The entry workflow takes the file in the same run; the pre-release asset is the kept copy.
           retention-days: 1
 

@@ -1015,7 +1015,7 @@ jobs:
   # share.
   # Each command is the guide's own, run through npm as a project runs it (shyden-labs/repo-template#416). The run's own
   # tag is a branch here, so the command first checks it was handed over, then names the zip's version.
-  # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
+  # The zip comes from the later build; each build keeps its own artifact, so either would do.
   extension-test-pass:
     needs: [extension-build-b, deploy-test-no-data]
     if: ${{ !cancelled() }}
