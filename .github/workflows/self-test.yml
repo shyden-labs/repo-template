@@ -41,7 +41,7 @@ jobs:
 
   assert-pass:
     needs: pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -68,7 +68,7 @@ jobs:
 
   assert-fail-lint:
     needs: fail-lint
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -95,7 +95,7 @@ jobs:
 
   assert-fail-typecheck:
     needs: fail-typecheck
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -122,7 +122,7 @@ jobs:
 
   assert-fail-format:
     needs: fail-format
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -149,7 +149,7 @@ jobs:
 
   assert-fail-unit:
     needs: fail-unit
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -175,7 +175,7 @@ jobs:
 
   assert-fail-integration:
     needs: fail-integration
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -199,7 +199,7 @@ jobs:
 
   assert-visual-pass:
     needs: visual-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -223,7 +223,7 @@ jobs:
 
   assert-visual-fail:
     needs: visual-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -282,7 +282,7 @@ jobs:
 
   assert-browsers:
     needs: [browsers-cold, browsers-warm, browsers-config-named, browsers-config-input]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -341,7 +341,7 @@ jobs:
 
   assert-browsers-setup-fail:
     needs: browsers-setup-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read # scripts/gh-api-read.sh
@@ -384,7 +384,7 @@ jobs:
 
   assert-browsers-mac:
     needs: browsers-mac
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read # scripts/gh-api-read.sh
@@ -453,7 +453,7 @@ jobs:
 
   assert-browsers-install-fail:
     needs: browsers-install-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read # scripts/gh-api-read.sh
@@ -532,7 +532,7 @@ jobs:
 
   assert-browsers-no-playwright:
     needs: browsers-no-playwright
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -563,7 +563,7 @@ jobs:
   # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
     needs: [fail-licence, fail-vuln-dev, fail-audit, pass-audit-excepted, fail-audit-expired]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -678,7 +678,7 @@ jobs:
 
   assert-pass-licence-unknown:
     needs: pass-licence-unknown
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -702,7 +702,7 @@ jobs:
 
   assert-lint-pass:
     needs: lint-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -726,7 +726,7 @@ jobs:
 
   assert-lint-fail:
     needs: lint-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -757,7 +757,7 @@ jobs:
 
   assert-build-release:
     needs: build-release
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read # the GitHub CLI downloads this run's artifact
       contents: read
@@ -830,7 +830,7 @@ jobs:
 
   assert-build-lint-package:
     needs: build-lint-package
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read # the GitHub CLI downloads this run's artifact
     runs-on: ubuntu-26.04
@@ -902,7 +902,7 @@ jobs:
 
   assert-extension-reproducible:
     needs: [extension-build-a, extension-build-b]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -936,7 +936,7 @@ jobs:
 
   assert-extension-dev:
     needs: extension-dev
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read # download the attached zip
     runs-on: ubuntu-26.04
@@ -1044,7 +1044,7 @@ jobs:
 
   assert-extension-test:
     needs: [extension-test-pass, extension-test-version-mismatch]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -1286,7 +1286,7 @@ jobs:
         deploy-test-suites-pass,
         deploy-test-suites-fail,
       ]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1509,6 +1509,7 @@ jobs:
   # is given (Shyden's ruling 2026-12-14, least privilege), so the entry workflow itself is never called here.
   assert-release-publish:
     needs: build-release
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -1569,6 +1570,7 @@ jobs:
   # The candidate a hotfix replaced (shyden-labs/repo-template#313), read from this repository's real releases:
   # one line, a release tag or nothing, and success.
   assert-candidate-after:
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -1610,7 +1612,7 @@ jobs:
 
   assert-promote-prod:
     needs: [promote-pass, promote-gate-fail, promote-rollback, promote-extension-pass, promote-extension-rollback]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -1743,7 +1745,7 @@ jobs:
 
   assert-expiry-ok:
     needs: expiry-ok
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1768,7 +1770,7 @@ jobs:
 
   assert-expiry-soon:
     needs: expiry-soon
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1799,7 +1801,7 @@ jobs:
 
   assert-title-pass:
     needs: title-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1827,7 +1829,7 @@ jobs:
 
   assert-title-fail:
     needs: title-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1855,7 +1857,7 @@ jobs:
 
   assert-title-dependabot:
     needs: title-dependabot
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1882,7 +1884,7 @@ jobs:
 
   assert-smoke-library-pass:
     needs: smoke-library-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1906,7 +1908,7 @@ jobs:
 
   assert-smoke-library-absent:
     needs: smoke-library-absent
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1946,7 +1948,7 @@ jobs:
 
   assert-library-pass:
     needs: library-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1985,7 +1987,7 @@ jobs:
 
   assert-library-no-device:
     needs: library-no-device
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -2063,7 +2065,7 @@ jobs:
 
   assert-library-fails:
     needs: [library-gate-fail, library-version-mismatch, library-no-build]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -2334,7 +2336,7 @@ jobs:
       - sweep-nothing
       - worker-pass
       - worker-fail-smoke
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -2429,6 +2431,7 @@ jobs:
   # A workflow the lockfile does not list must stop the check, with the program the template fetches itself
   # (shyden-labs/repo-template#449).
   assert-lockfile-mismatch:
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -2479,7 +2482,9 @@ jobs:
 
   # The one self-test check `main` requires: a ruleset blocks a merge only on the checks it lists, so every assert
   # job is needed here and a red one stops the merge through this job (shyden-labs/repo-template#408).
-  # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out.
+  # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out. The other assert jobs run on
+  # !cancelled(), so a cancelled run frees their runners; this one stays on always(), so that run still ends red
+  # (shyden-labs/repo-template#517).
   assert-all:
     needs:
       - assert-browsers
