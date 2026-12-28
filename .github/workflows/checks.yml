@@ -122,8 +122,46 @@ jobs:
         run: npm run typecheck
       - name: Unit tests with coverage
         run: npm run test:coverage
+      # A brief network failure (an OIDC token fetch that hung up, hands-on run 52229641296) is tried again like a
+      # download, 30 s then 60 s apart, each failure warned by name; the third failure fails the job
+      # (Shyden, 2026-12-28, shyden-labs/repo-template#502).
       - name: Coverage to Codecov
+        id: codecov-1
         if: ${{ inputs.upload-coverage }}
+        continue-on-error: true
+        uses: codecov/codecov-action@v7.1.1
+        with:
+          files: ${{ inputs.working-directory }}/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
+          # Dependabot's pull requests get no OIDC token, so they upload with the Dependabot secret instead.
+          use_oidc: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+          token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.codecov-token || '' }}
+      - name: Coverage to Codecov failed once, so wait
+        if: ${{ inputs.upload-coverage && steps.codecov-1.outcome == 'failure' }}
+        run: |
+          echo "::warning::Uploading coverage to Codecov, try 1 of 3, failed; trying again in 30 s"
+          sleep 30
+      - name: Coverage to Codecov, try 2
+        id: codecov-2
+        if: ${{ inputs.upload-coverage && steps.codecov-1.outcome == 'failure' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@v7.1.1
+        with:
+          files: ${{ inputs.working-directory }}/coverage/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
+          # Dependabot's pull requests get no OIDC token, so they upload with the Dependabot secret instead.
+          use_oidc: ${{ github.event.pull_request.user.login != 'dependabot[bot]' }}
+          token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.codecov-token || '' }}
+      - name: Coverage to Codecov failed twice, so wait
+        if: ${{ inputs.upload-coverage && steps.codecov-2.outcome == 'failure' }}
+        run: |
+          echo "::warning::Uploading coverage to Codecov, try 2 of 3, failed; trying again in 60 s"
+          sleep 60
+      - name: Coverage to Codecov, try 3
+        id: codecov-3
+        if: ${{ inputs.upload-coverage && steps.codecov-2.outcome == 'failure' }}
         uses: codecov/codecov-action@v7.1.1
         with:
           files: ${{ inputs.working-directory }}/coverage/lcov.info
