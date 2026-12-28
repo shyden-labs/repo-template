@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "@eslint/js": "10.0.1",
-    "typescript-eslint": "8.78.0"
+    "typescript-eslint": "8.79.0"
   },
   "peerDependencies": {
     "eslint": ">=10.0.0",
