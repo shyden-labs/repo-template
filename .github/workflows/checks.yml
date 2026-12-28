@@ -227,6 +227,8 @@ jobs:
         run: npm run test:integration
 
   dependency-review:
+    # A push has no base to compare with.
+    if: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -249,6 +251,8 @@ jobs:
             SSPL-1.0, GPL-2.0, GPL-2.0+, GPL-3.0, GPL-3.0+, AGPL-3.0
 
   pr-title:
+    # A push has no pull request title.
+    if: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
       pull-requests: read
