@@ -202,13 +202,13 @@ const TAGS_ONLY = { protected_branches: false, custom_branch_policies: true };
  * The CI design's only environments (Shyden, 2026-12-07: "the only environments are DEV, TEST, PROD"):
  * `dev` takes any branch, so every pull request can deploy its preview; `test` and `prod` take release
  * tags `v*` alone; `prod` holds the production credentials, so Shyden reviews every deploy to it. Admins
- * cannot bypass `test`'s or `prod`'s rules (GitHub lets them by default), so no deploy skips the tag rule or
- * the review. Self-review stays allowed: Shyden is the only reviewer, so a deploy he starts must be his to approve.
+ * cannot bypass any environment's rules (GitHub lets them by default; Shyden, 2026-12-28, "on every project",
+ * shyden-labs/repo-template#494), so no deploy skips the tag rule or the review. Self-review stays allowed: Shyden is the only reviewer, so a deploy he starts must be his to approve.
  */
 export function desiredEnvironments(kind: Kind, reviewerId: number): EnvironmentBody[] {
   if (kind === 'starter') return [];
   return [
-    { name: 'dev', body: { deployment_branch_policy: null }, tagPolicies: [] },
+    { name: 'dev', body: { deployment_branch_policy: null, can_admins_bypass: false }, tagPolicies: [] },
     { name: 'test', body: { deployment_branch_policy: TAGS_ONLY, can_admins_bypass: false }, tagPolicies: ['v*'] },
     {
       name: 'prod',
@@ -250,8 +250,11 @@ export function auditEnvironments(found: FoundEnvironment[], reviewerId: number,
     }
   }
   // Never deleted here: an environment may hold secrets nobody can read back, so removing one is Shyden's call.
+  // Its bypass is still named: no environment, listed or not, lets an admin skip its rules.
   for (const env of found) {
-    if (!desired.some((want) => want.name === env.name)) problems.push(`unexpected environment ${env.name}`);
+    if (desired.some((want) => want.name === env.name)) continue;
+    problems.push(`unexpected environment ${env.name}`);
+    if (env.can_admins_bypass !== false) problems.push(`${env.name}: admins can bypass its rules, wants no bypass`);
   }
   return problems;
 }

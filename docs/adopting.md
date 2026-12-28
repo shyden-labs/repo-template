@@ -409,7 +409,7 @@ As the operator, in Shyden's own terminal (rulesets and environments need admin 
 node scripts/repo-setup.ts <owner/repo> --kind starter|web --release-app <app id> --check <context>=<app id> ...
 ```
 
-- `--kind web` for a web app or a browser extension, which creates the `dev`, `test` and `prod` environments;
+- `--kind web` for a web app or a browser extension, which creates the `dev`, `test` and `prod` environments, none of which lets an admin bypass its rules (it names any environment that does);
   `--kind starter` for a repository that deploys nothing.
 - `--release-app` is the ID of the project's own App (its settings page on GitHub, "App ID"). Only that App
   can then create, move or delete a `v*` tag, so nobody else can start a release.
