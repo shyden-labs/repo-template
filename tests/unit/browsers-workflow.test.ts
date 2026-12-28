@@ -10,10 +10,11 @@ interface Step {
   run?: string;
   env?: Record<string, string>;
   with?: Record<string, string>;
+  'timeout-minutes'?: number;
 }
 interface Workflow {
   on: { workflow_call: { inputs: Record<string, { default: string } | undefined> } };
-  jobs: { browsers: { 'runs-on': string; steps: Step[] } };
+  jobs: { browsers: { 'runs-on': string; 'timeout-minutes': number; steps: Step[] } };
 }
 const { on, jobs } = parse(readFileSync('.github/workflows/browsers.yml', 'utf8')) as Workflow;
 const { inputs } = on.workflow_call;
@@ -28,6 +29,16 @@ describe('browsers.yml', () => {
   it('runs test:browsers unless the project names a script', () => {
     expect(inputs['script']?.default).toBe('test:browsers');
     expect(named('Real-browser tests')).toMatchObject({ env: { SCRIPT: '${{ inputs.script }}' }, run: 'npm run "$SCRIPT"' });
+  });
+
+  // Measured 2026-12-28 (shyden-labs/repo-template#496): a hung test run on macOS ran into the job's limit and lost its
+  // log. The longest real-browser step across the six projects was 670 s (hands-on's WebKit shard), so 17 minutes is
+  // about 1.5 times that, the same as shyden.co.uk's globalTimeout; with setup and a worst-case install (3 tries of
+  // 180 s and 2 pauses of 30 s, scripts/install-browsers.sh) it ends before the job's limit, so the step is named.
+  it('gives the real-browser tests a limit of their own, inside the job limit after a worst-case install', () => {
+    expect(named('Real-browser tests')?.['timeout-minutes']).toBe(17);
+    const worstInstallMinutes = (3 * 180 + 2 * 30) / 60;
+    expect(17 + worstInstallMinutes + 2).toBeLessThan(jobs.browsers['timeout-minutes']);
   });
 
   it("keeps each runner's browsers in a cache of their own, in Playwright's folder for its system", () => {
