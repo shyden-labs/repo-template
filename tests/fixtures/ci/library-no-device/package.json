@@ -1,0 +1,15 @@
+{
+  "name": "@shyden-labs/ci-fixture-library-no-device",
+  "version": "0.0.0",
+  "description": "A stand-in library for the self-test's no-device release case, apart from the library fixture so the two builds differ (shyden-labs/repo-template#508).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shyden-labs/repo-template.git"
+  }
+}
