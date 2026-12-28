@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
@@ -131,6 +131,34 @@ describe('what a project sets before its first checks', () => {
 
   it.each(options)('the guide names the compiler option %s', (name) => {
     expect(guide).toContain(`\`${name}\``);
+  });
+
+  // shyden-labs/repo-template#519: a Worker whose tests run in Node keeps skipLibCheck off only if the generated
+  // Workers types and Node's types never share a project; Yawelo Idle hit 94 duplicate-global errors without it.
+  describe('a Worker tested in Node, with skipLibCheck off', () => {
+    const section = guide.split("### A Worker's types with skipLibCheck off\n")[1]?.split('\n### ')[0]?.split('\n## ')[0] ?? '';
+    const example = ['workers/front-door/front-door.ts', 'tests/unit/front-door.test.ts', 'workers/front-door/tsconfig.worker.json'];
+
+    it('keeps the generated Workers types and Node types in separate projects', () => {
+      expect(section).toContain('its own `Env` interface');
+      expect(section).toContain('`types: []`');
+      expect(section).toContain('`.cloudflare/types/index.d.ts`');
+    });
+
+    it.each(example)('names the front door file %s as the worked example, and the file exists', (path) => {
+      expect(section).toContain(`\`${path}\``);
+      expect(existsSync(path)).toBe(true);
+    });
+
+    it("sends code that needs Workers-only types to Cloudflare's Vitest plugin, citing its docs", () => {
+      expect(section).toContain('`@cloudflare/vitest-plugin/types`');
+      expect(section).toContain('developers.cloudflare.com/workers/testing/vitest-integration/write-your-first-test/');
+    });
+
+    it('says Cloudflare documents no way for a Node test to read a cf config, citing the page', () => {
+      expect(section).toContain('documents no way to read the resolved config');
+      expect(section).toContain('developers.cloudflare.com/cf/projects/cloudflare-config/');
+    });
   });
 
   it('the Workers recipe names the token permissions to check first', () => {
