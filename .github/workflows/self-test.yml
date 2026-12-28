@@ -813,6 +813,65 @@ jobs:
           gh attestation verify "${files[0]}" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build-release.yml"
 
+  # The template's real lint package packs in its npm workspace folder (shyden-labs/repo-template#391), with the
+  # same build command release-library.yml uses. Packing never asks npm, so a release of the lint package cannot
+  # turn it red (shyden-labs/repo-template#508).
+  build-lint-package:
+    permissions:
+      actions: read # the called workflow downloads this run's artifact
+      contents: read
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/build-release.yml
+    with:
+      working-directory: packages/eslint-config
+      build-command: mkdir -p "$RUNNER_TEMP/pack" && npm pack --pack-destination "$RUNNER_TEMP/pack" && mv "$RUNNER_TEMP"/pack/*.tgz package.tgz
+      artifact-path: package.tgz
+
+  assert-build-lint-package:
+    needs: build-lint-package
+    if: ${{ always() }}
+    permissions:
+      actions: read # the GitHub CLI downloads this run's artifact
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: build-release.yml on the lint package ended success
+        env:
+          RESULT: ${{ needs.build-lint-package.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error title=self-test build-lint-package::build-release.yml ended $RESULT, expected success"
+            exit 1
+          fi
+      - name: Take this run's build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build-lint-package.outputs.artifact-id }}
+          ARTIFACT_DIR: ${{ github.workspace }}/build
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf "$ARTIFACT_DIR" && mkdir -p "$ARTIFACT_DIR"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/artifact.zip" \
+              && unzip -q "$RUNNER_TEMP/artifact.zip" -d "$ARTIFACT_DIR"; then
+              rm -f "$RUNNER_TEMP/artifact.zip"
+              exit 0
+            fi
+            echo "::warning::Downloading artifact $ARTIFACT_ID, try $attempt of 3, failed"
+            [ "$attempt" = 3 ] || sleep 15
+          done
+          echo "::error title=download::artifact $ARTIFACT_ID could not be downloaded in 3 tries"
+          exit 1
+      - name: The lint package's tarball holds exactly its published files
+        run: |
+          expected="$(printf '%s\n' package/LICENSE package/index.d.ts package/index.js package/package.json \
+            package/prettier.d.ts package/prettier.js)"
+          actual="$(tar -tzf build/package.tgz 2>&1 | LC_ALL=C sort)" || true
+          if [ "$actual" != "$expected" ]; then
+            echo "::error title=self-test build-lint-package::the tarball lists '$actual', expected '$expected'"
+            exit 1
+          fi
+
   # The extension kind's zip is reproducible (shyden-labs/repo-template#318, Task B3): the stand-in extension
   # is built twice by build-release.yml, the second build after the first has finished, so every file is
   # written at a later time, and both builds must give the same SHA-256.
@@ -1927,26 +1986,11 @@ jobs:
             exit 1
           fi
 
-  # The same commit with no sign-off named: a package that runs on no device is released without one. It packs the
-  # template's real lint package, at its own version, so its build in an npm workspace folder is proven too
-  # (shyden-labs/repo-template#391).
-  lint-package-version:
-    permissions:
-      contents: read # checkout
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.read.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Read the lint package's version
-        id: read
-        run: echo "version=$(jq -er .version packages/eslint-config/package.json)" >> "$GITHUB_OUTPUT"
-
+  # The same commit with no sign-off named: a package that runs on no device is released without one. It stages
+  # its own fixture library, which npm has never published, because npm's dry run refuses a version it already holds
+  # (shyden-labs/repo-template#508); build-lint-package proves the real lint package's pack. Its own, because a build
+  # with the same bytes as library-pass's shares its artifact name and the later upload deletes the earlier one.
   library-no-device:
-    needs: lint-package-version
     permissions:
       actions: read # the called workflow downloads this run's artifact
       contents: read
@@ -1959,13 +2003,13 @@ jobs:
     with:
       dry-run: true
       sha: 5346bba02150142cf14104dd2ea9a6c784ccc2f7
-      tag: v${{ needs.lint-package-version.outputs.version }}
-      working-directory: packages/eslint-config
+      tag: v0.0.0
+      working-directory: tests/fixtures/ci/library-no-device
       device-signoff: false
       required-checks: checks / verify, checks / dependency-review, checks / pr-title, sonarcloud / sonarcloud, self-test / assert-pass, self-test / assert-fail-format, self-test / assert-fail-lint, self-test / assert-fail-typecheck, self-test / assert-fail-unit, self-test / assert-fail-licence, self-test / assert-pass-licence-unknown, SonarCloud Code Analysis, codecov/patch, workflow-lint / workflow-lint, self-test / assert-lint-pass, self-test / assert-lint-fail, self-test / assert-build-release, self-test / assert-expiry-ok, self-test / assert-expiry-soon, checks / integration, self-test / assert-fail-integration, self-test / assert-visual-pass, self-test / assert-visual-fail
 
   assert-library-no-device:
-    needs: [lint-package-version, library-no-device]
+    needs: library-no-device
     if: ${{ always() }}
     permissions: {}
     runs-on: ubuntu-26.04
@@ -1975,7 +2019,7 @@ jobs:
         env:
           RESULT: ${{ needs.library-no-device.result }}
           STAGED: ${{ needs.library-no-device.outputs.staged }}
-          EXPECTED: '@shyden-labs/eslint-config@${{ needs.lint-package-version.outputs.version }}'
+          EXPECTED: '@shyden-labs/ci-fixture-library-no-device@0.0.0'
         run: |
           if [ "$RESULT" != success ] || [ "$STAGED" != "$EXPECTED" ]; then
             echo "::error title=self-test library-no-device::release-library.yml ended $RESULT staging '$STAGED', expected success staging $EXPECTED"
@@ -2469,6 +2513,7 @@ jobs:
       - assert-browsers-install-fail
       - assert-browsers-setup-fail
       - assert-build-release
+      - assert-build-lint-package
       - assert-candidate-after
       - assert-deploy-test
       - assert-expiry-ok
