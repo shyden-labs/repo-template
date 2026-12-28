@@ -715,6 +715,26 @@ describe('release-library.yml stages a public package', () => {
   });
 });
 
+// npm 11.21 prints `(staged with id <uuid>)`, and v0.6.0's release ended red reading only `(staged)`
+// (shyden-labs/repo-template#504). The template's parser reads both and names the id in the notice.
+describe("release-library.yml reads npm's staged line with the template's parser", () => {
+  const stage = read('.github/workflows/release-library.yml').jobs.stage?.steps?.find((s) => s.id === 'stage');
+
+  it('runs scripts/npm-staged.ts on the saved npm output and writes its lines to the step outputs', () => {
+    expect(stage?.run).toContain('parsed="$(node "$TEMPLATE_ROOT/scripts/npm-staged.ts" "$RUNNER_TEMP/npm-stage.txt")" || exit 1');
+    expect(stage?.run).toContain('echo "$parsed" >> "$GITHUB_OUTPUT"');
+    expect(stage?.env?.TEMPLATE_ROOT).toBe('${{ steps.template.outputs.path }}');
+  });
+
+  it('keeps no pattern of its own for the staged line', () => {
+    expect(stage?.run).not.toMatch(/staged\\?\)/);
+  });
+
+  it('names the staged id in its notice when npm gave one', () => {
+    expect(stage?.run).toContain('Staged $staged${id:+ (id $id)}.');
+  });
+});
+
 // A project's commands check the version they deploy and find against the tag, which is not the run's own when a
 // promotion puts a newer candidate back on TEST (shyden-labs/repo-template#416).
 describe('a web project command is told which tag it deploys', () => {
