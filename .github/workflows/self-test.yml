@@ -293,6 +293,8 @@ jobs:
           WARM: ${{ needs.browsers-warm.result }}
           COLD_HIT: ${{ needs.browsers-cold.outputs.cache-hit }}
           WARM_HIT: ${{ needs.browsers-warm.outputs.cache-hit }}
+          COLD_APT: ${{ needs.browsers-cold.outputs.apt-fetched }}
+          WARM_APT: ${{ needs.browsers-warm.outputs.apt-fetched }}
         run: |
           status=0
           if [ "$COLD" != success ]; then
@@ -306,6 +308,13 @@ jobs:
           fi
           if [ "$WARM_HIT" != true ]; then
             echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
+          fi
+          # apt's downloads for --with-deps are cached too (shyden-labs/repo-template#505).
+          if [ "$COLD_APT" != true ]; then
+            echo "::error title=self-test browsers-cold::apt-fetched was '$COLD_APT', expected 'true' (a miss downloads)"; status=1
+          fi
+          if [ "$WARM_APT" != false ]; then
+            echo "::error title=self-test browsers-warm::apt-fetched was '$WARM_APT', expected 'false' (a hit downloads nothing)"; status=1
           fi
           exit "$status"
       - name: browsers.yml ran a suite whose config has another name
