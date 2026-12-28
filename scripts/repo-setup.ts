@@ -220,34 +220,37 @@ export function desiredEnvironments(kind: Kind, reviewerId: number): Environment
 
 const describeReviewers = (ids: number[]): string => (ids.length === 0 ? 'none' : ids.map((id) => `user ${id}`).join(', '));
 
+/** Every way one found environment differs from what the design wants for it. */
+function auditEnvironment(want: EnvironmentBody, env: FoundEnvironment): string[] {
+  const problems: string[] = [];
+  const policy = JSON.stringify(env.deployment_branch_policy);
+  const wantPolicy = JSON.stringify(want.body.deployment_branch_policy);
+  if (policy !== wantPolicy) problems.push(`${want.name}: deployment branch policy is ${policy}, wants ${wantPolicy}`);
+  if (want.body.can_admins_bypass === false && env.can_admins_bypass !== false) {
+    problems.push(`${want.name}: admins can bypass its rules, wants no bypass`);
+  }
+  const policies = env.branch_policies.map((p) => `${p.type} ${p.name}`).join(', ');
+  const wantPolicies = want.tagPolicies.map((name) => `tag ${name}`).join(', ');
+  if (want.tagPolicies.length > 0 && policies !== wantPolicies) {
+    problems.push(`${want.name}: policies are ${policies}, wants ${wantPolicies}`);
+  }
+  const reviewers = env.protection_rules
+    .filter((rule) => rule.type === 'required_reviewers')
+    .flatMap((rule) => (rule.reviewers ?? []).map((r) => r.reviewer.id));
+  const wantReviewers = (want.body.reviewers ?? []).map((r) => r.id);
+  if (reviewers.join() !== wantReviewers.join()) {
+    problems.push(`${want.name}: reviewers are ${describeReviewers(reviewers)}, wants ${describeReviewers(wantReviewers)}`);
+  }
+  return problems;
+}
+
 /** Every way the found environments differ from the design, each naming its environment. */
 export function auditEnvironments(found: FoundEnvironment[], reviewerId: number, kind: Kind): string[] {
   const desired = desiredEnvironments(kind, reviewerId);
   const problems: string[] = [];
   for (const want of desired) {
     const env = found.find((e) => e.name === want.name);
-    if (env === undefined) {
-      problems.push(`${want.name}: missing`);
-      continue;
-    }
-    const policy = JSON.stringify(env.deployment_branch_policy);
-    const wantPolicy = JSON.stringify(want.body.deployment_branch_policy);
-    if (policy !== wantPolicy) problems.push(`${want.name}: deployment branch policy is ${policy}, wants ${wantPolicy}`);
-    if (want.body.can_admins_bypass === false && env.can_admins_bypass !== false) {
-      problems.push(`${want.name}: admins can bypass its rules, wants no bypass`);
-    }
-    const policies = env.branch_policies.map((p) => `${p.type} ${p.name}`).join(', ');
-    const wantPolicies = want.tagPolicies.map((name) => `tag ${name}`).join(', ');
-    if (want.tagPolicies.length > 0 && policies !== wantPolicies) {
-      problems.push(`${want.name}: policies are ${policies}, wants ${wantPolicies}`);
-    }
-    const reviewers = env.protection_rules
-      .filter((rule) => rule.type === 'required_reviewers')
-      .flatMap((rule) => (rule.reviewers ?? []).map((r) => r.reviewer.id));
-    const wantReviewers = (want.body.reviewers ?? []).map((r) => r.id);
-    if (reviewers.join() !== wantReviewers.join()) {
-      problems.push(`${want.name}: reviewers are ${describeReviewers(reviewers)}, wants ${describeReviewers(wantReviewers)}`);
-    }
+    problems.push(...(env === undefined ? [`${want.name}: missing`] : auditEnvironment(want, env)));
   }
   // Never deleted here: an environment may hold secrets nobody can read back, so removing one is Shyden's call.
   // Its bypass is still named: no environment, listed or not, lets an admin skip its rules.
