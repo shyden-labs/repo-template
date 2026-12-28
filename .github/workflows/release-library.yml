@@ -239,6 +239,7 @@ jobs:
         timeout-minutes: 5
         env:
           DRY_RUN: ${{ inputs.dry-run }}
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
         run: |
           flags=()
           if [ "$DRY_RUN" = true ]; then flags=(--dry-run); fi
@@ -246,10 +247,10 @@ jobs:
           # (shyden-labs/repo-template#488; npm's "Creating and publishing scoped public packages").
           out="$(npm stage publish ./release/package.tgz --access public "${flags[@]}" 2>&1)" || { echo "$out"; exit 1; }
           echo "$out"
-          staged="$(sed -nE 's/^\+ (.+) \(staged\)$/\1/p' <<<"$out")"
-          if [ -z "$staged" ]; then
-            echo "::error title=release-library::npm named no staged package"
-            exit 1
-          fi
-          echo "staged=$staged" >> "$GITHUB_OUTPUT"
-          echo "::notice title=release-library::Staged $staged. Approve it on npmjs.com > Staged Packages, with 2FA."
+          # npm 11.21 adds the staged id to its line (shyden-labs/repo-template#504); the template's parser reads both.
+          printf '%s\n' "$out" > "$RUNNER_TEMP/npm-stage.txt"
+          parsed="$(node "$TEMPLATE_ROOT/scripts/npm-staged.ts" "$RUNNER_TEMP/npm-stage.txt")" || exit 1
+          echo "$parsed" >> "$GITHUB_OUTPUT"
+          staged="$(sed -n 's/^staged=//p' <<<"$parsed")"
+          id="$(sed -n 's/^staged-id=//p' <<<"$parsed")"
+          echo "::notice title=release-library::Staged $staged${id:+ (id $id)}. Approve it on npmjs.com > Staged Packages, with 2FA."
