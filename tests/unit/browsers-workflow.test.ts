@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import configNamed from '../fixtures/ci/browsers-config-named/playwright.desktop.config.mjs';
+import configPass from '../fixtures/ci/browsers-pass/playwright.config.mjs';
 
 /** The runner and the script of the real-browser check are the caller's (shyden-labs/repo-template#442). */
 interface Step {
@@ -73,6 +75,21 @@ describe('browsers.yml', () => {
     expect(step?.run).toContain('if [ -n "$CONFIG" ]; then');
     expect(step?.run).toContain('No $CONFIG in ${PWD}');
     expect(step?.run).toContain('No playwright.config.{ts,mts,js,mjs,cjs} in ${PWD}');
+  });
+
+  // A step limit alone loses Playwright's reports: the runner kills it before it writes them. Its own globalTimeout,
+  // under the step's 17 minutes, ends the run and keeps them (measured by hands-on, 2026-12-28, run 52222521783;
+  // shyden-labs/repo-template#500).
+  it.each([
+    ['browsers-pass', configPass as { globalTimeout?: number }],
+    ['browsers-config-named', configNamed as { globalTimeout?: number }],
+  ])('the stand-in %s stops its own run 2 minutes inside the step limit', (_name, config) => {
+    expect(config.globalTimeout).toBe(15 * 60 * 1000);
+  });
+
+  it('is told in the adopting guide that a suite stops itself inside the step limit (shyden-labs/repo-template#500)', () => {
+    const guide = readFileSync('docs/adopting.md', 'utf8');
+    expect(guide).toContain('sets `globalTimeout` to 15 minutes in its Playwright config');
   });
 
   it('is told in the adopting guide how a suite with another config name runs (shyden-labs/repo-template#467)', () => {
