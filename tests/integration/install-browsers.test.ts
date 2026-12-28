@@ -24,7 +24,7 @@ function standIn(...behaviour: ('ok' | 'fail' | 'hang' | 'installed')[]): void {
   writeFileSync(
     join(bin, 'playwright'),
     `#!/usr/bin/env bash
-n=$(( $(wc -l < "${work}/calls.log" 2>/dev/null || echo 0) + 1 ))
+n=1; [ -f "${work}/calls.log" ] && n=$(( $(wc -l < "${work}/calls.log") + 1 ))
 echo "$*" >> "${work}/calls.log"
 case "$n" in
 ${cases}
