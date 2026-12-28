@@ -350,6 +350,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -393,6 +394,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -462,6 +464,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -995,6 +998,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -1457,6 +1461,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -1516,6 +1521,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -1561,6 +1567,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -1914,6 +1921,7 @@ jobs:
       version: ${{ steps.read.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the lint package's version
@@ -2030,6 +2038,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2108,6 +2117,7 @@ jobs:
       n: ${{ steps.number.outputs.n }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2300,6 +2310,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2391,6 +2402,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - uses: $/.github/actions/fetch-actions-lock
@@ -2494,6 +2506,7 @@ jobs:
       # "It failed" is no proof by itself: each case must have failed at its own step, and no other job may have
       # failed (shyden-labs/repo-template#428).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
