@@ -173,7 +173,11 @@ jobs:
         env:
           SETUP_COMMAND: ${{ inputs.setup-command }}
         run: bash -c "$SETUP_COMMAND"
+      # Its own limit, so a hung run fails naming this step with its log kept, before the job's limit cancels it
+      # (shyden-labs/repo-template#496): 17 minutes is about 1.5 times the longest real-browser step measured across
+      # the six projects on 2026-12-28 (670 s).
       - name: Real-browser tests
+        timeout-minutes: 17
         env:
           SCRIPT: ${{ inputs.script }}
         run: npm run "$SCRIPT"
