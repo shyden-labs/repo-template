@@ -26,6 +26,19 @@ on:
         description: Comma-separated paths SonarCloud analyses as tests.
         type: string
         required: true
+      sonar-exclusions:
+        description: >-
+          Comma-separated patterns left out of the source analysis (sonar.exclusions). Images are not code, so PNG files
+          are left out by default (shyden-labs/repo-template#402). The value replaces any sonar.exclusions a project sets
+          elsewhere, so a project with its own list passes that list here, PNG files included.
+        type: string
+        default: '**/*.png'
+      sonar-test-exclusions:
+        description: >-
+          Comma-separated patterns left out of the test analysis (sonar.test.exclusions), PNG files by default. A list
+          of its own, because a project's source exclusions often name its test folders.
+        type: string
+        default: '**/*.png'
       coverage-artifact:
         description: >-
           This run's artifact holding lcov.info. The default is the unit suite's, from checks.yml; a project that joins
@@ -179,4 +192,6 @@ jobs:
             -Dsonar.scanner.autoconfig.enabled=false
             -Dsonar.sources=${{ inputs.sonar-sources }}
             -Dsonar.tests=${{ inputs.sonar-tests }}
+            -Dsonar.exclusions=${{ inputs.sonar-exclusions }}
+            -Dsonar.test.exclusions=${{ inputs.sonar-test-exclusions }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info

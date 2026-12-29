@@ -293,6 +293,8 @@ jobs:
           WARM: ${{ needs.browsers-warm.result }}
           COLD_HIT: ${{ needs.browsers-cold.outputs.cache-hit }}
           WARM_HIT: ${{ needs.browsers-warm.outputs.cache-hit }}
+          COLD_APT: ${{ needs.browsers-cold.outputs.apt-fetched }}
+          WARM_APT: ${{ needs.browsers-warm.outputs.apt-fetched }}
         run: |
           status=0
           if [ "$COLD" != success ]; then
@@ -306,6 +308,13 @@ jobs:
           fi
           if [ "$WARM_HIT" != true ]; then
             echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
+          fi
+          # apt's downloads for --with-deps are cached too (shyden-labs/repo-template#505).
+          if [ "$COLD_APT" != true ]; then
+            echo "::error title=self-test browsers-cold::apt-fetched was '$COLD_APT', expected 'true' (a miss downloads)"; status=1
+          fi
+          if [ "$WARM_APT" != false ]; then
+            echo "::error title=self-test browsers-warm::apt-fetched was '$WARM_APT', expected 'false' (a hit downloads nothing)"; status=1
           fi
           exit "$status"
       - name: browsers.yml ran a suite whose config has another name
@@ -906,7 +915,8 @@ jobs:
   assert-extension-reproducible:
     needs: [extension-build-a, extension-build-b]
     if: ${{ always() }}
-    permissions: {}
+    permissions:
+      actions: read # both builds' artifacts are downloaded by ID
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -925,6 +935,30 @@ jobs:
             echo "::error title=self-test extension-reproducible::two builds of one commit differ: $EARLIER_DIGEST and $LATER_DIGEST"
             exit 1
           fi
+      # Two calls that make the same bytes each keep their own artifact (shyden-labs/repo-template#513): a later
+      # upload under a shared name would delete the earlier one before its own entry workflow takes it.
+      - name: Both builds' artifacts can still be downloaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EARLIER_ID: ${{ needs.extension-build-a.outputs.artifact-id }}
+          LATER_ID: ${{ needs.extension-build-b.outputs.artifact-id }}
+        run: |
+          for id in "$EARLIER_ID" "$LATER_ID"; do
+            downloaded=false
+            for attempt in 1 2 3; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/artifact.zip"; then
+                downloaded=true
+                break
+              fi
+              echo "::warning::Downloading artifact $id, try $attempt of 3, failed"
+              [ "$attempt" = 3 ] || sleep 15
+            done
+            rm -f "$RUNNER_TEMP/artifact.zip"
+            if [ "$downloaded" != true ]; then
+              echo "::error title=self-test extension-reproducible::artifact $id could not be downloaded in 3 tries"
+              exit 1
+            fi
+          done
 
   # The extension kind's DEV (shyden-labs/repo-template#318, Task B5): the zip is built on the pull request
   # and attached to its run, and the attached file is the one the build reported.
@@ -993,7 +1027,7 @@ jobs:
   # share.
   # Each command is the guide's own, run through npm as a project runs it (shyden-labs/repo-template#416). The run's own
   # tag is a branch here, so the command first checks it was handed over, then names the zip's version.
-  # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
+  # The zip comes from the later build; each build keeps its own artifact, so either would do.
   extension-test-pass:
     needs: [extension-build-b, deploy-test-no-data]
     if: ${{ !cancelled() }}
