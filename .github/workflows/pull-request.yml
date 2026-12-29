@@ -7,6 +7,11 @@ on:
   # amannn/action-semantic-pull-request's README, with `synchronize` because its check is required.
   pull_request:
     types: [opened, reopened, edited, synchronize]
+  # A pull request's caches are kept for its merge ref, which no other pull request reads; every run reads `main`'s
+  # (GitHub Docs, "Dependency caching"). So the checks run on each merge too, as GitHub's starter CI does, and the next
+  # pull request starts warm (shyden-labs/repo-template#522).
+  push:
+    branches: [main]
 
 permissions: {}
 
@@ -15,7 +20,7 @@ jobs:
   # cancels none (shyden-labs/repo-template#432). Set on the job: a project's preview deploy here is never cancelled.
   checks:
     concurrency:
-      group: checks-${{ github.event.pull_request.number }}
+      group: checks-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event.action == 'synchronize' }}
     permissions:
       contents: read
@@ -43,8 +48,10 @@ jobs:
       sonar-token: ${{ secrets.SONAR_TOKEN }}
 
   self-test:
+    # Its fixtures' caches are each run's own, so a push to main would warm nothing.
+    if: ${{ github.event_name == 'pull_request' }}
     concurrency:
-      group: self-test-${{ github.event.pull_request.number }}
+      group: self-test-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event.action == 'synchronize' }}
     permissions:
       contents: read

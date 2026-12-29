@@ -75,6 +75,19 @@ with:
 
 Without `coverage-artifact` the scan reads the unit suite's report.
 
+## Files left out of the analysis
+
+Images are not code, so the scan leaves PNG files out of both the source and the test analysis
+(shyden-labs/repo-template#402). It passes `sonar.exclusions` and `sonar.test.exclusions` on the command line, and
+SonarQube Cloud gives a scanner argument precedence over `sonar-project.properties` and the project's settings. So a
+project that sets its own exclusions moves them into the call, keeping `**/*.png` in each list:
+
+```yaml
+with:
+  sonar-exclusions: tests/**,docs/**,**/*.png
+  sonar-test-exclusions: '**/*.png'
+```
+
 ## Confirmed by the first real scan
 
 repo-template's PR shyden-labs/repo-template#160 (2026-10-31) showed that

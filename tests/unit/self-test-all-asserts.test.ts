@@ -31,3 +31,13 @@ describe('assert-all', () => {
     expect(all?.steps?.[0]?.env).toEqual({ NEEDS: '${{ toJSON(needs) }}' });
   });
 });
+
+describe('the other assert jobs', () => {
+  // A cancelled run frees their runners at once (shyden-labs/repo-template#517): GitHub's docs advise !cancelled()
+  // over always() for a job that runs after a failure. assert-all stays on always(), so a cancelled run still ends red.
+  const others = Object.entries(jobs).filter(([name]) => name.startsWith('assert-') && name !== 'assert-all');
+
+  it.each(others.map(([name, job]) => [name, job?.if]))('%s does not run after a cancel', (_name, condition) => {
+    expect(condition).toBe('${{ !cancelled() }}');
+  });
+});
