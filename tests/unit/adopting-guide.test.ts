@@ -159,6 +159,16 @@ describe('what a project sets before its first checks', () => {
       expect(section).toContain('documents no way to read the resolved config');
       expect(section).toContain('developers.cloudflare.com/cf/projects/cloudflare-config/');
     });
+
+    // shyden-labs/repo-template#521: until Cloudflare fixes the package, the guide says why a skipLibCheck-off
+    // Node project cannot import cf/config, so a project does not spend a day finding out (Yawelo Idle did).
+    it("says why importing cf/config fails with skipLibCheck off, citing TypeScript's publishing guide", () => {
+      expect(section).toContain('fails with `skipLibCheck` off');
+      expect(section).toContain("`@cloudflare/config`'s declaration files use Workers globals");
+      expect(section).toContain('lists only `zod`');
+      expect(section).toContain('typescriptlang.org/docs/handbook/declaration-files/publishing.html');
+      expect(section).toContain('shyden-labs/repo-template#521');
+    });
   });
 
   it('the Workers recipe names the token permissions to check first', () => {

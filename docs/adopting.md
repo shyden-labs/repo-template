@@ -383,6 +383,15 @@ need the Workers globals. The template's own Node tests read config files as tex
 `tests/unit/cloudflare-cli.test.ts`), and only the `types: []` project type-checks a config. The template has no
 tested pattern for a Node harness that must import `cf/config`.
 
+Importing `cf/config` from a Node project fails with `skipLibCheck` off, and the fix belongs in the package.
+`@cloudflare/config`'s declaration files use Workers globals (`Fetcher`, `Rpc`, `Workflow` and others), but its
+`package.json` lists only `zod` and its files carry no `/// <reference types>`, so a project with only Node's types
+cannot resolve them (63 errors, measured with 1.3.0, and read the same in 1.3.1). TypeScript's publishing guide asks a
+package to list "all the declaration packages you depend on" in its `dependencies`
+([TypeScript: Publishing](https://www.typescriptlang.org/docs/handbook/declaration-files/publishing.html)). Adding the
+Workers types (`@cloudflare/workers-types`) beside Node's gave 111 errors instead, from duplicate web globals. shyden-labs/repo-template#521 tracks a
+fix from Cloudflare.
+
 ### The lint and format settings
 
 `eslint.config.js` starts from the package and adds the project's own folders to ignore:
