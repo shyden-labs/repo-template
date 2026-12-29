@@ -131,15 +131,18 @@ describe("browsers.yml caches apt's downloads for --with-deps", () => {
 
   it('points apt at that folder and keeps what it downloads, before the install', () => {
     const keep = named("Keep apt's downloads");
+    expect(keep?.id).toBe('keep-apt');
     expect(keep?.if).toBe("${{ runner.os == 'Linux' }}");
     expect(keep?.run).toContain('Dir::Cache::Archives');
     expect(keep?.run).toContain('Binary::apt::APT::Keep-Downloaded-Packages "true";');
     expect(at("Keep apt's downloads")).toBeLessThan(install);
   });
 
-  it("hands apt's folder back to the runner's user after the install, so the cache can save it", () => {
+  // Only once apt's folder exists: a job that failed before "Keep apt's downloads" (a project with no Playwright) has
+  // no folder, and chown on it would add a second failed step (shyden-labs/repo-template#505, PR 507's assert-all).
+  it("hands apt's folder back to the runner's user after the install, only once that folder was made", () => {
     const own = named("Let the cache save apt's downloads");
-    expect(own?.if).toBe("${{ always() && runner.os == 'Linux' }}");
+    expect(own?.if).toBe("${{ always() && steps.keep-apt.outcome == 'success' }}");
     expect(own?.run).toContain('sudo chown -R "$(id -u):$(id -g)" ~/.cache/apt-archives');
     expect(at("Let the cache save apt's downloads")).toBeGreaterThan(install);
   });
