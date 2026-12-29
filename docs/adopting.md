@@ -274,6 +274,14 @@ above are also saved as Dependabot secrets, or every Dependabot preview fails.
 
 ### A browser extension's store setup
 
+- Keep the TEST and PROD store items under one publisher, as Google's own procedure does: the store allows
+  "separate test and production variants of an extension" if you name the variant in the TEST item's title (such as
+  BETA), say in its description what it is for and link it to the PROD item
+  (developer.chrome.com/docs/webstore/program-policies/spam-faq). Publish the TEST item privately, to trusted testers.
+- Accepted limit of one publisher: the store links one service account to a publisher, so the credential a TEST job
+  holds reaches the PROD item too. Uploads stay safe (next point), but a rollback needs no signing key, so
+  a TEST job could roll the PROD item back without approval. Shyden chose Google's procedure over a second publisher
+  (shyden-labs/repo-template#417).
 - Give TEST and PROD a different signing key for each store item, each kept as `CWS_SIGNING_KEY` in its own
   environment. With verified uploads on, the store refuses a package not signed with the item's own key, so a TEST
   job cannot upload to PROD.
