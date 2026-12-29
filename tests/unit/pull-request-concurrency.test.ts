@@ -18,7 +18,7 @@ const workflow = parse(readFileSync('.github/workflows/pull-request.yml', 'utf8'
 describe('pull-request.yml', () => {
   it.each(['checks', 'self-test'])('a push cancels the older %s of its own pull request, and an edit cancels none', (job) => {
     expect(workflow.jobs[job]?.concurrency).toEqual({
-      group: `${job}-\${{ github.event.pull_request.number }}`,
+      group: `${job}-\${{ github.event.pull_request.number || github.ref }}`,
       'cancel-in-progress': "${{ github.event.action == 'synchronize' }}",
     });
   });
