@@ -30,6 +30,20 @@ describe("sonarcloud.yml keeps the template's analysis scope", () => {
     expect(args).toContain('-Dsonar.scanner.autoconfig.enabled=false');
   });
 
+  // Images are not code: Sonar read PNG snapshots as source and test files and logged "Invalid character
+  // encountered" (shyden-labs/repo-template#402 AC3; Shyden, 2026-12-19: "Yes, PNG files only"). SonarSource's
+  // parameters are sonar.exclusions (source files) and sonar.test.exclusions (test files), docs.sonarsource.com,
+  // "Excluding files based on patterns". The default is pinned exactly, so the list cannot grow quietly.
+  // A project's own sonar.exclusions may name its test folders (Yawelo Idle's names tests/**), so the test list
+  // is its own input: one list for both would drop those tests from the test analysis.
+  it.each([
+    ['sonar-exclusions', '-Dsonar.exclusions=${{ inputs.sonar-exclusions }}'],
+    ['sonar-test-exclusions', '-Dsonar.test.exclusions=${{ inputs.sonar-test-exclusions }}'],
+  ])('leaves PNG files out by default through %s', (input, arg) => {
+    expect(workflow.on.workflow_call.inputs[input]).toMatchObject({ type: 'string', default: '**/*.png' });
+    expect(scan?.with?.args).toContain(arg);
+  });
+
   it('still sets the sources and tests it scopes', () => {
     expect(scan?.with?.args).toContain('-Dsonar.sources=${{ inputs.sonar-sources }}');
     expect(scan?.with?.args).toContain('-Dsonar.tests=${{ inputs.sonar-tests }}');

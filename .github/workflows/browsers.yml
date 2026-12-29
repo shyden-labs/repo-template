@@ -52,6 +52,9 @@ on:
       cache-hit:
         description: "'true' when the browsers came from the cache, 'false' when they were downloaded."
         value: ${{ jobs.browsers.outputs.cache-hit }}
+      apt-fetched:
+        description: "'true' when apt downloaded packages for --with-deps, 'false' when its cache held them all (or on macOS)."
+        value: ${{ jobs.browsers.outputs.apt-fetched }}
 
 permissions: {}
 
@@ -71,8 +74,10 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     outputs:
       cache-hit: ${{ steps.hit.outputs.cache-hit }}
+      apt-fetched: ${{ steps.apt.outputs.apt-fetched }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -159,15 +164,47 @@ jobs:
           ')"
           echo "channels=$channels" >> "$GITHUB_OUTPUT"
           echo "Branded channels: ${channels:-none}"
+      # `--with-deps` installs the browsers' system packages with apt, so apt's downloads are cached too, keyed on what
+      # decides their versions: the runner, its image version and the locked Playwright (shyden-labs/repo-template#505;
+      # CI caches every download, GitHub Docs "Caching dependencies to speed up workflows"). Linux only: macOS has no apt.
+      - name: The runner's image version
+        id: image
+        run: echo "version=${ImageVersion:-none}" >> "$GITHUB_OUTPUT"
+      - name: Restore apt's downloads
+        if: ${{ runner.os == 'Linux' }}
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/apt-archives
+          key: apt-${{ inputs.runner }}-${{ steps.image.outputs.version }}-${{ steps.playwright.outputs.version }}${{ inputs.browsers && format('-{0}', inputs.browsers) || '' }}${{ inputs.cache-key-suffix && format('-{0}', inputs.cache-key-suffix) || '' }}
+      # apt (run as root by Playwright) reads and keeps its packages in that folder (apt.conf(5): Dir::Cache::Archives,
+      # Binary::apt::APT::Keep-Downloaded-Packages).
+      - name: Keep apt's downloads
+        id: keep-apt
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          mkdir -p "$HOME/.cache/apt-archives/partial"
+          printf 'Dir::Cache::Archives "%s";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\n' "$HOME/.cache/apt-archives" \
+            | sudo tee /etc/apt/apt.conf.d/99-keep-downloads > /dev/null
       # Each try of each install has its own limit, so a stalled download is named and tried again; three tries of
       # one install fit well inside the step's limit (scripts/install-browsers.sh, shyden-labs/repo-template#492).
+      # `shell: bash` runs it with pipefail, so a failed install still fails the step through the pipe to tee.
       - name: Install the browsers
         timeout-minutes: 20
+        shell: bash
         env:
           CHANNELS: ${{ steps.channels.outputs.channels }}
           BROWSERS: ${{ inputs.browsers }}
           TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
-        run: bash "$TEMPLATE_ROOT/scripts/install-browsers.sh"
+        run: bash "$TEMPLATE_ROOT/scripts/install-browsers.sh" 2>&1 | tee "$RUNNER_TEMP/install-browsers.log"
+      # Only once apt's folder exists: a job that failed before it was made has nothing to hand back.
+      - name: Let the cache save apt's downloads
+        if: ${{ always() && steps.keep-apt.outcome == 'success' }}
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.cache/apt-archives
+      - name: Whether apt downloaded anything
+        id: apt
+        env:
+          TEMPLATE_ROOT: ${{ steps.template.outputs.path }}
+        run: node "$TEMPLATE_ROOT/scripts/apt-fetched.ts" "$RUNNER_TEMP/install-browsers.log" >> "$GITHUB_OUTPUT"
       - name: Set up what the suite needs
         if: ${{ inputs.setup-command != '' }}
         env:

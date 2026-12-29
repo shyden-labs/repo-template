@@ -41,7 +41,7 @@ jobs:
 
   assert-pass:
     needs: pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -68,7 +68,7 @@ jobs:
 
   assert-fail-lint:
     needs: fail-lint
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -95,7 +95,7 @@ jobs:
 
   assert-fail-typecheck:
     needs: fail-typecheck
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -122,7 +122,7 @@ jobs:
 
   assert-fail-format:
     needs: fail-format
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -149,7 +149,7 @@ jobs:
 
   assert-fail-unit:
     needs: fail-unit
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -175,7 +175,7 @@ jobs:
 
   assert-fail-integration:
     needs: fail-integration
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -199,7 +199,7 @@ jobs:
 
   assert-visual-pass:
     needs: visual-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -223,7 +223,7 @@ jobs:
 
   assert-visual-fail:
     needs: visual-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -282,7 +282,7 @@ jobs:
 
   assert-browsers:
     needs: [browsers-cold, browsers-warm, browsers-config-named, browsers-config-input]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -293,6 +293,8 @@ jobs:
           WARM: ${{ needs.browsers-warm.result }}
           COLD_HIT: ${{ needs.browsers-cold.outputs.cache-hit }}
           WARM_HIT: ${{ needs.browsers-warm.outputs.cache-hit }}
+          COLD_APT: ${{ needs.browsers-cold.outputs.apt-fetched }}
+          WARM_APT: ${{ needs.browsers-warm.outputs.apt-fetched }}
         run: |
           status=0
           if [ "$COLD" != success ]; then
@@ -306,6 +308,13 @@ jobs:
           fi
           if [ "$WARM_HIT" != true ]; then
             echo "::error title=self-test browsers-warm::cache-hit was '$WARM_HIT', expected 'true' (a hit)"; status=1
+          fi
+          # apt's downloads for --with-deps are cached too (shyden-labs/repo-template#505).
+          if [ "$COLD_APT" != true ]; then
+            echo "::error title=self-test browsers-cold::apt-fetched was '$COLD_APT', expected 'true' (a miss downloads)"; status=1
+          fi
+          if [ "$WARM_APT" != false ]; then
+            echo "::error title=self-test browsers-warm::apt-fetched was '$WARM_APT', expected 'false' (a hit downloads nothing)"; status=1
           fi
           exit "$status"
       - name: browsers.yml ran a suite whose config has another name
@@ -341,7 +350,7 @@ jobs:
 
   assert-browsers-setup-fail:
     needs: browsers-setup-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read # scripts/gh-api-read.sh
@@ -350,6 +359,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -384,7 +394,7 @@ jobs:
 
   assert-browsers-mac:
     needs: browsers-mac
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read # scripts/gh-api-read.sh
@@ -393,6 +403,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -453,7 +464,7 @@ jobs:
 
   assert-browsers-install-fail:
     needs: browsers-install-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read # scripts/gh-api-read.sh
@@ -462,6 +473,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -532,7 +544,7 @@ jobs:
 
   assert-browsers-no-playwright:
     needs: browsers-no-playwright
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -563,7 +575,7 @@ jobs:
   # checks need no new entry: each case is a step of its own, named for it.
   assert-fail-licence:
     needs: [fail-licence, fail-vuln-dev, fail-audit, pass-audit-excepted, fail-audit-expired]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -678,7 +690,7 @@ jobs:
 
   assert-pass-licence-unknown:
     needs: pass-licence-unknown
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -702,7 +714,7 @@ jobs:
 
   assert-lint-pass:
     needs: lint-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -726,7 +738,7 @@ jobs:
 
   assert-lint-fail:
     needs: lint-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -757,7 +769,7 @@ jobs:
 
   assert-build-release:
     needs: build-release
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read # the GitHub CLI downloads this run's artifact
       contents: read
@@ -830,7 +842,7 @@ jobs:
 
   assert-build-lint-package:
     needs: build-lint-package
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read # the GitHub CLI downloads this run's artifact
     runs-on: ubuntu-26.04
@@ -902,8 +914,9 @@ jobs:
 
   assert-extension-reproducible:
     needs: [extension-build-a, extension-build-b]
-    if: ${{ always() }}
-    permissions: {}
+    if: ${{ !cancelled() }}
+    permissions:
+      actions: read # both builds' artifacts are downloaded by ID
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -922,6 +935,30 @@ jobs:
             echo "::error title=self-test extension-reproducible::two builds of one commit differ: $EARLIER_DIGEST and $LATER_DIGEST"
             exit 1
           fi
+      # Two calls that make the same bytes each keep their own artifact (shyden-labs/repo-template#513): a later
+      # upload under a shared name would delete the earlier one before its own entry workflow takes it.
+      - name: Both builds' artifacts can still be downloaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EARLIER_ID: ${{ needs.extension-build-a.outputs.artifact-id }}
+          LATER_ID: ${{ needs.extension-build-b.outputs.artifact-id }}
+        run: |
+          for id in "$EARLIER_ID" "$LATER_ID"; do
+            downloaded=false
+            for attempt in 1 2 3; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/artifact.zip"; then
+                downloaded=true
+                break
+              fi
+              echo "::warning::Downloading artifact $id, try $attempt of 3, failed"
+              [ "$attempt" = 3 ] || sleep 15
+            done
+            rm -f "$RUNNER_TEMP/artifact.zip"
+            if [ "$downloaded" != true ]; then
+              echo "::error title=self-test extension-reproducible::artifact $id could not be downloaded in 3 tries"
+              exit 1
+            fi
+          done
 
   # The extension kind's DEV (shyden-labs/repo-template#318, Task B5): the zip is built on the pull request
   # and attached to its run, and the attached file is the one the build reported.
@@ -936,7 +973,7 @@ jobs:
 
   assert-extension-dev:
     needs: extension-dev
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read # download the attached zip
     runs-on: ubuntu-26.04
@@ -990,7 +1027,7 @@ jobs:
   # share.
   # Each command is the guide's own, run through npm as a project runs it (shyden-labs/repo-template#416). The run's own
   # tag is a branch here, so the command first checks it was handed over, then names the zip's version.
-  # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
+  # The zip comes from the later build; each build keeps its own artifact, so either would do.
   extension-test-pass:
     needs: [extension-build-b, deploy-test-no-data]
     if: ${{ !cancelled() }}
@@ -1044,7 +1081,7 @@ jobs:
 
   assert-extension-test:
     needs: [extension-test-pass, extension-test-version-mismatch]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -1054,6 +1091,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -1286,7 +1324,7 @@ jobs:
         deploy-test-suites-pass,
         deploy-test-suites-fail,
       ]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1509,6 +1547,7 @@ jobs:
   # is given (Shyden's ruling 2026-12-14, least privilege), so the entry workflow itself is never called here.
   assert-release-publish:
     needs: build-release
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -1516,6 +1555,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -1569,12 +1609,14 @@ jobs:
   # The candidate a hotfix replaced (shyden-labs/repo-template#313), read from this repository's real releases:
   # one line, a release tag or nothing, and success.
   assert-candidate-after:
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -1610,7 +1652,7 @@ jobs:
 
   assert-promote-prod:
     needs: [promote-pass, promote-gate-fail, promote-rollback, promote-extension-pass, promote-extension-rollback]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -1620,6 +1662,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -1743,7 +1786,7 @@ jobs:
 
   assert-expiry-ok:
     needs: expiry-ok
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1768,7 +1811,7 @@ jobs:
 
   assert-expiry-soon:
     needs: expiry-soon
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1799,7 +1842,7 @@ jobs:
 
   assert-title-pass:
     needs: title-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1827,7 +1870,7 @@ jobs:
 
   assert-title-fail:
     needs: title-fail
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1855,7 +1898,7 @@ jobs:
 
   assert-title-dependabot:
     needs: title-dependabot
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1882,7 +1925,7 @@ jobs:
 
   assert-smoke-library-pass:
     needs: smoke-library-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1906,7 +1949,7 @@ jobs:
 
   assert-smoke-library-absent:
     needs: smoke-library-absent
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1946,7 +1989,7 @@ jobs:
 
   assert-library-pass:
     needs: library-pass
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1985,7 +2028,7 @@ jobs:
 
   assert-library-no-device:
     needs: library-no-device
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -2063,7 +2106,7 @@ jobs:
 
   assert-library-fails:
     needs: [library-gate-fail, library-version-mismatch, library-no-build]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -2074,6 +2117,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2152,6 +2196,7 @@ jobs:
       n: ${{ steps.number.outputs.n }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2334,7 +2379,7 @@ jobs:
       - sweep-nothing
       - worker-pass
       - worker-fail-smoke
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     permissions:
       actions: read
       contents: read
@@ -2344,6 +2389,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2429,12 +2475,14 @@ jobs:
   # A workflow the lockfile does not list must stop the check, with the program the template fetches itself
   # (shyden-labs/repo-template#449).
   assert-lockfile-mismatch:
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - uses: $/.github/actions/fetch-actions-lock
@@ -2479,7 +2527,9 @@ jobs:
 
   # The one self-test check `main` requires: a ruleset blocks a merge only on the checks it lists, so every assert
   # job is needed here and a red one stops the merge through this job (shyden-labs/repo-template#408).
-  # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out.
+  # tests/unit/self-test-all-asserts.test.ts fails when an assert job is left out. The other assert jobs run on
+  # !cancelled(), so a cancelled run frees their runners; this one stays on always(), so that run still ends red
+  # (shyden-labs/repo-template#517).
   assert-all:
     needs:
       - assert-browsers
@@ -2539,6 +2589,7 @@ jobs:
       # "It failed" is no proof by itself: each case must have failed at its own step, and no other job may have
       # failed (shyden-labs/repo-template#428).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
