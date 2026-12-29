@@ -128,6 +128,7 @@ jobs:
     steps:
       # The running ref, not the gated commit: the self-test gates a commit older than the gate script.
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -195,6 +196,7 @@ jobs:
       promoted: ${{ steps.smoke.outputs.promoted }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -370,6 +372,7 @@ jobs:
     steps:
       # The running ref: the rollback target comes from scripts/release-gate.ts.
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
