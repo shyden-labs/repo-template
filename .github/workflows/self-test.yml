@@ -350,6 +350,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -393,6 +394,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -462,6 +464,7 @@ jobs:
     steps:
       # Its GitHub API reads try a server error again (scripts/gh-api-read.sh, shyden-labs/repo-template#497).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: scripts/gh-api-read.sh
@@ -903,7 +906,8 @@ jobs:
   assert-extension-reproducible:
     needs: [extension-build-a, extension-build-b]
     if: ${{ !cancelled() }}
-    permissions: {}
+    permissions:
+      actions: read # both builds' artifacts are downloaded by ID
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -922,6 +926,30 @@ jobs:
             echo "::error title=self-test extension-reproducible::two builds of one commit differ: $EARLIER_DIGEST and $LATER_DIGEST"
             exit 1
           fi
+      # Two calls that make the same bytes each keep their own artifact (shyden-labs/repo-template#513): a later
+      # upload under a shared name would delete the earlier one before its own entry workflow takes it.
+      - name: Both builds' artifacts can still be downloaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EARLIER_ID: ${{ needs.extension-build-a.outputs.artifact-id }}
+          LATER_ID: ${{ needs.extension-build-b.outputs.artifact-id }}
+        run: |
+          for id in "$EARLIER_ID" "$LATER_ID"; do
+            downloaded=false
+            for attempt in 1 2 3; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/artifact.zip"; then
+                downloaded=true
+                break
+              fi
+              echo "::warning::Downloading artifact $id, try $attempt of 3, failed"
+              [ "$attempt" = 3 ] || sleep 15
+            done
+            rm -f "$RUNNER_TEMP/artifact.zip"
+            if [ "$downloaded" != true ]; then
+              echo "::error title=self-test extension-reproducible::artifact $id could not be downloaded in 3 tries"
+              exit 1
+            fi
+          done
 
   # The extension kind's DEV (shyden-labs/repo-template#318, Task B5): the zip is built on the pull request
   # and attached to its run, and the attached file is the one the build reported.
@@ -990,7 +1018,7 @@ jobs:
   # share.
   # Each command is the guide's own, run through npm as a project runs it (shyden-labs/repo-template#416). The run's own
   # tag is a branch here, so the command first checks it was handed over, then names the zip's version.
-  # The zip comes from the later build: both builds give one digest, so its artifact replaced the earlier one.
+  # The zip comes from the later build; each build keeps its own artifact, so either would do.
   extension-test-pass:
     needs: [extension-build-b, deploy-test-no-data]
     if: ${{ !cancelled() }}
@@ -1054,6 +1082,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -1517,6 +1546,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -1577,6 +1607,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - name: Read the exact Node version
@@ -1622,6 +1653,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2076,6 +2108,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2154,6 +2187,7 @@ jobs:
       n: ${{ steps.number.outputs.n }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2346,6 +2380,7 @@ jobs:
       # Node runs scripts/run-jobs.ts, which waits until GitHub reports each job's conclusion
       # (shyden-labs/repo-template#367).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -2438,6 +2473,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       - uses: $/.github/actions/fetch-actions-lock
@@ -2544,6 +2580,7 @@ jobs:
       # "It failed" is no proof by itself: each case must have failed at its own step, and no other job may have
       # failed (shyden-labs/repo-template#428).
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
           sparse-checkout: |

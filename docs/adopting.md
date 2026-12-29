@@ -72,7 +72,11 @@ Then, by hand:
 2. In `pull-request.yml`, delete the `self-test` job (the template's own proof) and set SonarCloud's project
    key and source folders. Keep the `concurrency` setting on its `checks` job: a push cancels the checks still running on the
    pull request's older commits, and a title edit cancels none. Put it on no job that deploys, such as `preview`
-   (shyden-labs/repo-template#432).
+   (shyden-labs/repo-template#432). Keep the file's `push: branches: [main]` trigger too: a cache saved by a pull request
+   can be restored only by that pull request's own re-runs, and every run restores what `main` saved (GitHub Docs,
+   "Dependency caching"), so the checks on each merge are what make the next pull request's browsers, scanner and
+   packages warm (shyden-labs/repo-template#522). A job that only means something on a pull request, as `preview`,
+   keeps an `if:` that is false on a push (its `github.event.pull_request.head.repo.full_name` check already is).
 3. Copy `.github/dependabot.yml` and list the project's own ecosystems. Its `package-ecosystem: github-actions`
    entry is what keeps the template current: Dependabot reads each call's SHA and version comment,
    and Dependabot opens a pull request when the template releases. `dependabot-automerge.yml` merges a patch or minor bump once every
