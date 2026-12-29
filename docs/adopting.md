@@ -134,6 +134,9 @@ Two things the first switch tripped on (playwright-devices, 2026-12-18):
 - `pr-title` fails a pull request whose title has no Conventional Commits prefix (`feat:`, `fix:`, `docs:`, …).
 - `dependabot-automerge / automerge` is skipped on every pull request that is not Dependabot's, so a session's
   merge hook that refuses a skipped check needs Shyden's approval for that check by name.
+- When GitHub answers its merge request with an error, `dependabot-automerge / automerge` reads the pull request back:
+  it passes with a notice if auto-merge is on, and fails naming the error if it is off. It never asks twice
+  (shyden-labs/repo-template#526).
 
 ### A web project's previews and DEV
 
