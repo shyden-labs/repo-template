@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           persist-credentials: false
       # zizmor reads a folder as a repository root, so it is given each file.
