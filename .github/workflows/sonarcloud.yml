@@ -81,6 +81,7 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)
         with:
           fetch-depth: 0
           persist-credentials: false
