@@ -17,6 +17,15 @@ describe('docs/adopting.md', () => {
     expect(guide).toContain("removes that check from `main`'s required checks before the move");
   });
 
+  // shyden-labs/repo-template#417: Shyden chose Google's procedure (2026-12-29): one publisher holds the TEST
+  // and PROD store items, so its one service account reaches both, and the guide records that limit.
+  it('says one publisher holds both store items, and the rollback limit that follows', () => {
+    expect(guide).toContain('Keep the TEST and PROD store items under one publisher');
+    expect(guide).toContain('developer.chrome.com/docs/webstore/program-policies/spam-faq');
+    expect(guide).toContain("name the variant in the TEST item's title");
+    expect(guide).toContain('a TEST job could roll the PROD item back without approval');
+  });
+
   // shyden-labs/repo-template#383: sonarcloud.yml does not wait on the quality gate, so only SonarCloud's own
   // check run enforces it on `main`, and only when repo-setup is given it as a required check.
   it('names SonarCloud Code Analysis among the checks repo-setup is given, saying why', () => {
