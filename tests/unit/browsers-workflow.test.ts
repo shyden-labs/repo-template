@@ -10,6 +10,7 @@ interface Step {
   if?: string;
   id?: string;
   run?: string;
+  uses?: string;
   env?: Record<string, string>;
   with?: Record<string, string>;
   'timeout-minutes'?: number;
@@ -95,5 +96,66 @@ describe('browsers.yml', () => {
   it('is told in the adopting guide how a suite with another config name runs (shyden-labs/repo-template#467)', () => {
     const guide = readFileSync('docs/adopting.md', 'utf8');
     expect(guide).toContain('A suite whose Playwright config is not named `playwright.config.*` gives its file as `config`');
+  });
+});
+
+// Measured 2026-12-28 (shyden-labs/repo-template#505, ShydenMcM/steadyhand PR 665, run 52300067151): the browser cache
+// hit, then `--with-deps`'s apt fetch from a slow mirror ran "Install the browsers" into its limit. apt's downloads
+// are cached too (CI caches every download; GitHub Docs, "Caching dependencies to speed up workflows"), keyed on what
+// decides their versions: the runner, its image version and the locked Playwright.
+describe("browsers.yml caches apt's downloads for --with-deps", () => {
+  const raw = parse(readFileSync('.github/workflows/browsers.yml', 'utf8')) as {
+    on: { workflow_call: { outputs: Record<string, { value: string } | undefined> } };
+    jobs: { browsers: { outputs: Record<string, string> } };
+  };
+  const at = (name: string): number => jobs.browsers.steps.findIndex((step) => step.name === name);
+  const install = at('Install the browsers');
+
+  it('reads the runner image version for the key', () => {
+    expect(named("The runner's image version")).toMatchObject({
+      id: 'image',
+      run: 'echo "version=${ImageVersion:-none}" >> "$GITHUB_OUTPUT"',
+    });
+  });
+
+  it('restores and saves ~/.cache/apt-archives on Linux, keyed on runner, image, Playwright, browsers and suffix', () => {
+    const cache = named("Restore apt's downloads");
+    expect(cache?.uses).toBe('actions/cache@v6.1.0');
+    expect(cache?.if).toBe("${{ runner.os == 'Linux' }}");
+    expect(cache?.with?.['path']).toBe('~/.cache/apt-archives');
+    expect(cache?.with?.['key']).toBe(
+      "apt-${{ inputs.runner }}-${{ steps.image.outputs.version }}-${{ steps.playwright.outputs.version }}${{ inputs.browsers && format('-{0}', inputs.browsers) || '' }}${{ inputs.cache-key-suffix && format('-{0}', inputs.cache-key-suffix) || '' }}",
+    );
+    expect(at("Restore apt's downloads")).toBeLessThan(install);
+  });
+
+  it('points apt at that folder and keeps what it downloads, before the install', () => {
+    const keep = named("Keep apt's downloads");
+    expect(keep?.id).toBe('keep-apt');
+    expect(keep?.if).toBe("${{ runner.os == 'Linux' }}");
+    expect(keep?.run).toContain('Dir::Cache::Archives');
+    expect(keep?.run).toContain('Binary::apt::APT::Keep-Downloaded-Packages "true";');
+    expect(at("Keep apt's downloads")).toBeLessThan(install);
+  });
+
+  // Only once apt's folder exists: a job that failed before "Keep apt's downloads" (a project with no Playwright) has
+  // no folder, and chown on it would add a second failed step (shyden-labs/repo-template#505, PR 507's assert-all).
+  it("hands apt's folder back to the runner's user after the install, only once that folder was made", () => {
+    const own = named("Let the cache save apt's downloads");
+    expect(own?.if).toBe("${{ always() && steps.keep-apt.outcome == 'success' }}");
+    expect(own?.run).toContain('sudo chown -R "$(id -u):$(id -g)" ~/.cache/apt-archives');
+    expect(at("Let the cache save apt's downloads")).toBeGreaterThan(install);
+  });
+
+  it("keeps the install's log and says whether apt downloaded anything", () => {
+    expect(named('Install the browsers')?.run).toBe(
+      'bash "$TEMPLATE_ROOT/scripts/install-browsers.sh" 2>&1 | tee "$RUNNER_TEMP/install-browsers.log"',
+    );
+    expect(named('Whether apt downloaded anything')).toMatchObject({
+      id: 'apt',
+      run: 'node "$TEMPLATE_ROOT/scripts/apt-fetched.ts" "$RUNNER_TEMP/install-browsers.log" >> "$GITHUB_OUTPUT"',
+    });
+    expect(raw.jobs.browsers.outputs['apt-fetched']).toBe('${{ steps.apt.outputs.apt-fetched }}');
+    expect(raw.on.workflow_call.outputs['apt-fetched']?.value).toBe('${{ jobs.browsers.outputs.apt-fetched }}');
   });
 });

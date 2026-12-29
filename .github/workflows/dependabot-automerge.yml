@@ -33,6 +33,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
         # GitHub's auto-merge merges at once where the branch requires no check, as in a project whose ruleset is not
         # set up yet, so it is turned on only where the base branch requires some (shyden-labs/repo-template#409).
+        # GitHub can answer the merge request with an error after it has turned auto-merge on (502 on
+        # shyden-labs/hands-on#327), so a failed request is read back, never asked twice (shyden-labs/repo-template#526).
         run: |
           rules="$(gh api "repos/$REPO/rules/branches/$BASE")"
           required="$(jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]] | length' <<<"$rules")"
@@ -40,4 +42,13 @@ jobs:
             echo "::notice title=automerge::$BASE requires no checks yet, so this update is left for a session to merge."
             exit 0
           fi
-          gh pr merge --auto --squash "$PR_URL"
+          if gh pr merge --auto --squash "$PR_URL"; then
+            exit 0
+          fi
+          enabled="$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          if [ "$enabled" = true ]; then
+            echo "::notice title=automerge::GitHub answered the merge request with an error, but the pull request reads auto-merge on, so it merges when green."
+            exit 0
+          fi
+          echo "::error title=automerge::Auto-merge could not be turned on: the merge request failed and the pull request reads it off."
+          exit 1
