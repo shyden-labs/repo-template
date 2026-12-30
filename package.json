@@ -47,5 +47,8 @@
   "workspaces": [
     "packages/eslint-config",
     "workers/front-door"
-  ]
+  ],
+  "overrides": {
+    "ws": "8.23.4"
+  }
 }
