@@ -32,3 +32,20 @@ describe('the stand-in projects that lock Playwright', () => {
     expect(listed.filter((pattern) => matchesGlob(folder, pattern))).toHaveLength(1);
   });
 });
+
+/**
+ * An entry run inside an npm workspace bumps its package.json but not the root lockfile, so `npm ci` refuses the pull
+ * request (shyden-labs/repo-template#536: #535 failed while #534, from the root, carried the same bump with the
+ * lockfile). The root entry updates every workspace (dependabot/dependabot-core#11487).
+ */
+const workspaces = (JSON.parse(readFileSync('package.json', 'utf8')) as { workspaces: string[] }).workspaces;
+
+describe('the npm workspaces', () => {
+  it('are the eslint config and the front door', () => {
+    expect([...workspaces].sort()).toEqual(['packages/eslint-config', 'workers/front-door']);
+  });
+
+  it.each(workspaces)('%s is updated from the root, never by a folder of its own', (workspace) => {
+    expect(listed.filter((pattern) => matchesGlob(`/${workspace}`, pattern))).toEqual([]);
+  });
+});
