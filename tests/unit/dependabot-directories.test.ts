@@ -35,8 +35,8 @@ describe('the stand-in projects that lock Playwright', () => {
 
 /**
  * An entry run inside an npm workspace bumps its package.json but not the root lockfile, so `npm ci` refuses the pull
- * request (shyden-labs/repo-template#536: #535 failed while #534, from the root, carried the same bump with the
- * lockfile). The root entry updates every workspace (dependabot/dependabot-core#11487).
+ * request (shyden-labs/repo-template#536: shyden-labs/repo-template#535 failed while shyden-labs/repo-template#534,
+ * from the root, carried the same bump with the lockfile). The root entry updates every workspace (dependabot/dependabot-core#11487).
  */
 const workspaces = (JSON.parse(readFileSync('package.json', 'utf8')) as { workspaces: string[] }).workspaces;
 
