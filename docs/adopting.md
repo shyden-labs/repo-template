@@ -495,37 +495,20 @@ unit tests") and Playwright's documentation. A project's old suites move to thes
 | --- | --- | --- |
 | Unit, and in-process suites such as guards and simulations | One process, mocks for every service; file reads allowed; each test under 1 s | The unit suite (`test:coverage`), on every pull request |
 | Integration | Real processes and local servers (scripts, git in a temporary repository, a local Functions server), nothing outside the runner | The `integration` check (`test:integration`), on every pull request |
-| Real browsers against a local server | The built site or a preview server on localhost, opened in Playwright's browsers and every branded channel (Chrome, Edge) the suite's config names, all installed by the check | The `browsers` check (`browsers.yml`, `test:browsers`), on every pull request of a project whose lockfile holds `@playwright/test`; browsers come from a cache keyed on the locked version, and a failed or stalled download is tried again, each try limited to 3 minutes. The tests themselves have 17 minutes, so a suite that runs longer is split into shards (Playwright's `--shard`) across calls. Each suite also sets `globalTimeout` to 15 minutes in its Playwright config: the step's limit stops Playwright before it writes its reports, while its own limit ends the run and keeps them (measured on hands-on's CI, shyden-labs/repo-template#500). A browser that needs Apple's own system has [a second call](#real-browsers-on-a-mac) |
+| Real browsers against a local server | The built site or a preview server on localhost, opened in Playwright's browsers and every branded channel (Chrome, Edge) the suite's config names, all installed by the check | The `browsers` check (`browsers.yml`, `test:browsers`), on every pull request of a project whose lockfile holds `@playwright/test`; browsers come from a cache keyed on the locked version, and a failed or stalled download is tried again, each try limited to 3 minutes. The tests themselves have 17 minutes, so a suite that runs longer is split into shards (Playwright's `--shard`) across calls. Each suite also sets `globalTimeout` to 15 minutes in its Playwright config: the step's limit stops Playwright before it writes its reports, while its own limit ends the run and keeps them (measured on hands-on's CI, shyden-labs/repo-template#500). WebKit runs here too, [on Linux](#webkit-runs-on-linux) |
 | Visual baselines | The built site on localhost, in the pinned Playwright image the baselines were made in | A required check on every pull request; baselines are rewritten only by a by-hand capture workflow in the same image. The template's `visual.yml`, with `visual-capture.yml` to rewrite baselines (shyden-labs/repo-template#333) |
 | End-to-end | A deployed environment through real browsers. The template runs `suites-command` as a step of the deploy job, inside the pinned Playwright image `visual.yml` uses, so it has Chromium, Firefox and WebKit; the project's `@playwright/test` must be that image's version, which the job checks first, and the suites see `CI`, `BASE_URL`, `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` only (shyden-labs/repo-template#456); splitting it across jobs, with Playwright's merged blob reports, is shyden-labs/repo-template#433 | Against each pull request's preview (`deploy-preview.yml`), and again on TEST at the release gate (`deploy-test.yml`) |
 | Release evidence (such as `capture`) | A deployed release candidate | The release gate (v0.3.0) |
 | Smoke | The environment just deployed | After each deploy to DEV, TEST and PROD, never before a merge; a pre-merge "sanity" copy of the smoke tests goes |
 
-### Real browsers on a Mac
+### WebKit runs on Linux
 
-Playwright's WebKit on Linux is not Safari's engine as Apple ships it: video, for one, goes through other decoders. A
-project where that matters calls `browsers.yml` twice, each call with a script naming its own browsers
-(shyden-labs/repo-template#442):
-
-```yaml
-  browsers:
-    permissions:
-      contents: read
-    uses: shyden-labs/repo-template/.github/workflows/browsers.yml@<template tag>
-  browsers-mac:
-    permissions:
-      contents: read
-    uses: shyden-labs/repo-template/.github/workflows/browsers.yml@<template tag>
-    with:
-      runner: macos-26-intel
-      script: test:browsers:webkit
-      browsers: webkit
-```
-
-```json
-"test:browsers": "playwright test --project=chromium --project=chrome --project=firefox --project=msedge",
-"test:browsers:webkit": "playwright test --project=webkit"
-```
+WebKit runs on Linux, in the same `browsers` call as the other browsers, as Playwright's own CI guide does
+(playwright.dev/docs/ci). Shyden chose it for every repository on 2026-12-30 (shyden-labs/repo-template#530), after
+hands-on's WebKit tests timed out on the Intel Mac runners even with one worker in 4 shards, where the same tests take
+22-23 s on arm (shyden-labs/hands-on#330). What it gives up: Playwright's WebKit on Linux is not Safari as Apple ships it
+(video, for one, goes through other decoders), so a project where that matters checks it on a real Apple device
+before a release.
 
 `browsers` names what the call installs, as `playwright install` takes it. Without it the call installs every browser the
 one config names, which took ShyDesk's WebKit call about 100 s more (shyden-labs/repo-template#444).
