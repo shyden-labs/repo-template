@@ -9,11 +9,12 @@ version: 2
 updates:
   # The visual stand-in projects (shyden-labs/repo-template#333) lock their own @playwright/test, which names the
   # Playwright image the visual check runs in, so they are read with the root, as is the browsers one
-  # (shyden-labs/repo-template#434). Each npm workspace is listed by
-  # name too: GitHub's docs say an entry reads its listed directories, and are silent on workspaces
-  # (shyden-labs/repo-template#359).
+  # (shyden-labs/repo-template#434). The npm workspaces are not listed: the root entry updates each one together
+  # with the root lockfile, while an entry run inside a workspace bumps only its package.json, which `npm ci`
+  # refuses (measured on shyden-labs/repo-template#535; dependabot/dependabot-core#11487;
+  # shyden-labs/repo-template#536).
   - package-ecosystem: 'npm'
-    directories: ['/', '/packages/eslint-config', '/tests/fixtures/ci/visual-*', '/tests/fixtures/ci/browsers-*', '/workers/front-door']
+    directories: ['/', '/tests/fixtures/ci/visual-*', '/tests/fixtures/ci/browsers-*']
     schedule:
       interval: 'weekly'
     # A named prefix, never Dependabot's guess from recent commits, so a new project's titles pass pr-title
