@@ -16,6 +16,11 @@ updates:
     directories: ['/', '/packages/eslint-config', '/tests/fixtures/ci/visual-*', '/tests/fixtures/ci/browsers-*', '/workers/front-door']
     schedule:
       interval: 'weekly'
+    # A named prefix, never Dependabot's guess from recent commits, so a new project's titles pass pr-title
+    # (shyden-labs/repo-template#531).
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     # No typescript-eslint release accepts these yet, and trying one fails the whole run. Remove this
     # when one does (shyden-labs/repo-template#127); tests/unit/supply-chain.test.ts goes red then.
     ignore:
@@ -58,6 +63,11 @@ updates:
     directories: ['/', '/.github/actions/*']
     schedule:
       interval: 'weekly'
+    # A named prefix, never Dependabot's guess from recent commits, so a new project's titles pass pr-title
+    # (shyden-labs/repo-template#531).
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     cooldown:
       default-days: 7
       # The template's own releases are proven by its self-test and are to arrive at once; the wait is for other
@@ -99,6 +109,11 @@ updates:
     directory: '/docker/node'
     schedule:
       interval: 'weekly'
+    # A named prefix, never Dependabot's guess from recent commits, so a new project's titles pass pr-title
+    # (shyden-labs/repo-template#531).
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     ignore:
       - dependency-name: 'node'
         update-types:
