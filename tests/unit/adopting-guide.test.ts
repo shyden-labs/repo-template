@@ -180,6 +180,33 @@ describe('what a project sets before its first checks', () => {
     });
   });
 
+  // shyden-labs/repo-template#530: WebKit timed out on the Intel Mac pool even with one worker in 4 shards, so
+  // Shyden chose WebKit on Linux, in the one `browsers` call, for every repository (2026-12-30).
+  describe('WebKit runs on Linux', () => {
+    const workflow = readFileSync('.github/workflows/browsers.yml', 'utf8');
+
+    it('has no Mac section or Mac runner example', () => {
+      expect(guide).not.toContain('### Real browsers on a Mac');
+      expect(guide).not.toContain('#real-browsers-on-a-mac');
+      expect(guide).not.toContain('runner: macos-26-intel');
+      expect(guide).not.toContain('test:browsers:webkit');
+    });
+
+    it('says WebKit runs in the one Linux call, why, and what that gives up', () => {
+      expect(guide).toContain('WebKit runs on Linux, in the same `browsers` call as the other browsers');
+      expect(guide).toContain('playwright.dev/docs/ci');
+      expect(guide).toContain('timed out on the Intel Mac runners even with one worker in 4 shards');
+      expect(guide).toContain('not Safari as Apple ships it');
+      expect(guide).toContain('shyden-labs/repo-template#530');
+    });
+
+    it('browsers.yml does not offer a Mac for WebKit', () => {
+      expect(workflow).not.toContain('`macos-26-intel` for WebKit');
+      expect(workflow).not.toContain("WebKit on\n#      Apple's own system is a second call");
+      expect(workflow).toContain('WebKit runs on Linux with the other browsers (shyden-labs/repo-template#530)');
+    });
+  });
+
   it('the Workers recipe names the token permissions to check first', () => {
     const recipe = readFileSync('docs/pages-to-workers.md', 'utf8');
     expect(recipe).toContain('Workers Scripts Edit');
