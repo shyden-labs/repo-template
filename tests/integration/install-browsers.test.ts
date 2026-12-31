@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,10 +14,12 @@ let work: string;
 
 /**
  * Writes the stand-in `playwright`: try N runs `behaviour[N - 1]` (the last one for every later try) and records the
- * try in calls.log. `ok` succeeds, `fail` exits 1, `hang` prints a line and sleeps past the try's limit, `installed`
- * fails as Playwright does for a branded channel already on the runner.
+ * try in calls.log. `ok` succeeds, `fail` exits 1, `hang` prints a line and sleeps past the try's limit, `roothang`
+ * does the same through `sudo -- sh -c`, as Playwright's `--with-deps` runs apt as root (sudo hands a signal only to the
+ * shell, so the root sleep under it lives on), `installed` fails as Playwright does for
+ * a branded channel already on the runner.
  */
-function standIn(...behaviour: ('ok' | 'fail' | 'hang' | 'installed')[]): void {
+function standIn(...behaviour: ('ok' | 'fail' | 'hang' | 'roothang' | 'installed')[]): void {
   const bin = join(work, 'node_modules', '.bin');
   mkdirSync(bin, { recursive: true });
   const cases = behaviour.map((b, i) => `  ${i + 1}) b=${b} ;;`).join('\n');
@@ -34,6 +36,10 @@ case "$b" in
   ok) echo "installed $*" ;;
   fail) echo "download failed" >&2; exit 1 ;;
   hang) echo "Downloading, then nothing"; sleep 30 ;;
+  roothang)
+    echo "Get:1 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libwoff1 amd64 1.0.2-2build1 [3,712 kB]"
+    echo "Get:2 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libhyphen0 amd64 2.8.8-7build3 [1,024 B]"
+    sudo -n -- sh -c "sleep ${ROOT_SLEEP}&& true" ;;
   installed) echo "Chrome is already installed on the system"; exit 1 ;;
 esac
 `,
@@ -56,6 +62,9 @@ function install(env: Record<string, string>): Promise<{ code: number | null; ou
   );
 }
 
+/** The root stand-in's sleep: a length no other process on the runner uses, so cleanup finds it alone. */
+const ROOT_SLEEP = '20.553';
+
 const calls = (): string[] => readFileSync(join(work, 'calls.log'), 'utf8').trim().split('\n');
 
 beforeEach(() => {
@@ -64,6 +73,7 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(work, { recursive: true, force: true });
+  spawnSync('sudo', ['-n', 'pkill', '-f', `sleep ${ROOT_SLEEP}`]);
 });
 
 describe('install-browsers.sh', () => {
@@ -91,6 +101,24 @@ describe('install-browsers.sh', () => {
     }
     expect(output).toContain('::error title=browsers::webkit could not be installed in 3 tries');
   });
+
+  // Measured 2026-12-31 on run 52935308752 (shyden-labs/repo-template#553): apt, run as root by Playwright, kept
+  // downloading for 20 minutes past a 180 s try, because the runner's user cannot signal root's processes and `tee`
+  // waits for every writer of the pipe. GitHub's runners give passwordless sudo, as Playwright's install needs.
+  it('stops a try whose root child hangs at its limit, so three tries end long before the step does', async () => {
+    expect(spawnSync('sudo', ['-n', 'true']).status, 'this test needs passwordless sudo, as GitHub runners have').toBe(0);
+    standIn('roothang');
+    const started = Date.now();
+    const { code, output } = await install({ BROWSERS: 'webkit' });
+    const seconds = (Date.now() - started) / 1000;
+    expect(code).toBe(1);
+    expect(output).toContain('::warning::Installing webkit, try 3 of 3, timed out after 1 s');
+    // AC3: a slow mirror is named with the speed measured, never a bare timeout: 3,713 kB started in the 1 s try.
+    expect(output).toContain(
+      '::warning::Installing webkit, try 3 of 3, timed out after 1 s, about 3713 kB/s from azure.archive.ubuntu.com',
+    );
+    expect(seconds, `three 1 s tries took ${seconds} s; the root sleep of ${ROOT_SLEEP} s was not stopped`).toBeLessThan(15);
+  }, 120_000);
 
   it("shows a hung try's output as it runs, so the log says where it stopped", async () => {
     standIn('hang', 'ok');
