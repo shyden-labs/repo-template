@@ -1,6 +1,6 @@
 {
   "name": "@shyden-labs/eslint-config",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Shyden Labs' ESLint and Prettier settings, the same in every project.",
   "keywords": [
     "eslint",
