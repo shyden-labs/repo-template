@@ -15,7 +15,8 @@ let work: string;
 /**
  * Writes the stand-in `playwright`: try N runs `behaviour[N - 1]` (the last one for every later try) and records the
  * try in calls.log. `ok` succeeds, `fail` exits 1, `hang` prints a line and sleeps past the try's limit, `roothang`
- * does the same through `sudo`, as Playwright's `--with-deps` runs apt as root, `installed` fails as Playwright does for
+ * does the same through `sudo -- sh -c`, as Playwright's `--with-deps` runs apt as root (sudo hands a signal only to the
+ * shell, so the root sleep under it lives on), `installed` fails as Playwright does for
  * a branded channel already on the runner.
  */
 function standIn(...behaviour: ('ok' | 'fail' | 'hang' | 'roothang' | 'installed')[]): void {
@@ -35,7 +36,7 @@ case "$b" in
   ok) echo "installed $*" ;;
   fail) echo "download failed" >&2; exit 1 ;;
   hang) echo "Downloading, then nothing"; sleep 30 ;;
-  roothang) echo "Get:1 a package, then nothing"; sudo -n sleep ${ROOT_SLEEP} ;;
+  roothang) echo "Get:1 a package, then nothing"; sudo -n -- sh -c "sleep ${ROOT_SLEEP}&& true" ;;
   installed) echo "Chrome is already installed on the system"; exit 1 ;;
 esac
 `,
