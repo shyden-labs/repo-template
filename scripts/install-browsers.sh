@@ -75,6 +75,24 @@ limited() {
   fi
 }
 
+# Where a timed-out try's apt download stood, as ", about N kB/s from HOST": the sizes of the packages apt's "Get:"
+# lines started (apt counts kB as 1000 bytes), over the try's limit. Nothing when apt printed no "Get:" line.
+apt_speed() {
+  awk -v seconds="$TRY_SECONDS" '
+    /^Get:[0-9]+ [a-z]+:\/\// {
+      host = $2
+      sub(/^[a-z]+:\/\//, "", host)
+      sub(/\/.*/, "", host)
+      if (match($0, /\[[0-9.,]+ [kMG]?B\]$/)) {
+        split(substr($0, RSTART + 1, RLENGTH - 2), size, " ")
+        gsub(",", "", size[1])
+        bytes += size[1] * (size[2] == "kB" ? 1e3 : size[2] == "MB" ? 1e6 : size[2] == "GB" ? 1e9 : 1)
+      }
+    }
+    END { if (host != "") printf ", about %d kB/s from %s", bytes / 1000 / seconds + 0.5, host }
+  ' "$log"
+}
+
 try() {
   local what="$1" attempt code reason
   shift
@@ -87,7 +105,7 @@ try() {
       echo "$what is already installed"
       return 0
     fi
-    if [ "$code" = 124 ] || [ "$code" = 142 ] || [ "$code" = 137 ]; then reason="timed out after $TRY_SECONDS s"; else reason="failed"; fi
+    if [ "$code" = 124 ] || [ "$code" = 142 ] || [ "$code" = 137 ]; then reason="timed out after $TRY_SECONDS s$(apt_speed)"; else reason="failed"; fi
     echo "::warning::Installing $what, try $attempt of $TRIES, $reason"
     [ "$attempt" = "$TRIES" ] || sleep "$PAUSE_SECONDS"
   done
