@@ -295,6 +295,8 @@ jobs:
           WARM_HIT: ${{ needs.browsers-warm.outputs.cache-hit }}
           COLD_APT: ${{ needs.browsers-cold.outputs.apt-fetched }}
           WARM_APT: ${{ needs.browsers-warm.outputs.apt-fetched }}
+          COLD_IMAGE: ${{ needs.browsers-cold.outputs.image-version }}
+          WARM_IMAGE: ${{ needs.browsers-warm.outputs.image-version }}
         run: |
           status=0
           if [ "$COLD" != success ]; then
@@ -313,7 +315,11 @@ jobs:
           if [ "$COLD_APT" != true ]; then
             echo "::error title=self-test browsers-cold::apt-fetched was '$COLD_APT', expected 'true' (a miss downloads)"; status=1
           fi
-          if [ "$WARM_APT" != false ]; then
+          # apt's key names the runner image, which GitHub rolls out over days, so one run's two jobs can land on
+          # different versions; the check still fails, naming both (shyden-labs/repo-template#548).
+          if [ "$COLD_IMAGE" != "$WARM_IMAGE" ]; then
+            echo "::error title=self-test browsers-warm::the runner image changed between the jobs: browsers-cold ran on '$COLD_IMAGE', browsers-warm on '$WARM_IMAGE', and apt's cache key names the image, so this run could not measure a restore; the next run measures it"; status=1
+          elif [ "$WARM_APT" != false ]; then
             echo "::error title=self-test browsers-warm::apt-fetched was '$WARM_APT', expected 'false' (a hit downloads nothing)"; status=1
           fi
           exit "$status"
