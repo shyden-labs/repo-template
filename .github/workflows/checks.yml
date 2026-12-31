@@ -130,7 +130,7 @@ jobs:
         id: codecov-1
         if: ${{ inputs.upload-coverage }}
         continue-on-error: true
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: ${{ inputs.working-directory }}/coverage/lcov.info
           disable_search: true
@@ -147,7 +147,7 @@ jobs:
         id: codecov-2
         if: ${{ inputs.upload-coverage && steps.codecov-1.outcome == 'failure' }}
         continue-on-error: true
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: ${{ inputs.working-directory }}/coverage/lcov.info
           disable_search: true
@@ -163,7 +163,7 @@ jobs:
       - name: Coverage to Codecov, try 3
         id: codecov-3
         if: ${{ inputs.upload-coverage && steps.codecov-2.outcome == 'failure' }}
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: ${{ inputs.working-directory }}/coverage/lcov.info
           disable_search: true
