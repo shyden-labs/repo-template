@@ -36,7 +36,10 @@ case "$b" in
   ok) echo "installed $*" ;;
   fail) echo "download failed" >&2; exit 1 ;;
   hang) echo "Downloading, then nothing"; sleep 30 ;;
-  roothang) echo "Get:1 a package, then nothing"; sudo -n -- sh -c "sleep ${ROOT_SLEEP}&& true" ;;
+  roothang)
+    echo "Get:1 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libwoff1 amd64 1.0.2-2build1 [3,712 kB]"
+    echo "Get:2 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libhyphen0 amd64 2.8.8-7build3 [1,024 B]"
+    sudo -n -- sh -c "sleep ${ROOT_SLEEP}&& true" ;;
   installed) echo "Chrome is already installed on the system"; exit 1 ;;
 esac
 `,
@@ -110,6 +113,10 @@ describe('install-browsers.sh', () => {
     const seconds = (Date.now() - started) / 1000;
     expect(code).toBe(1);
     expect(output).toContain('::warning::Installing webkit, try 3 of 3, timed out after 1 s');
+    // AC3: a slow mirror is named with the speed measured, never a bare timeout: 3,713 kB started in the 1 s try.
+    expect(output).toContain(
+      '::warning::Installing webkit, try 3 of 3, timed out after 1 s, about 3713 kB/s from azure.archive.ubuntu.com',
+    );
     expect(seconds, `three 1 s tries took ${seconds} s; the root sleep of ${ROOT_SLEEP} s was not stopped`).toBeLessThan(15);
   }, 120_000);
 
