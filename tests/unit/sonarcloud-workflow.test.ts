@@ -30,6 +30,15 @@ describe("sonarcloud.yml keeps the template's analysis scope", () => {
     expect(args).toContain('-Dsonar.scanner.autoconfig.enabled=false');
   });
 
+  // Without these, the scan reported success on a failed quality gate, so the required check blocked nothing
+  // (ShydenMcM/steadyhand#669, 2026-12-30; shyden-labs/repo-template#540). SonarQube Cloud: sonar.qualitygate.wait
+  // "will fail the pipeline if the quality gate fails"; sonar.qualitygate.timeout is in seconds, default 300
+  // (docs.sonarsource.com/sonarqube-cloud, "Parameters not settable in the UI", Quality gate).
+  it('fails the scan when the quality gate fails', () => {
+    expect(args).toContain('-Dsonar.qualitygate.wait=true');
+    expect(args).toContain('-Dsonar.qualitygate.timeout=300');
+  });
+
   // Images are not code: Sonar read PNG snapshots as source and test files and logged "Invalid character
   // encountered" (shyden-labs/repo-template#402 AC3; Shyden, 2026-12-19: "Yes, PNG files only"). SonarSource's
   // parameters are sonar.exclusions (source files) and sonar.test.exclusions (test files), docs.sonarsource.com,

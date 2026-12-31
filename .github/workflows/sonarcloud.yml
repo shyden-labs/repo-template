@@ -177,6 +177,10 @@ jobs:
       # sonar.tests. SonarSource advises keeping it off where the scope is set, and a command-line value overrides the
       # project's setting (SonarQube Cloud docs, SonarScanner CLI), so every project keeps this scope
       # (shyden-labs/repo-template#402).
+      # The scan waits for the quality gate and fails when it fails: without it the job passed on a failed gate, so
+      # the required check blocked nothing (ShydenMcM/steadyhand#669, 2026-12-30; shyden-labs/repo-template#540).
+      # SonarQube Cloud, "Failing the workflow when the quality gate fails": use sonar.qualitygate.wait, optionally
+      # with sonar.qualitygate.timeout (seconds; 300 is its default, stated so the wait is plain to read).
       - name: Scan
         uses: SonarSource/sonarqube-scan-action@v9.0.0
         timeout-minutes: 15
@@ -190,6 +194,8 @@ jobs:
             -Dsonar.organization=${{ inputs.sonar-organization }}
             -Dsonar.projectKey=${{ inputs.sonar-project-key }}
             -Dsonar.scanner.autoconfig.enabled=false
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
             -Dsonar.sources=${{ inputs.sonar-sources }}
             -Dsonar.tests=${{ inputs.sonar-tests }}
             -Dsonar.exclusions=${{ inputs.sonar-exclusions }}
