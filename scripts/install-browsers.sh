@@ -17,10 +17,58 @@ TRIES=3
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
-# Runs a command under the try's limit. GNU timeout stops the whole process group, Playwright's apt children
-# included; GitHub's macOS image has no coreutils, so there Perl's alarm stops the command. Exit 124 or 142: timed out.
+# Every process under PID, children first, from Linux's ps.
+descendants() {
+  local child
+  for child in $(ps -o pid= --ppid "$1"); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
+# Runs a command under the try's limit; exit 124 or 142: timed out.
+# On Linux with passwordless sudo, as GitHub's runners have, a watchdog stops the try as root: Playwright's
+# --with-deps runs apt through `sudo -- sh -c`, sudo hands a signal only to that shell, and the runner's user cannot
+# signal root's processes, so apt lived on holding tee's pipe and a 180 s try ran for 20 minutes
+# (shyden-labs/repo-template#553). The watchdog sends TERM to the try and every process under it, then KILL to any
+# still there after 10 s.
+# Without sudo, GNU timeout stops the whole process group; GitHub's macOS image has no coreutils, so there Perl's
+# alarm stops the command.
 limited() {
-  if command -v timeout >/dev/null 2>&1; then
+  if [ "$(uname -s)" = Linux ] && sudo -n true 2>/dev/null; then
+    local pid watchdog code expired
+    expired="$(mktemp)"
+    rm -f "$expired"
+    "$@" &
+    pid=$!
+    (
+      sleep "$TRY_SECONDS"
+      : >"$expired"
+      local -a tree later
+      mapfile -t tree < <(echo "$pid" && descendants "$pid")
+      sudo -n kill -TERM "${tree[@]}" 2>/dev/null
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        ps -o pid= -p "$(IFS=, && echo "${tree[*]}")" >/dev/null || exit 0
+        sleep 1
+      done
+      mapfile -t later < <(descendants "$pid")
+      sudo -n kill -KILL "${tree[@]}" "${later[@]}" 2>/dev/null
+    ) >/dev/null 2>&1 &
+    watchdog=$!
+    wait "$pid"
+    code=$?
+    # A try that ended well as its limit came is not counted as timed out.
+    if [ -e "$expired" ] && [ "$code" != 0 ]; then
+      wait "$watchdog"
+      rm -f "$expired"
+      return 124
+    fi
+    pkill -P "$watchdog" 2>/dev/null
+    kill "$watchdog" 2>/dev/null
+    wait "$watchdog" 2>/dev/null
+    rm -f "$expired"
+    return "$code"
+  elif command -v timeout >/dev/null 2>&1; then
     timeout --kill-after=10 "$TRY_SECONDS" "$@"
   else
     perl -e 'alarm shift @ARGV; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' "$TRY_SECONDS" "$@"
