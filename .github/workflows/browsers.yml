@@ -56,6 +56,9 @@ on:
       apt-fetched:
         description: "'true' when apt downloaded packages for --with-deps, 'false' when its cache held them all (or on macOS)."
         value: ${{ jobs.browsers.outputs.apt-fetched }}
+      image-version:
+        description: "The runner image's version, as apt's cache key names it ('none' where the runner gives none)."
+        value: ${{ jobs.browsers.outputs.image-version }}
 
 permissions: {}
 
@@ -76,6 +79,7 @@ jobs:
     outputs:
       cache-hit: ${{ steps.hit.outputs.cache-hit }}
       apt-fetched: ${{ steps.apt.outputs.apt-fetched }}
+      image-version: ${{ steps.image.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
         timeout-minutes: 3 # a checkout takes seconds; a hung one fails here (shyden-labs/repo-template#512)

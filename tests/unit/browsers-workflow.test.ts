@@ -118,6 +118,13 @@ describe("browsers.yml caches apt's downloads for --with-deps", () => {
     });
   });
 
+  // The self-test compares two calls' images: GitHub rolls an image out over days, so one run's jobs can land on
+  // different versions, and apt's key then differs (shyden-labs/repo-template#548).
+  it('says which runner image it ran on', () => {
+    expect(raw.jobs.browsers.outputs['image-version']).toBe('${{ steps.image.outputs.version }}');
+    expect(raw.on.workflow_call.outputs['image-version']?.value).toBe('${{ jobs.browsers.outputs.image-version }}');
+  });
+
   it('restores and saves ~/.cache/apt-archives on Linux, keyed on runner, image, Playwright, browsers and suffix', () => {
     const cache = named("Restore apt's downloads");
     expect(cache?.uses).toBe('actions/cache@v6.1.0');
